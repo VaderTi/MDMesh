@@ -25,6 +25,8 @@ class StatusScreen(
     private val activity: Activity,
     onReturn: () -> Unit,
     onCopy: (StatusCopy.Target) -> Unit,
+    onConnect: () -> Unit = {},
+    private val onConnectAvailable: () -> Boolean = { true },
 ) {
 
     private val deviceId: TextView = activity.findViewById(R.id.status_device_id)
@@ -35,6 +37,7 @@ class StatusScreen(
     private val kioskPill: TextView = activity.findViewById(R.id.status_kiosk_pill)
     private val kioskBody: TextView = activity.findViewById(R.id.status_kiosk_body)
     private val returnButton: Button = activity.findViewById(R.id.status_return)
+    private val connectButton: Button = activity.findViewById(R.id.status_connect)
     private val returnError = Callout(activity.findViewById(R.id.status_return_error), announce = true)
     private val kioskHeader: View = activity.findViewById(R.id.status_kiosk_header)
     private val copyDeviceId: ImageButton = activity.findViewById(R.id.status_copy_device_id)
@@ -74,6 +77,7 @@ class StatusScreen(
         activity.findViewById<TextView>(R.id.status_version).text = version
         describe(R.id.status_row_version, R.string.status_label_agent_version, version)
         returnButton.setOnClickListener { onReturn() }
+        connectButton.setOnClickListener { onConnect() }
         copyDeviceId.setOnClickListener { onCopy(StatusCopy.Target.DEVICE_ID) }
         copyServer.setOnClickListener { onCopy(StatusCopy.Target.SERVER) }
     }
@@ -83,6 +87,9 @@ class StatusScreen(
         drawn = state
         if (before?.deviceOwner != state.deviceOwner) renderManagement(state.deviceOwner)
         if (before?.deviceId != state.deviceId) renderDeviceId(state.deviceId)
+        connectButton.visibility = if (
+            state.deviceId is StatusUiState.DeviceIdUi.Known || !onConnectAvailable()
+        ) View.GONE else View.VISIBLE
         if (before?.serverUrl != state.serverUrl) {
             server.text = breakHints(state.serverUrl)
             describe(R.id.status_server_group, R.string.status_label_server, state.serverUrl)

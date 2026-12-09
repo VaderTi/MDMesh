@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
@@ -42,7 +43,13 @@ class StatusActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (closedOverKiosk()) return
         setContentView(R.layout.activity_status)
-        val screen = StatusScreen(this, onReturn = ::confirmReturnToKiosk, onCopy = model::copy)
+        val screen = StatusScreen(
+            this,
+            onReturn = ::confirmReturnToKiosk,
+            onCopy = model::copy,
+            onConnect = { startActivity(Intent(this, BootstrapActivity::class.java)) },
+            onConnectAvailable = { !BootstrapActivity.isConfigurationLocked(this) },
+        )
         screen.render(model.state.value)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -73,6 +80,9 @@ class StatusActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (closedOverKiosk()) return
+        if (BootstrapActivity.isConfigurationLocked(this)) {
+            findViewById<View>(R.id.status_connect).visibility = View.GONE
+        }
         model.refresh()
     }
 

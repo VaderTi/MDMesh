@@ -28,6 +28,7 @@ class AdminReceiver : DeviceAdminReceiver() {
 
     override fun onEnabled(context: Context, intent: Intent) {
         super.onEnabled(context, intent)
+        if (!(context.getSystemService(Context.USER_SERVICE) as android.os.UserManager).isSystemUser) return
         // Admin (and, when provisioned this way, Device Owner) is now active.
         setStableOrganizationId(context)
         grantLocationAccess(context)
@@ -37,6 +38,7 @@ class AdminReceiver : DeviceAdminReceiver() {
 
     override fun onProfileProvisioningComplete(context: Context, intent: Intent) {
         super.onProfileProvisioningComplete(context, intent)
+        if (!(context.getSystemService(Context.USER_SERVICE) as android.os.UserManager).isSystemUser) return
         // Fully-managed provisioning finished. Set the org id FIRST so getEnrollmentSpecificId()
         // is populated before the first check-in reports the hardware id (see HardwareIdCollector).
         setStableOrganizationId(context)

@@ -84,6 +84,10 @@ class ManifestTest {
         assertEquals(":status", status.getAttributeNS(ANDROID, "taskAffinity"))
     }
 
+    @Test fun `manual enrollment screen can be opened by ADB`() {
+        assertEquals("true", component("activity", ".BootstrapActivity").getAttributeNS(ANDROID, "exported"))
+    }
+
     private companion object {
         const val ANDROID = "http://schemas.android.com/apk/res/android"
     }

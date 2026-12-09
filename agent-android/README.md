@@ -129,5 +129,29 @@ Production enrollment is via QR / NFC / zero-touch using the
 `GET_PROVISIONING_MODE` + `ADMIN_POLICY_COMPLIANCE` activities (already wired). The
 ADB loop above is for the dev inner loop only.
 
+### GrapheneOS (manual enrollment without QR)
+
+For the Windows release build and enrollment scripts, see [GRAPHENEOS-RU.md](GRAPHENEOS-RU.md).
+
+On a fresh device, install the release APK and set it as Device Owner from a computer with ADB. GrapheneOS does not
+provide the QR setup flow used by the standard provisioning path. After assigning Device Owner, either open **MDMesh**
+from the launcher, choose **Connect to MDMesh** and scan the enrollment QR, or launch that screen with the server URL
+and a fresh, single-use enrollment token for the device:
+
+```powershell
+adb install app-release.apk
+adb shell dpm set-device-owner com.mdmesh.agent/com.mdmesh.agent.admin.AdminReceiver
+adb shell am start -n com.mdmesh.agent/.BootstrapActivity `
+  --es com.mdmesh.SERVER_URL "https://mdm.example.com" `
+  --es com.mdmesh.ENROLL_TOKEN "<fresh-token>"
+```
+
+The screen shows the server address and asks for **Save and enroll**; the token is not displayed. The settings are
+locked when confirmed. A failure while saving the settings requires resetting the device before trying again. Treat the
+token as a secret and avoid saving the command with a real token in shell history or scripts.
+
+The device must satisfy Android's Device Owner setup requirements (typically a newly set up or factory-reset device,
+with no accounts added). Use the release APK and keep using the same release signing key for later updates.
+
 A configuration's kiosk waits for the setup wizard's remaining pages, capped (`UserSetup`, `SetupWait`); see
 [KIOSK.md](../docs/KIOSK.md#set-up-a-kiosk).

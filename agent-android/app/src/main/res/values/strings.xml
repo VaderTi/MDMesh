@@ -22,6 +22,7 @@
     <string name="status_label_server">Server</string>
     <string name="status_copy_device_id">Copy device ID</string>
     <string name="status_copy_server">Copy server address</string>
+    <string name="status_connect">Connect to MDMesh</string>
     <string name="status_copied">Copied</string>
     <string name="status_managed_by">Managed by MDMesh</string>
     <string name="status_device_owner_active">Device Owner is active.</string>
@@ -37,7 +38,40 @@
     <string name="status_enrolling_error_title">Enrolment hasn\'t finished</string>
     <!-- %1$s = the last sync error, %2$s = its time. -->
     <string name="status_enrolling_error">Last error: %1$s at %2$s</string>
-    <string name="status_credentials_lost">The server no longer accepts this device\'s credentials and can\'t restore them. Factory-reset the device and scan a new QR code to enroll it again.</string>
+    <string name="status_credentials_lost">The server no longer accepts this device\'s credentials and can\'t restore them. Factory-reset the device and enroll it again with a fresh token.</string>
+    <string name="bootstrap_title">Connect to MDMesh</string>
+    <string name="bootstrap_users_title">Total additional users (excluding device owner)</string>
+    <string name="bootstrap_users_checking">Checking existing users…</string>
+    <string name="bootstrap_users_unavailable">Existing users are available after setting Device Owner (Android 9 or later).</string>
+    <string name="bootstrap_users_count">Existing additional users (including guest): %1$d. To create: %2$d.</string>
+    <string name="bootstrap_users_unsupported">Creating users during setup requires Android 9 or later.</string>
+    <string name="users_setup_title">Additional users</string>
+    <string name="users_setup_waiting">Waiting for successful MDMesh enrollment. Connect to the internet; reopen the app to resume.</string>
+    <string name="users_setup_creating">Creating missing users…</string>
+    <string name="users_setup_retry">Retry</string>
+    <string name="users_setup_close">View agent status</string>
+    <string name="users_setup_done">User setup is complete.</string>
+    <string name="users_setup_complete">User setup is complete. Additional users: %1$d.</string>
+    <string name="users_setup_progress">Additional users: %1$d of %2$d.</string>
+    <string name="users_setup_failed">Android could not create a user. Current: %1$d; requested: %2$d. Check the device limit and retry.</string>
+    <string name="users_setup_uncertain">User creation was interrupted and its result is uncertain. Check Android user settings before taking further action. No automatic retry will be made.</string>
+    <string name="users_setup_finish_incomplete">Finish without creating more users</string>
+    <string name="users_setup_finished_incomplete">Setup finished without creating more users. Check the users in Android settings.</string>
+    <string name="users_setup_error">User setup failed: %1$s</string>
+    <string name="bootstrap_instructions">Scan an enrollment QR code or provide the settings through ADB. Check the server address before continuing.</string>
+    <string name="bootstrap_scan">Scan enrollment QR code</string>
+    <string name="bootstrap_invalid_qr">The QR code does not contain valid enrollment settings.</string>
+    <string name="bootstrap_server_label">Server URL</string>
+    <string name="bootstrap_token_label">Enrollment token</string>
+    <string name="bootstrap_show_token">Show enrollment token</string>
+    <string name="bootstrap_connect">Save and enroll</string>
+    <string name="bootstrap_owner_required">Set MDMesh as Device Owner first, then open this screen again.</string>
+    <string name="bootstrap_invalid_server">Enter a valid HTTPS server address.</string>
+    <string name="bootstrap_token_required">Enter the enrollment token.</string>
+    <string name="bootstrap_saving">Saving configuration…</string>
+    <string name="bootstrap_saved">Configuration saved. Enrollment has started.</string>
+    <string name="bootstrap_save_failed">Could not save the enrollment configuration. Try again.</string>
+    <string name="bootstrap_already_configured">This device is already configured. Enrollment settings are locked.</string>
     <string name="kiosk_return_failed_title">Couldn\'t return to the kiosk</string>
 
     <!-- Return to kiosk (StatusActivity + KioskReturnPrompt). OfflineKioskReturnTest finds these by text. -->

@@ -1,0 +1,1136 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 3a08d79c0db15c01c2e6e2e902c875f240533643..c2daf4ba370ab8713174c551cdf6173d41d36155 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -9,6 +9,11 @@ Unreleased.
+ 
+ ## Unreleased
+ 
++- Android agent: choose the desired number of additional Android users during GrapheneOS bootstrap.
++- Android agent: support manual URL and one-time-token enrollment on devices without QR provisioning, including
++  GrapheneOS.
++- Android agent: add Windows scripts for signed, versioned builds and GrapheneOS enrollment.
++
+ Upgrading
+ - Docker installs: PostgreSQL 18 replaces PostgreSQL 14, which is end of life. New installs start on 18. An existing
+   install keeps running on 14 until you move its database once with `scripts/pg-upgrade-18.sh` (a few minutes
+diff --git a/agent-android/GRAPHENEOS-RU.md b/agent-android/GRAPHENEOS-RU.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..14ef90c1abe9135deeadc80d8e01a143c6a05a04
+--- /dev/null
++++ b/agent-android/GRAPHENEOS-RU.md
+@@ -0,0 +1,132 @@
++# Сборка и развёртывание агента MDMesh на GrapheneOS
++
++## Дополнительные пользователи при подключении
++
++На экране подключения выберите общее количество дополнительных пользователей (владелец не входит в число).
++После успешной регистрации агент создаст недостающих по одному: например, если уже есть один пользователь и
++выбрано два, будет создан ещё один. По умолчанию выбрано ноль. Существующие пользователи не удаляются и не
++переименовываются. Android включает гостя в список дополнительных пользователей. Для создания требуется Android 9+
++и Device Owner; поддержка и лимит пользователей зависят от устройства. Новые пользователи создаются как управляемые
++пользователи Android, с агентом как Profile Owner; серверные изменения для этой операции не нужны.
++
++Имена новых пользователей формируются как `User N` по текущему количеству дополнительных пользователей. Публичный
++API Android не раскрывает Device Owner имена всех существующих пользователей, поэтому совпадение с ранее заданным
++именем исключить нельзя. Проверьте имена в настройках телефона. При первом переключении может потребоваться пройти
++настройку пользователя. Агент сохраняет цель и ждёт подтверждённой регистрации; если закрыть экран, откройте агент
++заново для продолжения. Если выполнение системной операции было прервано и результат нельзя надёжно определить,
++автоматическое повторение остановится: проверьте пользователей в настройках устройства и при необходимости нажмите
++`Finish without creating more users`, чтобы завершить мастер без дальнейшего создания. Эта кнопка не удаляет пользователей.
++Создание и ограничения GrapheneOS следует проверить на тестовом устройстве перед развёртыванием.
++
++Сценарий рассчитан на Windows и PowerShell 7. Агент устанавливается через ADB, назначается Device Owner и получает
++адрес сервера и одноразовый токен из QR или через ADB. На телефоне необходимо подтвердить адрес сервера.
++
++**Текущая реализация и release-сборка ещё требуют проверки на тестовом устройстве.**
++
++## Подготовка компьютера
++
++Нужны JDK 17, Android SDK Command-line Tools, SDK Platform 35, Build Tools и ADB. Android Studio не требуется.
++Установите [Microsoft OpenJDK 17](https://learn.microsoft.com/java/openjdk/download#openjdk-17) и
++[Android SDK Command-line Tools](https://developer.android.com/studio#command-line-tools-only). Распакуйте содержимое
++папки `cmdline-tools` из архива в `C:\MDM\android-sdk\cmdline-tools\latest`. Файл
++`latest\bin\android.exe` должен существовать.
++
++В новом окне PowerShell задайте фактический путь к JDK 17:
++
++```powershell
++$env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-17.0.xx-hotspot' # замените на фактический путь
++$env:ANDROID_HOME = 'C:\MDM\android-sdk'
++$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
++$android = "$env:ANDROID_HOME\cmdline-tools\latest\bin\android.exe"
++& $android sdk install --sdk="$env:ANDROID_HOME" 'platforms/android-35'
++& $android sdk install --sdk="$env:ANDROID_HOME" 'build-tools/35.0.0'
++```
++
++Для первоначальной сборки Gradle Wrapper и зависимости скачиваются из интернета. При необходимости Gradle может
++установить другие требуемые компоненты SDK. ADB в примерах расположен в `C:\MDM\platform-tools\adb.exe`.
++
++## Ключ подписи
++
++Для обновления уже установленного агента требуется тот же ключ подписи и подходящий `versionCode`. Для новых
++телефонов можно создать собственный ключ **один раз**; не заменяйте существующий файл:
++
++```powershell
++New-Item -ItemType Directory -Force 'C:\MDM\keys'
++& "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -v `
++    -keystore 'C:\MDM\keys\mdmesh-release.jks' -alias 'mdmesh-agent' `
++    -keyalg RSA -keysize 4096 -validity 10000
++```
++
++Сохраните файл ключа, имя alias и пароли в защищённом месте и сделайте резервную копию. Потеря ключа лишает
++возможности выпускать совместимые обновления для уже установленных устройств.
++
++## Сборка release APK
++
++Из корня репозитория:
++
++```powershell
++cd C:\MDM\MDMesh
++.\agent-android\scripts\build-release.ps1 `
++    -JavaHome $env:JAVA_HOME `
++    -AndroidSdk 'C:\MDM\android-sdk' `
++    -Keystore 'C:\MDM\keys\mdmesh-release.jks' `
++    -KeyAlias 'mdmesh-agent'
++```
++
++Скрипт запросит пароль хранилища и пароль ключа без отображения символов. Если они совпадают, введите один и тот же
++пароль дважды. Результат сохраняется в `C:\MDM\agent-releases` под именем, например,
++`agent-0.6.2-custom.1.apk`. Скрипт определяет ближайший достижимый Git-тег вида `vX.Y.Z`, ищет в этой папке
++номерные APK для того же тега и выбирает максимальный номер плюс один. Если файлов нет, он начинает с 1.
++Папку можно изменить параметром `-OutputDirectory`, а номер задать явно через `-BuildNumber 5`; существующий файл
++не перезаписывается. Номер сборки ограничен диапазоном от 1 до 99. Скрипт рассчитывает
++`versionCode = (major × 10000 + minor × 100 + patch) × 100 + номер сборки`. Например, `v0.6.2` и `-BuildNumber 1`
++дают `0.6.2-custom.1` и код `60201`. Скрипт
++показывает commit, предупреждает о незакоммиченных изменениях и проверяет подпись и метаданные готового APK.
++
++Скрипт не хранит отдельный счётчик и не проверяет версии на устройствах. Сохраняйте все выпущенные APK: удаление,
++перенос файлов, другая папка или компьютер могут привести к повторному использованию номера. Параллельные сборки
++должны использовать одну папку выпусков: скрипт блокирует её на время сборки. Одна рабочая копия репозитория также
++не может выполнять две такие сборки одновременно, даже если папки выпусков разные. Перед распространением
++убедитесь, что новый код больше кодов всех установленных сборок, а сертификат совпадает с их сертификатом. После
++перехода на эту схему обычные официальные коды MDMesh (например, 603 для 0.6.3) могут оказаться ниже кода форка, а
++официальный APK может иметь другую подпись. Отсутствие тега, некорректный номер или переполнение останавливает сборку.
++
++## Подключение телефона
++
++Подготовьте телефон в основном профиле, подключите интернет, включите отладку по USB и подтвердите компьютер на
++телефоне. Для назначения Device Owner Android предъявляет требования к состоянию устройства, включая отсутствие
++учётных записей; если команда отклонена, прочитайте её сообщение. Скрипт не выполняет сброс и не заменяет уже
++установленный `com.mdmesh.agent`.
++
++Подключите телефон и из корня репозитория выполните, указав конкретный APK:
++
++```powershell
++.\agent-android\scripts\enroll-device.ps1 `
++    -Apk 'C:\MDM\agent-releases\agent-0.6.2-custom.1.apk'
++```
++
++Скрипт установит release APK, назначит Device Owner и откроет экран подключения. На телефоне нажмите **Scan enrollment
++QR code**, отсканируйте свежий QR из консоли MDMesh, проверьте адрес и нажмите **Save and enroll**. Токен не
++отображается. После подтверждения настройки блокируются, в том числе при ошибке их сохранения; в этом случае текущая
++реализация требует сброса перед повторной настройкой.
++
++Для передачи параметров через ADB вместо сканирования:
++
++```powershell
++.\agent-android\scripts\enroll-device.ps1 `
++    -Apk 'C:\MDM\agent-releases\agent-0.6.2-custom.1.apk' -AdbEnrollment
++```
++
++Введите HTTPS-адрес и свежий токен, когда скрипт запросит их. Текущая версия скрипта принимает токен UUID и адрес
++вида `https://example.com` или с портом. Токен не вводится в историю PowerShell, но передаётся в аргументах ADB и
++может быть виден средствам диагностики процессов. При нескольких подключённых устройствах укажите `-Serial` с
++идентификатором из `adb devices`.
++
++Скрипт проверяет подпись указанного APK и имя пакета перед установкой, но не сравнивает сертификат с установленным
++агентом. Если установка и назначение Device Owner уже завершились, но настройка прервалась, проверьте подпись
++установленного агента и повторите запуск с `-Resume` и тем же `-Apk`. Скрипт проверит владельца и откроет экран.
++Если назначение Device Owner завершилось ошибкой, APK остаётся установленным: выясните причину, назначьте владельца,
++а затем используйте `-Resume`. Скрипт не удаляет агент и не выполняет сброс.
++
++Проверьте, что устройство появилось в консоли MDMesh и выполнило check-in. Затем отключите USB-отладку, если она
++больше не нужна.
+diff --git a/agent-android/README.md b/agent-android/README.md
+index eca35fdf6afaa7152e79ff23099db5fe0db48559..e4ca044c3228e9869b4735117fd0da610bf68641 100644
+--- a/agent-android/README.md
++++ b/agent-android/README.md
+@@ -129,5 +129,29 @@ Production enrollment is via QR / NFC / zero-touch using the
+ `GET_PROVISIONING_MODE` + `ADMIN_POLICY_COMPLIANCE` activities (already wired). The
+ ADB loop above is for the dev inner loop only.
+ 
++### GrapheneOS (manual enrollment without QR)
++
++For the Windows release build and enrollment scripts, see [GRAPHENEOS-RU.md](GRAPHENEOS-RU.md).
++
++On a fresh device, install the release APK and set it as Device Owner from a computer with ADB. GrapheneOS does not
++provide the QR setup flow used by the standard provisioning path. After assigning Device Owner, either open **MDMesh**
++from the launcher, choose **Connect to MDMesh** and scan the enrollment QR, or launch that screen with the server URL
++and a fresh, single-use enrollment token for the device:
++
++```powershell
++adb install app-release.apk
++adb shell dpm set-device-owner com.mdmesh.agent/com.mdmesh.agent.admin.AdminReceiver
++adb shell am start -n com.mdmesh.agent/.BootstrapActivity `
++  --es com.mdmesh.SERVER_URL "https://mdm.example.com" `
++  --es com.mdmesh.ENROLL_TOKEN "<fresh-token>"
++```
++
++The screen shows the server address and asks for **Save and enroll**; the token is not displayed. The settings are
++locked when confirmed. A failure while saving the settings requires resetting the device before trying again. Treat the
++token as a secret and avoid saving the command with a real token in shell history or scripts.
++
++The device must satisfy Android's Device Owner setup requirements (typically a newly set up or factory-reset device,
++with no accounts added). Use the release APK and keep using the same release signing key for later updates.
++
+ A configuration's kiosk waits for the setup wizard's remaining pages, capped (`UserSetup`, `SetupWait`); see
+ [KIOSK.md](../docs/KIOSK.md#set-up-a-kiosk).
+diff --git a/agent-android/app/build.gradle.kts b/agent-android/app/build.gradle.kts
+index 164f511a2dc06bdf0e36820d95b77cd05e43abf8..be4bffd3920670656f3c0186549bc108a5f821e1 100644
+--- a/agent-android/app/build.gradle.kts
++++ b/agent-android/app/build.gradle.kts
+@@ -107,6 +107,10 @@ android {
+ // and NOTICE.txt from the repository root. desugar_jdk_libs (coreLibraryDesugaring) isn't on the runtime classpath
+ // Licensee reads: NOTICE lists it.
+ licensee {
++    // The library publishes its Apache-2.0 licence as a GitHub URL Licensee cannot identify.
++    allowDependency("com.journeyapps", "zxing-android-embedded", "4.3.0") {
++        because("Apache-2.0; the published licence URL points to the project's COPYING file")
++    }
+     rootProject.file("../docs/licenses/allowed.txt").readLines()
+         .map { it.substringBefore('#').trim() }
+         // Licensee takes ids from the SPDX list only, not a LicenseRef- (the server's public-domain jars).
+@@ -155,6 +159,7 @@ dependencies {
+     implementation(project(":remote"))
+ 
+     implementation(libs.androidx.core.ktx)
++    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+     implementation(libs.androidx.appcompat)
+     implementation(libs.androidx.activity.ktx)
+     implementation(libs.androidx.lifecycle.runtime.ktx)
+diff --git a/agent-android/app/src/main/AndroidManifest.xml b/agent-android/app/src/main/AndroidManifest.xml
+index 8425ccedb780d347a9f78cd5da58f62ab1397291..920db153674272500d689aa6881bb094b59bcbe8 100644
+--- a/agent-android/app/src/main/AndroidManifest.xml
++++ b/agent-android/app/src/main/AndroidManifest.xml
+@@ -73,6 +73,14 @@
+             android:launchMode="singleTask"
+             android:taskAffinity=":status" />
+ 
++        <!-- Manual enrollment for devices that cannot use Android QR provisioning (for example GrapheneOS). -->
++        <activity
++            android:name=".BootstrapActivity"
++            android:exported="true"
++            android:excludeFromRecents="true" />
++
++        <activity android:name=".UsersSetupActivity" android:exported="false" android:launchMode="singleTask" />
++
+         <!-- Opens the status screen outside a kiosk. Draws nothing, with no starting window or splash
+              (Theme.MdmAgent.Launch), so a launch inside a kiosk (an app drawer, an OEM sidebar, am start) shows
+              nothing. -->
+diff --git a/agent-android/app/src/main/kotlin/com/mdmesh/agent/BootstrapActivity.kt b/agent-android/app/src/main/kotlin/com/mdmesh/agent/BootstrapActivity.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..59d91adeff20ffdad6a927d6640a29a674a26413
+--- /dev/null
++++ b/agent-android/app/src/main/kotlin/com/mdmesh/agent/BootstrapActivity.kt
+@@ -0,0 +1,239 @@
++package com.mdmesh.agent
++
++import android.app.Activity
++import android.app.admin.DevicePolicyManager
++import android.os.Bundle
++import android.os.Build
++import android.content.Intent
++import android.view.Gravity
++import android.view.ViewGroup
++import android.widget.Button
++import android.widget.LinearLayout
++import android.widget.NumberPicker
++import android.widget.ScrollView
++import android.widget.TextView
++import androidx.lifecycle.lifecycleScope
++import androidx.activity.ComponentActivity
++import com.journeyapps.barcodescanner.ScanContract
++import com.journeyapps.barcodescanner.ScanOptions
++import com.mdmesh.agent.service.CheckInService
++import com.mdmesh.agent.admin.AdminReceiver
++import com.mdmesh.core.config.ServerConfigStore
++import com.mdmesh.core.config.ServerUrls
++import com.mdmesh.core.store.AgentDataStores
++import com.mdmesh.core.sync.CheckInWorker
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import java.util.concurrent.atomic.AtomicBoolean
++import org.json.JSONObject
++
++/** Manual server and one-time token entry for devices that cannot use Android QR provisioning. */
++class BootstrapActivity : ComponentActivity() {
++    private lateinit var serverInput: TextView
++    private lateinit var scan: Button
++    private var pendingServer: String? = null
++    private var pendingToken: String? = null
++    private lateinit var message: TextView
++    private lateinit var submit: Button
++    private lateinit var users: NumberPicker
++    private lateinit var userCount: TextView
++    private val scanner = registerForActivityResult(ScanContract()) { result ->
++        val raw = result.contents ?: return@registerForActivityResult
++        val values = runCatching {
++            val extras = JSONObject(raw).getJSONObject("android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE")
++            extras.getString(EXTRA_SERVER_URL) to extras.getString(EXTRA_ENROLL_TOKEN)
++        }.getOrNull()
++        if (values == null || !setValues(values.first, values.second)) showMessage(R.string.bootstrap_invalid_qr)
++    }
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++
++        val density = resources.displayMetrics.density
++        fun dp(value: Int) = (value * density).toInt()
++        fun params(width: Int, height: Int) = LinearLayout.LayoutParams(width, height)
++        val column = LinearLayout(this).apply {
++            orientation = LinearLayout.VERTICAL
++            setPadding(dp(24), dp(24), dp(24), dp(24))
++            gravity = Gravity.CENTER_HORIZONTAL
++        }
++        val scroll = ScrollView(this).apply { addView(column) }
++        setContentView(scroll)
++
++        column.addView(TextView(this).apply {
++            text = getString(R.string.bootstrap_title)
++            textSize = 24f
++            setTextColor(getColor(R.color.mdm_ink))
++        }, params(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
++        column.addView(TextView(this).apply {
++            text = getString(R.string.bootstrap_instructions)
++            textSize = 16f
++            setTextColor(getColor(R.color.mdm_text))
++        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
++            topMargin = dp(12)
++        })
++        serverInput = TextView(this).apply { textSize = 16f; setTextColor(getColor(R.color.mdm_text)) }
++        column.addView(serverInput, fieldParams(dp(20)))
++        scan = Button(this).apply {
++            text = getString(R.string.bootstrap_scan)
++            setOnClickListener {
++                scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE))
++            }
++        }
++        column.addView(scan, fieldParams(dp(12)))
++        column.addView(TextView(this).apply { text = getString(R.string.bootstrap_users_title); textSize = 16f }, fieldParams(dp(20)))
++        userCount = TextView(this)
++        column.addView(userCount, fieldParams(dp(8)))
++        users = NumberPicker(this).apply {
++            minValue = 0
++            maxValue = 20
++            descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
++            setOnValueChangedListener { _, _, _ -> refreshUserCount() }
++        }
++        column.addView(users, fieldParams(dp(8)))
++        message = TextView(this).apply {
++            textSize = 14f
++            setTextColor(getColor(R.color.mdm_text))
++            accessibilityLiveRegion = TextView.ACCESSIBILITY_LIVE_REGION_POLITE
++        }
++        column.addView(message, fieldParams(dp(12)))
++        submit = Button(this).apply {
++            text = getString(R.string.bootstrap_connect)
++            isEnabled = false
++            setOnClickListener { saveAndEnroll() }
++        }
++        column.addView(submit, fieldParams(dp(16)))
++
++        // An explicit ADB launch may provide these values; confirmation is always required.
++        val server = intent.getStringExtra(EXTRA_SERVER_URL).orEmpty()
++        val token = intent.getStringExtra(EXTRA_ENROLL_TOKEN).orEmpty()
++        intent.removeExtra(EXTRA_SERVER_URL)
++        intent.removeExtra(EXTRA_ENROLL_TOKEN)
++        scan.isEnabled = false
++        refreshUserCount()
++        lifecycleScope.launch {
++            val locked = withContext(Dispatchers.IO) {
++                runCatching {
++                    isConfigurationLocked(applicationContext) ||
++                        !AgentDataStores.stores(applicationContext).deviceIdStore().current().isNullOrBlank()
++                }.getOrDefault(true)
++            }
++            if (locked) {
++                showMessage(R.string.bootstrap_already_configured)
++            } else {
++                scan.isEnabled = true
++                if (server.isNotEmpty() || token.isNotEmpty()) {
++                    if (!setValues(server, token)) showMessage(R.string.bootstrap_invalid_qr)
++                }
++            }
++        }
++    }
++
++    private fun setValues(server: String, token: String): Boolean {
++        val normalized = ServerUrls.normalize(server)
++        val valid = normalized != null && normalized.startsWith("https://") && token.isNotBlank()
++        pendingServer = normalized.takeIf { valid }
++        pendingToken = token.trim().takeIf { valid }
++        serverInput.text = pendingServer.orEmpty()
++        submit.isEnabled = valid && !isConfigurationLocked(applicationContext)
++        if (valid) message.text = ""
++        return valid
++    }
++
++    private fun refreshUserCount() {
++        val count = runCatching {
++            val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
++            if (Build.VERSION.SDK_INT < 28 || !dpm.isDeviceOwnerApp(packageName)) null
++            else dpm.getSecondaryUsers(AdminReceiver.componentName(this)).size
++        }.getOrNull()
++        userCount.text = if (count == null) getString(R.string.bootstrap_users_unavailable)
++            else getString(R.string.bootstrap_users_count, count, UserSetupPlan.missing(users.value, count))
++    }
++
++    private fun fieldParams(top: Int) = LinearLayout.LayoutParams(
++        ViewGroup.LayoutParams.MATCH_PARENT,
++        ViewGroup.LayoutParams.WRAP_CONTENT,
++    ).apply { topMargin = top }
++
++    private fun saveAndEnroll() {
++        if (isConfigurationLocked(applicationContext)) return
++        if (!SETUP_IN_PROGRESS.compareAndSet(false, true)) return
++        val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
++        if (!dpm.isDeviceOwnerApp(packageName)) {
++            SETUP_IN_PROGRESS.set(false)
++            showMessage(R.string.bootstrap_owner_required)
++            return
++        }
++        if (users.value > 0 && Build.VERSION.SDK_INT < 28) {
++            SETUP_IN_PROGRESS.set(false)
++            showMessage(R.string.bootstrap_users_unsupported)
++            return
++        }
++        val targetUsers = users.value
++        val server = pendingServer
++        if (server == null || !server.startsWith("https://")) {
++            SETUP_IN_PROGRESS.set(false)
++            showMessage(R.string.bootstrap_invalid_server)
++            return
++        }
++        val token = pendingToken
++        if (token.isNullOrBlank()) {
++            SETUP_IN_PROGRESS.set(false)
++            showMessage(R.string.bootstrap_token_required)
++            return
++        }
++
++        submit.isEnabled = false
++        showMessage(R.string.bootstrap_saving)
++        lifecycleScope.launch {
++            try {
++                val saved = withContext(Dispatchers.IO) {
++                    runCatching {
++                        check(AgentDataStores.stores(applicationContext).deviceIdStore().current().isNullOrBlank())
++                        check(UserSetupState.begin(applicationContext, targetUsers)) { "User setup could not be saved" }
++                        check(lockConfiguration(applicationContext)) { "Enrollment settings could not be locked" }
++                        val config = ServerConfigStore(applicationContext)
++                        check(config.save(server)) { "Server address was not saved" }
++                        AgentDataStores.stores(applicationContext).enrollTokenStore().save(token)
++                    }.isSuccess
++                }
++                if (saved) {
++                    com.mdmesh.agent.admin.AdminReceiver.setStableOrganizationId(applicationContext)
++                    CheckInWorker.schedule(this@BootstrapActivity)
++                    CheckInWorker.scheduleNow(this@BootstrapActivity)
++                    CheckInService.start(this@BootstrapActivity)
++                    startActivity(Intent(this@BootstrapActivity, UsersSetupActivity::class.java))
++                    setResult(RESULT_OK)
++                    finish()
++                } else {
++                    submit.isEnabled = false
++                    scan.isEnabled = false
++                    showMessage(R.string.bootstrap_save_failed)
++                }
++            } finally {
++                if (!isConfigurationLocked(applicationContext)) SETUP_IN_PROGRESS.set(false)
++            }
++        }
++    }
++
++    private fun showMessage(resource: Int) {
++        message.setText(resource)
++    }
++
++    companion object {
++        const val EXTRA_SERVER_URL = "com.mdmesh.SERVER_URL"
++        const val EXTRA_ENROLL_TOKEN = "com.mdmesh.ENROLL_TOKEN"
++        const val LOCK_FILE = "mdm_bootstrap"
++        const val LOCK_KEY = "configuration_locked"
++        val SETUP_IN_PROGRESS = AtomicBoolean(false)
++
++        /** Whether the manual configuration has been committed; an exported activity cannot edit it again. */
++        fun isConfigurationLocked(context: android.content.Context): Boolean =
++            context.getSharedPreferences(LOCK_FILE, android.content.Context.MODE_PRIVATE).getBoolean(LOCK_KEY, false)
++
++        private fun lockConfiguration(context: android.content.Context): Boolean =
++            context.getSharedPreferences(LOCK_FILE, android.content.Context.MODE_PRIVATE)
++                .edit().putBoolean(LOCK_KEY, true).commit()
++    }
++}
+diff --git a/agent-android/app/src/main/kotlin/com/mdmesh/agent/LaunchActivity.kt b/agent-android/app/src/main/kotlin/com/mdmesh/agent/LaunchActivity.kt
+index e3ce8cfd03e45de13815d36b91ad723483bf912d..24cf5ec5f677f2a64974c2681e7425a8bf4efc04 100644
+--- a/agent-android/app/src/main/kotlin/com/mdmesh/agent/LaunchActivity.kt
++++ b/agent-android/app/src/main/kotlin/com/mdmesh/agent/LaunchActivity.kt
+@@ -12,7 +12,12 @@ import android.os.Bundle
+ class LaunchActivity : Activity() {
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+-        if (!StatusActivity.inKiosk(this)) startActivity(Intent(this, StatusActivity::class.java))
++        if (!(getSystemService(USER_SERVICE) as android.os.UserManager).isSystemUser) { finish(); return }
++        if (!StatusActivity.inKiosk(this)) {
++            val screen = if (BootstrapActivity.isConfigurationLocked(this) && UserSetupState.isPending(this))
++                UsersSetupActivity::class.java else StatusActivity::class.java
++            startActivity(Intent(this, screen))
++        }
+         finish()
+     }
+ 
+diff --git a/agent-android/app/src/main/kotlin/com/mdmesh/agent/MdmApplication.kt b/agent-android/app/src/main/kotlin/com/mdmesh/agent/MdmApplication.kt
+index 757fb9430f2487eeee6ce392a395fdb5124249f2..e3c4bea0bdc79b1041d088b4951521e6500a80c6 100644
+--- a/agent-android/app/src/main/kotlin/com/mdmesh/agent/MdmApplication.kt
++++ b/agent-android/app/src/main/kotlin/com/mdmesh/agent/MdmApplication.kt
+@@ -32,6 +32,7 @@ class MdmApplication : Application(), Configuration.Provider {
+ 
+     override fun onCreate() {
+         super.onCreate()
++        if (!(getSystemService(USER_SERVICE) as android.os.UserManager).isSystemUser) return
+         CheckInWorker.schedule(this)   // periodic reconcile (WorkManager floor)
+         CheckInWorker.scheduleOnProcessStart(this) // prompt check-in on every cold start (install, reboot, kill)
+         WakeKeepAlive.schedule(this)   // doze-proof reconcile heartbeat
+diff --git a/agent-android/app/src/main/kotlin/com/mdmesh/agent/StatusActivity.kt b/agent-android/app/src/main/kotlin/com/mdmesh/agent/StatusActivity.kt
+index f8db95ff416a89ac41d1d78738c26756eaf2d226..1efcc48a43ca8120be5f1522b41391412de49fb4 100644
+--- a/agent-android/app/src/main/kotlin/com/mdmesh/agent/StatusActivity.kt
++++ b/agent-android/app/src/main/kotlin/com/mdmesh/agent/StatusActivity.kt
+@@ -5,6 +5,7 @@ import android.content.Context
+ import android.content.Intent
+ import android.os.Bundle
+ import android.util.Log
++import android.view.View
+ import androidx.activity.ComponentActivity
+ import androidx.activity.viewModels
+ import androidx.core.content.ContextCompat
+@@ -42,7 +43,13 @@ class StatusActivity : ComponentActivity() {
+         super.onCreate(savedInstanceState)
+         if (closedOverKiosk()) return
+         setContentView(R.layout.activity_status)
+-        val screen = StatusScreen(this, onReturn = ::confirmReturnToKiosk, onCopy = model::copy)
++        val screen = StatusScreen(
++            this,
++            onReturn = ::confirmReturnToKiosk,
++            onCopy = model::copy,
++            onConnect = { startActivity(Intent(this, BootstrapActivity::class.java)) },
++            onConnectAvailable = { !BootstrapActivity.isConfigurationLocked(this) },
++        )
+         screen.render(model.state.value)
+         lifecycleScope.launch {
+             repeatOnLifecycle(Lifecycle.State.STARTED) {
+@@ -73,6 +80,9 @@ class StatusActivity : ComponentActivity() {
+     override fun onResume() {
+         super.onResume()
+         if (closedOverKiosk()) return
++        if (BootstrapActivity.isConfigurationLocked(this)) {
++            findViewById<View>(R.id.status_connect).visibility = View.GONE
++        }
+         model.refresh()
+     }
+ 
+diff --git a/agent-android/app/src/main/kotlin/com/mdmesh/agent/admin/AdminReceiver.kt b/agent-android/app/src/main/kotlin/com/mdmesh/agent/admin/AdminReceiver.kt
+index fa31270a254ae8518a39e90003e819e0dbd58ebd..9bd71bbb99dd04ce61bf3a6385ce9668575d6a58 100644
+--- a/agent-android/app/src/main/kotlin/com/mdmesh/agent/admin/AdminReceiver.kt
++++ b/agent-android/app/src/main/kotlin/com/mdmesh/agent/admin/AdminReceiver.kt
+@@ -28,6 +28,7 @@ class AdminReceiver : DeviceAdminReceiver() {
+ 
+     override fun onEnabled(context: Context, intent: Intent) {
+         super.onEnabled(context, intent)
++        if (!(context.getSystemService(Context.USER_SERVICE) as android.os.UserManager).isSystemUser) return
+         // Admin (and, when provisioned this way, Device Owner) is now active.
+         setStableOrganizationId(context)
+         grantLocationAccess(context)
+@@ -37,6 +38,7 @@ class AdminReceiver : DeviceAdminReceiver() {
+ 
+     override fun onProfileProvisioningComplete(context: Context, intent: Intent) {
+         super.onProfileProvisioningComplete(context, intent)
++        if (!(context.getSystemService(Context.USER_SERVICE) as android.os.UserManager).isSystemUser) return
+         // Fully-managed provisioning finished. Set the org id FIRST so getEnrollmentSpecificId()
+         // is populated before the first check-in reports the hardware id (see HardwareIdCollector).
+         setStableOrganizationId(context)
+diff --git a/agent-android/app/src/main/kotlin/com/mdmesh/agent/service/BootReceiver.kt b/agent-android/app/src/main/kotlin/com/mdmesh/agent/service/BootReceiver.kt
+index f7dde3f2faa3c1fe5e6f0da0f9ff56baabaa55cd..e60d50b965f2a877b43d5836173c6a16bb88d9f9 100644
+--- a/agent-android/app/src/main/kotlin/com/mdmesh/agent/service/BootReceiver.kt
++++ b/agent-android/app/src/main/kotlin/com/mdmesh/agent/service/BootReceiver.kt
+@@ -21,6 +21,7 @@ import com.mdmesh.proto.EventType
+  */
+ class BootReceiver : BroadcastReceiver() {
+     override fun onReceive(context: Context, intent: Intent) {
++        if (!(context.getSystemService(Context.USER_SERVICE) as android.os.UserManager).isSystemUser) return
+         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+             runCatching { EventLog(context).record(EventType.BOOT) }
+         }
+diff --git a/agent-android/app/src/main/kotlin/com/mdmesh/agent/ui/StatusScreen.kt b/agent-android/app/src/main/kotlin/com/mdmesh/agent/ui/StatusScreen.kt
+index ae420089298f440c506aef8f562e930b6068fb74..4a6afa5e23ce3322d308d5030b2589c0bc90802c 100644
+--- a/agent-android/app/src/main/kotlin/com/mdmesh/agent/ui/StatusScreen.kt
++++ b/agent-android/app/src/main/kotlin/com/mdmesh/agent/ui/StatusScreen.kt
+@@ -25,6 +25,8 @@ class StatusScreen(
+     private val activity: Activity,
+     onReturn: () -> Unit,
+     onCopy: (StatusCopy.Target) -> Unit,
++    onConnect: () -> Unit = {},
++    private val onConnectAvailable: () -> Boolean = { true },
+ ) {
+ 
+     private val deviceId: TextView = activity.findViewById(R.id.status_device_id)
+@@ -35,6 +37,7 @@ class StatusScreen(
+     private val kioskPill: TextView = activity.findViewById(R.id.status_kiosk_pill)
+     private val kioskBody: TextView = activity.findViewById(R.id.status_kiosk_body)
+     private val returnButton: Button = activity.findViewById(R.id.status_return)
++    private val connectButton: Button = activity.findViewById(R.id.status_connect)
+     private val returnError = Callout(activity.findViewById(R.id.status_return_error), announce = true)
+     private val kioskHeader: View = activity.findViewById(R.id.status_kiosk_header)
+     private val copyDeviceId: ImageButton = activity.findViewById(R.id.status_copy_device_id)
+@@ -74,6 +77,7 @@ class StatusScreen(
+         activity.findViewById<TextView>(R.id.status_version).text = version
+         describe(R.id.status_row_version, R.string.status_label_agent_version, version)
+         returnButton.setOnClickListener { onReturn() }
++        connectButton.setOnClickListener { onConnect() }
+         copyDeviceId.setOnClickListener { onCopy(StatusCopy.Target.DEVICE_ID) }
+         copyServer.setOnClickListener { onCopy(StatusCopy.Target.SERVER) }
+     }
+@@ -83,6 +87,9 @@ class StatusScreen(
+         drawn = state
+         if (before?.deviceOwner != state.deviceOwner) renderManagement(state.deviceOwner)
+         if (before?.deviceId != state.deviceId) renderDeviceId(state.deviceId)
++        connectButton.visibility = if (
++            state.deviceId is StatusUiState.DeviceIdUi.Known || !onConnectAvailable()
++        ) View.GONE else View.VISIBLE
+         if (before?.serverUrl != state.serverUrl) {
+             server.text = breakHints(state.serverUrl)
+             describe(R.id.status_server_group, R.string.status_label_server, state.serverUrl)
+diff --git a/agent-android/app/src/main/res/layout/activity_status.xml b/agent-android/app/src/main/res/layout/activity_status.xml
+index 72189dd53683554f4ce54e7dce07538e428f72ec..8041bf32c8ad7e0db706ff7ed987e501376067ca 100644
+--- a/agent-android/app/src/main/res/layout/activity_status.xml
++++ b/agent-android/app/src/main/res/layout/activity_status.xml
+@@ -237,6 +237,15 @@
+ 
+         </LinearLayout>
+ 
++        <Button
++            android:id="@+id/status_connect"
++            style="@style/Widget.MdmAgent.Button"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="@dimen/mdm_space_16"
++            android:text="@string/status_connect"
++            android:visibility="gone" />
++
+         <!-- Kiosk card -->
+         <LinearLayout
+             style="@style/Widget.MdmAgent.Card"
+diff --git a/agent-android/app/src/main/res/values/strings.xml b/agent-android/app/src/main/res/values/strings.xml
+index 8f08616594ae126be9690ed573cb7ceb29cc84ec..7815b0aa4e7a26b4559c43dbc97a8e1c99f4ee65 100644
+--- a/agent-android/app/src/main/res/values/strings.xml
++++ b/agent-android/app/src/main/res/values/strings.xml
+@@ -22,6 +22,7 @@
+     <string name="status_label_server">Server</string>
+     <string name="status_copy_device_id">Copy device ID</string>
+     <string name="status_copy_server">Copy server address</string>
++    <string name="status_connect">Connect to MDMesh</string>
+     <string name="status_copied">Copied</string>
+     <string name="status_managed_by">Managed by MDMesh</string>
+     <string name="status_device_owner_active">Device Owner is active.</string>
+@@ -37,7 +38,40 @@
+     <string name="status_enrolling_error_title">Enrolment hasn\'t finished</string>
+     <!-- %1$s = the last sync error, %2$s = its time. -->
+     <string name="status_enrolling_error">Last error: %1$s at %2$s</string>
+-    <string name="status_credentials_lost">The server no longer accepts this device\'s credentials and can\'t restore them. Factory-reset the device and scan a new QR code to enroll it again.</string>
++    <string name="status_credentials_lost">The server no longer accepts this device\'s credentials and can\'t restore them. Factory-reset the device and enroll it again with a fresh token.</string>
++    <string name="bootstrap_title">Connect to MDMesh</string>
++    <string name="bootstrap_users_title">Total additional users (excluding device owner)</string>
++    <string name="bootstrap_users_checking">Checking existing users…</string>
++    <string name="bootstrap_users_unavailable">Existing users are available after setting Device Owner (Android 9 or later).</string>
++    <string name="bootstrap_users_count">Existing additional users (including guest): %1$d. To create: %2$d.</string>
++    <string name="bootstrap_users_unsupported">Creating users during setup requires Android 9 or later.</string>
++    <string name="users_setup_title">Additional users</string>
++    <string name="users_setup_waiting">Waiting for successful MDMesh enrollment. Connect to the internet; reopen the app to resume.</string>
++    <string name="users_setup_creating">Creating missing users…</string>
++    <string name="users_setup_retry">Retry</string>
++    <string name="users_setup_close">View agent status</string>
++    <string name="users_setup_done">User setup is complete.</string>
++    <string name="users_setup_complete">User setup is complete. Additional users: %1$d.</string>
++    <string name="users_setup_progress">Additional users: %1$d of %2$d.</string>
++    <string name="users_setup_failed">Android could not create a user. Current: %1$d; requested: %2$d. Check the device limit and retry.</string>
++    <string name="users_setup_uncertain">User creation was interrupted and its result is uncertain. Check Android user settings before taking further action. No automatic retry will be made.</string>
++    <string name="users_setup_finish_incomplete">Finish without creating more users</string>
++    <string name="users_setup_finished_incomplete">Setup finished without creating more users. Check the users in Android settings.</string>
++    <string name="users_setup_error">User setup failed: %1$s</string>
++    <string name="bootstrap_instructions">Scan an enrollment QR code or provide the settings through ADB. Check the server address before continuing.</string>
++    <string name="bootstrap_scan">Scan enrollment QR code</string>
++    <string name="bootstrap_invalid_qr">The QR code does not contain valid enrollment settings.</string>
++    <string name="bootstrap_server_label">Server URL</string>
++    <string name="bootstrap_token_label">Enrollment token</string>
++    <string name="bootstrap_show_token">Show enrollment token</string>
++    <string name="bootstrap_connect">Save and enroll</string>
++    <string name="bootstrap_owner_required">Set MDMesh as Device Owner first, then open this screen again.</string>
++    <string name="bootstrap_invalid_server">Enter a valid HTTPS server address.</string>
++    <string name="bootstrap_token_required">Enter the enrollment token.</string>
++    <string name="bootstrap_saving">Saving configuration…</string>
++    <string name="bootstrap_saved">Configuration saved. Enrollment has started.</string>
++    <string name="bootstrap_save_failed">Could not save the enrollment configuration. Try again.</string>
++    <string name="bootstrap_already_configured">This device is already configured. Enrollment settings are locked.</string>
+     <string name="kiosk_return_failed_title">Couldn\'t return to the kiosk</string>
+ 
+     <!-- Return to kiosk (StatusActivity + KioskReturnPrompt). OfflineKioskReturnTest finds these by text. -->
+diff --git a/agent-android/app/src/test/kotlin/com/mdmesh/agent/ManifestTest.kt b/agent-android/app/src/test/kotlin/com/mdmesh/agent/ManifestTest.kt
+index 7e817e709fabaec1e30f610f15d12d7fef9dba82..7f10ac4b1cca18bb6ab0f279f208bfc191427c5d 100644
+--- a/agent-android/app/src/test/kotlin/com/mdmesh/agent/ManifestTest.kt
++++ b/agent-android/app/src/test/kotlin/com/mdmesh/agent/ManifestTest.kt
+@@ -84,6 +84,10 @@ class ManifestTest {
+         assertEquals(":status", status.getAttributeNS(ANDROID, "taskAffinity"))
+     }
+ 
++    @Test fun `manual enrollment screen can be opened by ADB`() {
++        assertEquals("true", component("activity", ".BootstrapActivity").getAttributeNS(ANDROID, "exported"))
++    }
++
+     private companion object {
+         const val ANDROID = "http://schemas.android.com/apk/res/android"
+     }
+diff --git a/agent-android/scripts/build-release.ps1 b/agent-android/scripts/build-release.ps1
+new file mode 100644
+index 0000000000000000000000000000000000000000..8fef3eac4a87571b53b2f271ab465efc958fc922
+--- /dev/null
++++ b/agent-android/scripts/build-release.ps1
+@@ -0,0 +1,123 @@
++param(
++    [ValidateRange(1, 99)]
++    [int]$BuildNumber,
++    [string]$OutputDirectory = 'C:\MDM\agent-releases',
++    [string]$JavaHome = $env:JAVA_HOME,
++    [string]$AndroidSdk = 'C:\MDM\android-sdk',
++    [string]$Keystore = 'C:\MDM\keys\mdmesh-release.jks',
++    [string]$KeyAlias = 'mdmesh-agent'
++)
++$ErrorActionPreference = 'Stop'
++
++function Read-Secret([string]$Prompt) {
++    $secret = Read-Host $Prompt -AsSecureString
++    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
++    try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
++    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr); $secret.Dispose() }
++}
++
++if (-not (Test-Path -LiteralPath "$JavaHome\bin\java.exe" -PathType Leaf)) { throw "JDK not found: $JavaHome" }
++if (-not (Test-Path -LiteralPath "$AndroidSdk\platforms\android-35\android.jar" -PathType Leaf)) {
++    throw "Android SDK platform 35 not found: $AndroidSdk"
++}
++if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) { throw "Signing keystore not found: $Keystore" }
++
++$repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
++$tag = & git -C $repo describe --tags --abbrev=0 --match 'v[0-9]*' HEAD
++if ($LASTEXITCODE -ne 0 -or $tag -notmatch '^v(\d+)\.(\d+)\.(\d+)$') {
++    throw 'No reachable vMAJOR.MINOR.PATCH release tag found. Fetch the release tags and retry.'
++}
++$major = [long]$Matches[1]
++$minor = [long]$Matches[2]
++$patch = [long]$Matches[3]
++if ($minor -gt 99 -or $patch -gt 99 -or $major -gt 2147) {
++    throw 'Release version is outside the supported numeric range.'
++}
++if (-not (Test-Path -LiteralPath $OutputDirectory)) { New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null }
++$outputPath = (Resolve-Path -LiteralPath $OutputDirectory).Path
++# Keep a persistent lock file; deleting it would allow a second process to lock a different file.
++try {
++    $buildLock = [System.IO.File]::Open((Join-Path $outputPath '.mdmesh-build.lock'),
++        [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
++} catch { throw "Another build may be using ${outputPath}: $($_.Exception.Message)" }
++try {
++    $gradleState = Join-Path $repo 'agent-android\.gradle'
++    if (-not (Test-Path -LiteralPath $gradleState)) { New-Item -ItemType Directory -Path $gradleState -Force | Out-Null }
++    try {
++        $projectLock = [System.IO.File]::Open((Join-Path $gradleState 'mdmesh-release-build.lock'),
++            [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
++    } catch { throw "Another release build may be using this checkout: $($_.Exception.Message)" }
++    try {
++if (-not $PSBoundParameters.ContainsKey('BuildNumber')) {
++    $pattern = '^agent-' + [regex]::Escape("$major.$minor.$patch") + '-custom\.([1-9][0-9]?)\.apk$'
++    $numbers = @(Get-ChildItem -LiteralPath $outputPath -File | ForEach-Object {
++        if ($_.Name -match $pattern) { [int]$Matches[1] }
++    })
++    $nextNumber = if ($numbers.Count -eq 0) { 1 } else { ($numbers | Measure-Object -Maximum).Maximum + 1 }
++    if ($nextNumber -gt 99) { throw 'Build number exceeds 99 for this MDMesh version.' }
++    $BuildNumber = $nextNumber
++}
++if ($BuildNumber -gt 99) { throw 'Build number exceeds 99 for this MDMesh version.' }
++$versionCode = ($major * 10000 + $minor * 100 + $patch) * 100 + $BuildNumber
++if ($versionCode -gt 2100000000) { throw 'Calculated versionCode exceeds the Android limit.' }
++$versionName = "$major.$minor.$patch-custom.$BuildNumber"
++$targetApk = Join-Path $outputPath "agent-$versionName.apk"
++if (Test-Path -LiteralPath $targetApk) { throw "Release APK already exists: $targetApk" }
++$commit = & git -C $repo rev-parse --short HEAD
++if ($LASTEXITCODE -ne 0) { throw 'Cannot read the current Git commit.' }
++$changes = & git -C $repo status --porcelain
++if ($LASTEXITCODE -ne 0) { throw 'Cannot read the Git working tree status.' }
++Write-Host "Base tag: $tag; commit: $commit; version: $versionName; versionCode: $versionCode"
++if ($changes) { Write-Warning 'Working tree has uncommitted changes. Record them before distributing this build.' }
++Write-Warning 'Ensure versionCode is greater than every previously deployed build signed with this key.'
++
++$buildTools = Join-Path $AndroidSdk 'build-tools\35.0.0'
++$apkSigner = Join-Path $buildTools 'apksigner.bat'
++$aapt = Join-Path $buildTools 'aapt.exe'
++if (-not (Test-Path -LiteralPath $apkSigner -PathType Leaf) -or
++    -not (Test-Path -LiteralPath $aapt -PathType Leaf)) {
++    throw 'Android SDK Build Tools 35.0.0 (apksigner and aapt) are required.'
++}
++
++$envNames = @('JAVA_HOME', 'ANDROID_HOME', 'ANDROID_SDK_ROOT', 'MDM_RELEASE_STORE_FILE',
++    'MDM_RELEASE_KEY_ALIAS', 'MDM_RELEASE_STORE_PASSWORD', 'MDM_RELEASE_KEY_PASSWORD')
++$previousEnv = @{}
++foreach ($name in $envNames) { $previousEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
++try {
++    $env:JAVA_HOME = $JavaHome
++    $env:ANDROID_HOME = $AndroidSdk
++    $env:ANDROID_SDK_ROOT = $AndroidSdk
++    $env:MDM_RELEASE_STORE_FILE = (Resolve-Path -LiteralPath $Keystore).Path
++    $env:MDM_RELEASE_KEY_ALIAS = $KeyAlias
++    $env:MDM_RELEASE_STORE_PASSWORD = Read-Secret 'Keystore password'
++    $env:MDM_RELEASE_KEY_PASSWORD = Read-Secret 'Key password'
++    Push-Location (Join-Path $PSScriptRoot '..')
++    try {
++        & .\gradlew.bat :app:assembleRelease "-PversionName=$versionName" "-PversionCode=$versionCode"
++        if ($LASTEXITCODE -ne 0) { throw "Release build failed (exit $LASTEXITCODE)" }
++        $apk = Join-Path (Get-Location).Path 'app\build\outputs\apk\release\app-release.apk'
++        if (-not (Test-Path -LiteralPath $apk -PathType Leaf)) { throw 'Signed release APK was not produced.' }
++        & $apkSigner verify --verbose --print-certs $apk
++        if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed.' }
++        $badging = & $aapt dump badging $apk
++        if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect APK metadata.' }
++        $package = $badging | Select-Object -First 1
++        if ($package -notmatch "^package: name='com\.mdmesh\.agent' versionCode='$versionCode' versionName='$([regex]::Escape($versionName))'") {
++            throw "Unexpected APK package or version: $package"
++        }
++        Write-Host $package
++        # Publish only after the copy has completed; a cut-off copy must not reserve a build number.
++        $tempApk = Join-Path $outputPath ('.mdmesh-' + [guid]::NewGuid().ToString('N') + '.tmp')
++        try {
++            [System.IO.File]::Copy($apk, $tempApk, $false)
++            [System.IO.File]::Move($tempApk, $targetApk)
++        } finally {
++            if (Test-Path -LiteralPath $tempApk) { Remove-Item -LiteralPath $tempApk -Force }
++        }
++        Write-Host "Release APK: $targetApk"
++    } finally { Pop-Location }
++} finally {
++    foreach ($name in $envNames) { [Environment]::SetEnvironmentVariable($name, $previousEnv[$name], 'Process') }
++}
++    } finally { $projectLock.Dispose() }
++} finally { $buildLock.Dispose() }
+diff --git a/agent-android/scripts/enroll-device.ps1 b/agent-android/scripts/enroll-device.ps1
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf039af55efb01a9ca127d87debca86c0dd8296f
+--- /dev/null
++++ b/agent-android/scripts/enroll-device.ps1
+@@ -0,0 +1,81 @@
++param(
++    [string]$Adb = 'C:\MDM\platform-tools\adb.exe',
++    [Parameter(Mandatory = $true)]
++    [string]$Apk,
++    [string]$AndroidSdk = 'C:\MDM\android-sdk',
++    [string]$Serial,
++    [switch]$Resume,
++    [switch]$AdbEnrollment
++)
++$ErrorActionPreference = 'Stop'
++if (-not (Test-Path -LiteralPath $Adb -PathType Leaf)) { throw "ADB not found: $Adb" }
++if (-not (Test-Path -LiteralPath $Apk -PathType Leaf)) { throw "APK not found: $Apk" }
++$apkPath = (Resolve-Path -LiteralPath $Apk).Path
++$aapt = Join-Path $AndroidSdk 'build-tools\35.0.0\aapt.exe'
++$signer = Join-Path $AndroidSdk 'build-tools\35.0.0\apksigner.bat'
++if (-not (Test-Path -LiteralPath $aapt -PathType Leaf) -or -not (Test-Path -LiteralPath $signer -PathType Leaf)) {
++    throw 'Android SDK Build Tools 35.0.0 (aapt and apksigner) are required.'
++}
++& $signer verify $apkPath
++if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed.' }
++$badging = & $aapt dump badging $apkPath
++if ($LASTEXITCODE -ne 0 -or ($badging | Select-Object -First 1) -notmatch "^package: name='com\.mdmesh\.agent'") {
++    throw 'Expected a release APK with package com.mdmesh.agent.'
++}
++$argsForDevice = @()
++if ($Serial) { $argsForDevice = @('-s', $Serial) }
++
++function Run-Adb([string[]]$Arguments) {
++    & $Adb @argsForDevice @Arguments
++    if ($LASTEXITCODE -ne 0) { throw "ADB command failed (exit $LASTEXITCODE)." }
++}
++
++Run-Adb -Arguments @('get-state')
++# Do not replace an existing installation: its signing key and ownership may be different.
++$existing = & $Adb @argsForDevice shell pm list packages com.mdmesh.agent
++if ($LASTEXITCODE -ne 0) { throw 'Could not inspect packages.' }
++if ($Resume) {
++    if ($existing -notmatch '(?m)^package:com\.mdmesh\.agent\s*$') { throw 'Agent is not installed; omit -Resume.' }
++    $policy = & $Adb @argsForDevice shell dumpsys device_policy
++    if ($LASTEXITCODE -ne 0 -or ($policy -join "`n") -notmatch '(?s)Device Owner:\s*\r?\n\s*admin=ComponentInfo\{com\.mdmesh\.agent/(?:com\.mdmesh\.agent)?\.admin\.AdminReceiver\}') {
++        throw 'MDMesh Device Owner could not be confirmed. Inspect adb shell dumpsys device_policy before continuing.'
++    }
++} else {
++    if ($existing -match '(?m)^package:com\.mdmesh\.agent\s*$') {
++        throw 'Agent already installed. If Device Owner was set by this workflow, use -Resume after checking its signature.'
++    }
++    Run-Adb -Arguments @('install', $apkPath)
++    $ownerResult = & $Adb @argsForDevice shell dpm set-device-owner 'com.mdmesh.agent/com.mdmesh.agent.admin.AdminReceiver' 2>&1
++    $ownerResult | ForEach-Object { Write-Host $_ }
++    if ($LASTEXITCODE -ne 0 -or ($ownerResult -join "`n") -notmatch 'Success: Device owner set') {
++        throw 'Device Owner was not confirmed. The APK remains installed; inspect device policy before retrying.'
++    }
++}
++
++if ($AdbEnrollment) {
++    $server = Read-Host 'HTTPS server URL (origin only)'
++    $url = $null
++    if (-not [Uri]::TryCreate($server, [UriKind]::Absolute, [ref]$url) -or $url.Scheme -ne 'https' -or
++        $url.AbsolutePath -ne '/' -or $url.Query -or $url.Fragment -or $url.UserInfo) {
++        throw 'Enter an HTTPS origin without a path, credentials, query, or fragment.'
++    }
++    $secure = Read-Host 'Fresh enrollment token' -AsSecureString
++    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
++    try {
++        $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
++        # Shell am arguments pass through the device shell. Restrict them to the issued UUID format.
++        if ($token -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
++            throw 'Expected a UUID enrollment token.'
++        }
++        if ($server -notmatch '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$') { throw 'Unsupported server address.' }
++        Run-Adb -Arguments @('shell', 'am', 'start', '-n', 'com.mdmesh.agent/.BootstrapActivity',
++            '--es', 'com.mdmesh.SERVER_URL', $server, '--es', 'com.mdmesh.ENROLL_TOKEN', $token)
++    } finally {
++        $token = $null
++        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
++        $secure.Dispose()
++    }
++} else {
++    Run-Adb -Arguments @('shell', 'am', 'start', '-n', 'com.mdmesh.agent/.BootstrapActivity')
++}
++Write-Host 'On the phone, scan the QR if needed, check the server address and press Save and enroll.'
+diff --git a/agent-android/app/src/main/kotlin/com/mdmesh/agent/UsersSetupActivity.kt b/agent-android/app/src/main/kotlin/com/mdmesh/agent/UsersSetupActivity.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..570d1c8d67451ee8b0221d310eb3a8879ea21d20
+--- /dev/null
++++ b/agent-android/app/src/main/kotlin/com/mdmesh/agent/UsersSetupActivity.kt
+@@ -0,0 +1,162 @@
++package com.mdmesh.agent
++
++import android.app.admin.DevicePolicyManager
++import android.content.Context
++import android.content.Intent
++import android.os.Build
++import android.os.Bundle
++import android.view.Gravity
++import android.view.ViewGroup
++import android.widget.Button
++import android.widget.LinearLayout
++import android.widget.TextView
++import androidx.activity.ComponentActivity
++import androidx.lifecycle.lifecycleScope
++import com.mdmesh.agent.admin.AdminReceiver
++import com.mdmesh.core.store.AgentDataStores
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import java.util.concurrent.atomic.AtomicBoolean
++
++/** The target is committed once, before enrollment. An interrupted operation is never blindly repeated. */
++internal object UserSetupState {
++    private fun prefs(context: Context) = context.getSharedPreferences("mdm_user_setup", Context.MODE_PRIVATE)
++    fun begin(context: Context, target: Int) = prefs(context).edit().putInt("target", target)
++        .putBoolean("pending", true).remove("in_flight").commit()
++    fun isPending(context: Context) = prefs(context).getBoolean("pending", false)
++    fun target(context: Context) = prefs(context).getInt("target", 0)
++    fun inFlight(context: Context) = prefs(context).getBoolean("in_flight", false)
++    fun markInFlight(context: Context) = prefs(context).edit().putBoolean("in_flight", true).commit()
++    fun clearInFlight(context: Context) = prefs(context).edit().remove("in_flight").commit()
++    fun complete(context: Context) = prefs(context).edit().putBoolean("pending", false).commit()
++}
++
++internal object UserSetupPlan {
++    fun missing(target: Int, existing: Int): Int = (target - existing).coerceAtLeast(0)
++}
++
++class UsersSetupActivity : ComponentActivity() {
++    private lateinit var status: TextView
++    private lateinit var action: Button
++    private lateinit var close: Button
++    private lateinit var finishSetup: Button
++    private var setupStarted = false
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        val column = LinearLayout(this).apply {
++            orientation = LinearLayout.VERTICAL
++            val padding = (24 * resources.displayMetrics.density).toInt()
++            setPadding(padding, padding, padding, padding)
++            gravity = Gravity.CENTER_HORIZONTAL
++        }
++        setContentView(column)
++        fun add(view: android.view.View) = column.addView(view, LinearLayout.LayoutParams(
++            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
++        add(TextView(this).apply { setText(R.string.users_setup_title); textSize = 24f })
++        status = TextView(this).apply { textSize = 16f; accessibilityLiveRegion = TextView.ACCESSIBILITY_LIVE_REGION_POLITE }
++        add(status)
++        action = Button(this).apply { setText(R.string.users_setup_retry); setOnClickListener { runSetup() } }
++        add(action)
++        finishSetup = Button(this).apply {
++            setText(R.string.users_setup_finish_incomplete)
++            visibility = android.view.View.GONE
++            setOnClickListener {
++                if (UserSetupState.complete(this@UsersSetupActivity)) {
++                    status.setText(R.string.users_setup_finished_incomplete)
++                    visibility = android.view.View.GONE
++                    action.isEnabled = false
++                }
++            }
++        }
++        add(finishSetup)
++        close = Button(this).apply {
++            setText(R.string.users_setup_close)
++            setOnClickListener { startActivity(Intent(this@UsersSetupActivity, StatusActivity::class.java)); finish() }
++        }
++        add(close)
++        runSetup()
++    }
++
++    override fun onResume() {
++        super.onResume()
++        if (!setupStarted) lifecycleScope.launch {
++            while (RUNNING.get()) delay(200)
++            if (!setupStarted) runSetup()
++        }
++    }
++
++    private fun runSetup() {
++        if (!RUNNING.compareAndSet(false, true)) return
++        setupStarted = true
++        action.isEnabled = false
++        status.setText(R.string.users_setup_waiting)
++        lifecycleScope.launch {
++            try {
++                if (!UserSetupState.isPending(this@UsersSetupActivity)) {
++                    status.setText(R.string.users_setup_done)
++                    return@launch
++                }
++                // A saved token is not proof of enrollment. Wait for the server-issued device ID.
++                while (withContext(Dispatchers.IO) {
++                        AgentDataStores.stores(applicationContext).deviceIdStore().current().isNullOrBlank()
++                    }) delay(2000)
++                status.setText(R.string.users_setup_creating)
++                val result = withContext(Dispatchers.IO) { createMissingUsers() }
++                status.text = result
++                action.isEnabled = UserSetupState.isPending(this@UsersSetupActivity) &&
++                    !UserSetupState.inFlight(this@UsersSetupActivity)
++                finishSetup.visibility = if (UserSetupState.inFlight(this@UsersSetupActivity))
++                    android.view.View.VISIBLE else android.view.View.GONE
++            } catch (e: kotlinx.coroutines.CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                status.text = getString(R.string.users_setup_error, e.message ?: e.javaClass.simpleName)
++                action.isEnabled = !UserSetupState.inFlight(this@UsersSetupActivity)
++                finishSetup.visibility = if (UserSetupState.inFlight(this@UsersSetupActivity))
++                    android.view.View.VISIBLE else android.view.View.GONE
++            } finally {
++                RUNNING.set(false)
++            }
++        }
++    }
++
++    private fun createMissingUsers(): String {
++        val target = UserSetupState.target(this)
++        if (target == 0) {
++            check(UserSetupState.complete(this))
++            return getString(R.string.users_setup_done)
++        }
++        check(Build.VERSION.SDK_INT >= 28) { getString(R.string.bootstrap_users_unsupported) }
++        val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
++        check(dpm.isDeviceOwnerApp(packageName)) { getString(R.string.bootstrap_owner_required) }
++        val admin = AdminReceiver.componentName(this)
++
++        // A new user might have been created by another administrator while the app was stopped.
++        // Its existence alone cannot prove that our interrupted call succeeded.
++        if (UserSetupState.inFlight(this)) return getString(R.string.users_setup_uncertain)
++        while (true) {
++            val before = dpm.getSecondaryUsers(admin).size
++            if (UserSetupPlan.missing(target, before) == 0) {
++                check(UserSetupState.complete(this))
++                return getString(R.string.users_setup_complete, before)
++            }
++            check(UserSetupState.markInFlight(this))
++            val created = dpm.createAndManageUser(
++                admin, "User ${before + 1}", admin, null,
++                DevicePolicyManager.LEAVE_ALL_SYSTEM_APPS_ENABLED,
++            )
++            if (created == null) {
++                // A null result is a definite platform failure. No successful user was returned.
++                check(UserSetupState.clearInFlight(this))
++                return getString(R.string.users_setup_failed, before, target)
++            }
++            check(UserSetupState.clearInFlight(this))
++            status.post { status.text = getString(R.string.users_setup_progress, before + 1, target) }
++        }
++    }
++
++    companion object { private val RUNNING = AtomicBoolean(false) }
++}
+diff --git a/agent-android/app/src/test/kotlin/com/mdmesh/agent/UserSetupStateTest.kt b/agent-android/app/src/test/kotlin/com/mdmesh/agent/UserSetupStateTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..da42fd555a9a0c4281b87ffeef83274bb71d70d2
+--- /dev/null
++++ b/agent-android/app/src/test/kotlin/com/mdmesh/agent/UserSetupStateTest.kt
+@@ -0,0 +1,44 @@
++package com.mdmesh.agent
++
++import androidx.test.core.app.ApplicationProvider
++import android.app.Application
++import android.content.Context
++import org.junit.Assert.*
++import org.junit.Before
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [35], application = Application::class)
++class UserSetupStateTest {
++    private val context: Context get() = ApplicationProvider.getApplicationContext()
++
++    @Before fun reset() {
++        context.getSharedPreferences("mdm_user_setup", Context.MODE_PRIVATE).edit().clear().commit()
++    }
++
++    @Test fun targetAndPendingSurviveUntilCompletion() {
++        assertTrue(UserSetupState.begin(context, 2))
++        assertEquals(2, UserSetupState.target(context))
++        assertTrue(UserSetupState.isPending(context))
++        assertTrue(UserSetupState.complete(context))
++        assertFalse(UserSetupState.isPending(context))
++    }
++
++    @Test fun inFlightMarkerSurvivesUntilCleared() {
++        assertTrue(UserSetupState.begin(context, 2))
++        assertTrue(UserSetupState.markInFlight(context))
++        assertTrue(UserSetupState.inFlight(context))
++        assertTrue(UserSetupState.clearInFlight(context))
++        assertFalse(UserSetupState.inFlight(context))
++    }
++
++    @Test fun existingUsersReduceTheNumberToCreate() {
++        assertEquals(1, UserSetupPlan.missing(2, 1))
++        assertEquals(0, UserSetupPlan.missing(2, 3))
++        assertEquals(2, UserSetupPlan.missing(2, 0))
++    }
++
++}

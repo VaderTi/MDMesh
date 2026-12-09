@@ -73,6 +73,14 @@
             android:launchMode="singleTask"
             android:taskAffinity=":status" />
 
+        <!-- Manual enrollment for devices that cannot use Android QR provisioning (for example GrapheneOS). -->
+        <activity
+            android:name=".BootstrapActivity"
+            android:exported="true"
+            android:excludeFromRecents="true" />
+
+        <activity android:name=".UsersSetupActivity" android:exported="false" android:launchMode="singleTask" />
+
         <!-- Opens the status screen outside a kiosk. Draws nothing, with no starting window or splash
              (Theme.MdmAgent.Launch), so a launch inside a kiosk (an app drawer, an OEM sidebar, am start) shows
              nothing. -->

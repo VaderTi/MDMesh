@@ -107,6 +107,10 @@ android {
 // and NOTICE.txt from the repository root. desugar_jdk_libs (coreLibraryDesugaring) isn't on the runtime classpath
 // Licensee reads: NOTICE lists it.
 licensee {
+    // The library publishes its Apache-2.0 licence as a GitHub URL Licensee cannot identify.
+    allowDependency("com.journeyapps", "zxing-android-embedded", "4.3.0") {
+        because("Apache-2.0; the published licence URL points to the project's COPYING file")
+    }
     rootProject.file("../docs/licenses/allowed.txt").readLines()
         .map { it.substringBefore('#').trim() }
         // Licensee takes ids from the SPDX list only, not a LicenseRef- (the server's public-domain jars).
@@ -155,6 +159,7 @@ dependencies {
     implementation(project(":remote"))
 
     implementation(libs.androidx.core.ktx)
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

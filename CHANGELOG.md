@@ -9,6 +9,12 @@ Unreleased.
 
 ## Unreleased
 
+- Android agent: choose the desired number of additional Android users during GrapheneOS bootstrap.
+- Android agent: support manual URL and one-time-token enrollment on devices without QR provisioning, including
+  GrapheneOS.
+- Android agent: add Windows scripts for signed, versioned builds and GrapheneOS enrollment.
+- Custom Android release script: check upstream main and use the latest stable tag as a version reference.
+
 Upgrading
 - Docker installs: PostgreSQL 18 replaces PostgreSQL 14, which is end of life. New installs start on 18. An existing
   install keeps running on 14 until you move its database once with `scripts/pg-upgrade-18.sh` (a few minutes

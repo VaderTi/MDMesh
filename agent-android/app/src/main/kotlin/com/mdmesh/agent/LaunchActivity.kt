@@ -12,7 +12,12 @@ import android.os.Bundle
 class LaunchActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!StatusActivity.inKiosk(this)) startActivity(Intent(this, StatusActivity::class.java))
+        if (!(getSystemService(USER_SERVICE) as android.os.UserManager).isSystemUser) { finish(); return }
+        if (!StatusActivity.inKiosk(this)) {
+            val screen = if (BootstrapActivity.isConfigurationLocked(this) && UserSetupState.isPending(this))
+                UsersSetupActivity::class.java else StatusActivity::class.java
+            startActivity(Intent(this, screen))
+        }
         finish()
     }
 
