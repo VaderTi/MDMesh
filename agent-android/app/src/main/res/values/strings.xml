@@ -40,7 +40,12 @@
     <string name="status_enrolling_error">Last error: %1$s at %2$s</string>
     <string name="status_credentials_lost">The server no longer accepts this device\'s credentials and can\'t restore them. Factory-reset the device and enroll it again with a fresh token.</string>
     <string name="bootstrap_title">Connect to MDMesh</string>
-    <string name="bootstrap_users_title">Total additional users (excluding device owner)</string>
+    <string name="bootstrap_next">Confirm server and continue</string>
+    <string name="bootstrap_token_received">Enrollment token received and hidden.</string>
+    <string name="bootstrap_back">Back</string>
+    <string name="bootstrap_users_step_title">Set up additional users</string>
+    <string name="bootstrap_users_title">Total additional users, up to 31 (excluding device owner)</string>
+    <string name="bootstrap_users_device_limit">If the device user limit prevents the requested number, the agent will create as many as Android allows. Other errors, such as insufficient storage, may stop setup earlier.</string>
     <string name="bootstrap_users_checking">Checking existing users…</string>
     <string name="bootstrap_users_unavailable">Existing users are available after setting Device Owner (Android 9 or later).</string>
     <string name="bootstrap_users_count">Existing additional users (including guest): %1$d. To create: %2$d.</string>
@@ -54,7 +59,12 @@
     <string name="users_setup_complete">User setup is complete. Additional users: %1$d.</string>
     <string name="users_setup_progress">Additional users: %1$d of %2$d.</string>
     <string name="users_setup_failed">Android could not create a user. Current: %1$d; requested: %2$d. Check the device limit and retry.</string>
+    <string name="users_setup_partial">Created during setup: %1$d. Total additional users: %2$d of %3$d requested. %4$s</string>
+    <string name="users_setup_reason_max_users">Android reports that the user limit has been reached.</string>
+    <string name="users_setup_reason_low_storage">Android reports insufficient storage.</string>
+    <string name="users_setup_reason_unknown">Android could not create another user.</string>
     <string name="users_setup_uncertain">User creation was interrupted and its result is uncertain. Check Android user settings before taking further action. No automatic retry will be made.</string>
+    <string name="users_setup_uncertain_error">Android reported an error: %1$s. The result is uncertain; check Android user settings. No automatic retry will be made.</string>
     <string name="users_setup_finish_incomplete">Finish without creating more users</string>
     <string name="users_setup_finished_incomplete">Setup finished without creating more users. Check the users in Android settings.</string>
     <string name="users_setup_error">User setup failed: %1$s</string>

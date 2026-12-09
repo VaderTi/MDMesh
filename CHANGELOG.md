@@ -9,6 +9,9 @@ Unreleased.
 
 ## Unreleased
 
+- Android agent: confirm server settings before choosing additional users during initial setup.
+- Android agent: explain device user limits and preserve confirmed setup failures for safe retry.
+- Android agent: allow selecting up to 31 additional users during initial setup.
 - Android agent: choose the desired number of additional Android users during GrapheneOS bootstrap.
 - Android agent: support manual URL and one-time-token enrollment on devices without QR provisioning, including
   GrapheneOS.

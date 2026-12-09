@@ -146,8 +146,9 @@ adb shell am start -n com.mdmesh.agent/.BootstrapActivity `
   --es com.mdmesh.ENROLL_TOKEN "<fresh-token>"
 ```
 
-The screen shows the server address and asks for **Save and enroll**; the token is not displayed. The settings are
-locked when confirmed. A failure while saving the settings requires resetting the device before trying again. Treat the
+The first screen shows the server address and confirms that the token was received without displaying it. Select
+**Confirm server and continue**, choose the desired total number of additional users, and select **Save and enroll**.
+The settings are locked on final confirmation. A failure while saving the settings requires resetting the device before trying again. Treat the
 token as a secret and avoid saving the command with a real token in shell history or scripts.
 
 The device must satisfy Android's Device Owner setup requirements (typically a newly set up or factory-reset device,

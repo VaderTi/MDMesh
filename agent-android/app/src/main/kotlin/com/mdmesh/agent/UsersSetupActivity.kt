@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.UserManager
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
@@ -23,18 +24,46 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** The target is committed once, before enrollment. An interrupted operation is never blindly repeated. */
 internal object UserSetupState {
     private fun prefs(context: Context) = context.getSharedPreferences("mdm_user_setup", Context.MODE_PRIVATE)
-    fun begin(context: Context, target: Int) = prefs(context).edit().putInt("target", target)
-        .putBoolean("pending", true).remove("in_flight").commit()
+    fun begin(context: Context, target: Int): Boolean {
+        require(UserSetupPlan.isValidTarget(target)) { "Invalid additional user count" }
+        return prefs(context).edit().putInt("target", target)
+            .putBoolean("pending", true).putInt("created", 0).remove("failure")
+            .remove("failure_current").remove("in_flight").commit()
+    }
     fun isPending(context: Context) = prefs(context).getBoolean("pending", false)
     fun target(context: Context) = prefs(context).getInt("target", 0)
     fun inFlight(context: Context) = prefs(context).getBoolean("in_flight", false)
     fun markInFlight(context: Context) = prefs(context).edit().putBoolean("in_flight", true).commit()
-    fun clearInFlight(context: Context) = prefs(context).edit().remove("in_flight").commit()
+    fun created(context: Context) = prefs(context).getInt("created", 0)
+    fun markCreated(context: Context): Boolean = finishAttempt(context, prefs(context).edit()
+        .putInt("created", created(context) + 1).remove("in_flight"))
+    fun recordFailure(context: Context, reason: Int, current: Int): Boolean = finishAttempt(context, prefs(context).edit()
+        .putInt("failure", reason).putInt("failure_current", current).remove("in_flight"))
+    private fun finishAttempt(context: Context, edit: android.content.SharedPreferences.Editor): Boolean {
+        if (edit.commit()) return true
+        // SharedPreferences changes in memory even if disk persistence fails. Keep retries blocked.
+        prefs(context).edit().putBoolean("in_flight", true).commit()
+        return false
+    }
+    fun failure(context: Context): UserSetupFailure? {
+        val store = prefs(context)
+        return if (store.contains("failure")) UserSetupFailure(
+            store.getInt("failure", UserManager.USER_OPERATION_ERROR_UNKNOWN),
+            store.getInt("failure_current", 0),
+        ) else null
+    }
+    fun clearFailure(context: Context) = prefs(context).edit().remove("failure").remove("failure_current").commit()
     fun complete(context: Context) = prefs(context).edit().putBoolean("pending", false).commit()
 }
 
+internal data class UserSetupFailure(val reason: Int, val current: Int)
+
 internal object UserSetupPlan {
+    const val MAX_ADDITIONAL_USERS = 31
+    fun isValidTarget(target: Int): Boolean = target in 0..MAX_ADDITIONAL_USERS
     fun missing(target: Int, existing: Int): Int = (target - existing).coerceAtLeast(0)
+    fun isConfirmedFailure(code: Int): Boolean = code == UserManager.USER_OPERATION_ERROR_MAX_USERS ||
+        code == UserManager.USER_OPERATION_ERROR_LOW_STORAGE
 }
 
 class UsersSetupActivity : ComponentActivity() {
@@ -58,7 +87,7 @@ class UsersSetupActivity : ComponentActivity() {
         add(TextView(this).apply { setText(R.string.users_setup_title); textSize = 24f })
         status = TextView(this).apply { textSize = 16f; accessibilityLiveRegion = TextView.ACCESSIBILITY_LIVE_REGION_POLITE }
         add(status)
-        action = Button(this).apply { setText(R.string.users_setup_retry); setOnClickListener { runSetup() } }
+        action = Button(this).apply { setText(R.string.users_setup_retry); setOnClickListener { runSetup(retry = true) } }
         add(action)
         finishSetup = Button(this).apply {
             setText(R.string.users_setup_finish_incomplete)
@@ -88,7 +117,7 @@ class UsersSetupActivity : ComponentActivity() {
         }
     }
 
-    private fun runSetup() {
+    private fun runSetup(retry: Boolean = false) {
         if (!RUNNING.compareAndSet(false, true)) return
         setupStarted = true
         action.isEnabled = false
@@ -99,6 +128,9 @@ class UsersSetupActivity : ComponentActivity() {
                     status.setText(R.string.users_setup_done)
                     return@launch
                 }
+                if (retry && UserSetupState.failure(this@UsersSetupActivity) != null) {
+                    check(UserSetupState.clearFailure(this@UsersSetupActivity))
+                }
                 // A saved token is not proof of enrollment. Wait for the server-issued device ID.
                 while (withContext(Dispatchers.IO) {
                         AgentDataStores.stores(applicationContext).deviceIdStore().current().isNullOrBlank()
@@ -108,14 +140,16 @@ class UsersSetupActivity : ComponentActivity() {
                 status.text = result
                 action.isEnabled = UserSetupState.isPending(this@UsersSetupActivity) &&
                     !UserSetupState.inFlight(this@UsersSetupActivity)
-                finishSetup.visibility = if (UserSetupState.inFlight(this@UsersSetupActivity))
+                finishSetup.visibility = if (UserSetupState.isPending(this@UsersSetupActivity))
                     android.view.View.VISIBLE else android.view.View.GONE
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                status.text = getString(R.string.users_setup_error, e.message ?: e.javaClass.simpleName)
+                status.text = if (UserSetupState.inFlight(this@UsersSetupActivity))
+                    getString(R.string.users_setup_uncertain_error, e.message ?: e.javaClass.simpleName)
+                else getString(R.string.users_setup_error, e.message ?: e.javaClass.simpleName)
                 action.isEnabled = !UserSetupState.inFlight(this@UsersSetupActivity)
-                finishSetup.visibility = if (UserSetupState.inFlight(this@UsersSetupActivity))
+                finishSetup.visibility = if (UserSetupState.isPending(this@UsersSetupActivity))
                     android.view.View.VISIBLE else android.view.View.GONE
             } finally {
                 RUNNING.set(false)
@@ -125,6 +159,7 @@ class UsersSetupActivity : ComponentActivity() {
 
     private fun createMissingUsers(): String {
         val target = UserSetupState.target(this)
+        check(UserSetupPlan.isValidTarget(target)) { "Invalid additional user count" }
         if (target == 0) {
             check(UserSetupState.complete(this))
             return getString(R.string.users_setup_done)
@@ -137,6 +172,7 @@ class UsersSetupActivity : ComponentActivity() {
         // A new user might have been created by another administrator while the app was stopped.
         // Its existence alone cannot prove that our interrupted call succeeded.
         if (UserSetupState.inFlight(this)) return getString(R.string.users_setup_uncertain)
+        UserSetupState.failure(this)?.let { return formatFailure(it, target) }
         while (true) {
             val before = dpm.getSecondaryUsers(admin).size
             if (UserSetupPlan.missing(target, before) == 0) {
@@ -144,18 +180,34 @@ class UsersSetupActivity : ComponentActivity() {
                 return getString(R.string.users_setup_complete, before)
             }
             check(UserSetupState.markInFlight(this))
-            val created = dpm.createAndManageUser(
-                admin, "User ${before + 1}", admin, null,
-                DevicePolicyManager.LEAVE_ALL_SYSTEM_APPS_ENABLED,
-            )
-            if (created == null) {
-                // A null result is a definite platform failure. No successful user was returned.
-                check(UserSetupState.clearInFlight(this))
-                return getString(R.string.users_setup_failed, before, target)
+            val created = try {
+                dpm.createAndManageUser(
+                    admin, "User ${before + 1}", admin, null,
+                    DevicePolicyManager.LEAVE_ALL_SYSTEM_APPS_ENABLED,
+                )
+            } catch (failure: UserManager.UserOperationException) {
+                val reason = failure.userOperationResult
+                if (!UserSetupPlan.isConfirmedFailure(reason)) throw failure
+                val current = dpm.getSecondaryUsers(admin).size
+                check(UserSetupState.recordFailure(this, reason, current))
+                return formatFailure(UserSetupFailure(reason, current), target)
             }
-            check(UserSetupState.clearInFlight(this))
+            if (created == null) {
+                // Without a result code, retain the marker: the outcome cannot be verified safely.
+                return getString(R.string.users_setup_uncertain)
+            }
+            check(UserSetupState.markCreated(this))
             status.post { status.text = getString(R.string.users_setup_progress, before + 1, target) }
         }
+    }
+
+    private fun formatFailure(failure: UserSetupFailure, target: Int): String {
+        val reason = when (failure.reason) {
+            UserManager.USER_OPERATION_ERROR_MAX_USERS -> getString(R.string.users_setup_reason_max_users)
+            UserManager.USER_OPERATION_ERROR_LOW_STORAGE -> getString(R.string.users_setup_reason_low_storage)
+            else -> getString(R.string.users_setup_reason_unknown)
+        }
+        return getString(R.string.users_setup_partial, UserSetupState.created(this), failure.current, target, reason)
     }
 
     companion object { private val RUNNING = AtomicBoolean(false) }

@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Build
 import android.content.Intent
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -14,6 +15,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.viewModels
+import androidx.lifecycle.ViewModel
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.mdmesh.agent.service.CheckInService
@@ -28,12 +32,31 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
-/** Manual server and one-time token entry for devices that cannot use Android QR provisioning. */
+/** Kept only in memory across configuration changes, never in saved state or an intent. */
+class BootstrapSession : ViewModel() {
+    var server: String? = null
+    var token: String? = null
+    var initialServer: String? = null
+    var initialToken: String? = null
+    var selectingUsers = false
+    var userTarget = 0
+    override fun onCleared() { token = null; server = null; initialToken = null; initialServer = null }
+}
+
+/** QR or ADB bootstrap for devices that cannot use Android QR provisioning. */
 class BootstrapActivity : ComponentActivity() {
+    private val session: BootstrapSession by viewModels()
     private lateinit var serverInput: TextView
+    private lateinit var tokenStatus: TextView
     private lateinit var scan: Button
-    private var pendingServer: String? = null
-    private var pendingToken: String? = null
+    private lateinit var connectionPanel: LinearLayout
+    private lateinit var usersPanel: LinearLayout
+    private lateinit var next: Button
+    private lateinit var back: Button
+    private var saving = false
+    private val usersBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { if (!saving) showUsersStep(false) }
+    }
     private lateinit var message: TextView
     private lateinit var submit: Button
     private lateinit var users: NumberPicker
@@ -60,13 +83,18 @@ class BootstrapActivity : ComponentActivity() {
         }
         val scroll = ScrollView(this).apply { addView(column) }
         setContentView(scroll)
+        onBackPressedDispatcher.addCallback(this, usersBack)
+        connectionPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        usersPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        column.addView(connectionPanel, fieldParams(0))
+        column.addView(usersPanel, fieldParams(0))
 
-        column.addView(TextView(this).apply {
+        connectionPanel.addView(TextView(this).apply {
             text = getString(R.string.bootstrap_title)
             textSize = 24f
             setTextColor(getColor(R.color.mdm_ink))
         }, params(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        column.addView(TextView(this).apply {
+        connectionPanel.addView(TextView(this).apply {
             text = getString(R.string.bootstrap_instructions)
             textSize = 16f
             setTextColor(getColor(R.color.mdm_text))
@@ -74,42 +102,65 @@ class BootstrapActivity : ComponentActivity() {
             topMargin = dp(12)
         })
         serverInput = TextView(this).apply { textSize = 16f; setTextColor(getColor(R.color.mdm_text)) }
-        column.addView(serverInput, fieldParams(dp(20)))
+        connectionPanel.addView(serverInput, fieldParams(dp(20)))
+        tokenStatus = TextView(this).apply { textSize = 14f; setTextColor(getColor(R.color.mdm_text)) }
+        connectionPanel.addView(tokenStatus, fieldParams(dp(8)))
         scan = Button(this).apply {
             text = getString(R.string.bootstrap_scan)
             setOnClickListener {
                 scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE))
             }
         }
-        column.addView(scan, fieldParams(dp(12)))
-        column.addView(TextView(this).apply { text = getString(R.string.bootstrap_users_title); textSize = 16f }, fieldParams(dp(20)))
+        connectionPanel.addView(scan, fieldParams(dp(12)))
+        next = Button(this).apply {
+            setText(R.string.bootstrap_next)
+            isEnabled = false
+            setOnClickListener {
+                val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
+                if (!dpm.isDeviceOwnerApp(packageName)) showMessage(R.string.bootstrap_owner_required)
+                else showUsersStep(true)
+            }
+        }
+        connectionPanel.addView(next, fieldParams(dp(16)))
+        usersPanel.addView(TextView(this).apply { setText(R.string.bootstrap_users_step_title); textSize = 24f }, fieldParams(0))
+        usersPanel.addView(TextView(this).apply { text = getString(R.string.bootstrap_users_title); textSize = 16f }, fieldParams(dp(20)))
+        usersPanel.addView(TextView(this).apply { setText(R.string.bootstrap_users_device_limit) }, fieldParams(dp(8)))
         userCount = TextView(this)
-        column.addView(userCount, fieldParams(dp(8)))
+        usersPanel.addView(userCount, fieldParams(dp(8)))
         users = NumberPicker(this).apply {
             minValue = 0
-            maxValue = 20
+            maxValue = UserSetupPlan.MAX_ADDITIONAL_USERS
+            value = session.userTarget.coerceIn(minValue, maxValue)
             descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
-            setOnValueChangedListener { _, _, _ -> refreshUserCount() }
+            setOnValueChangedListener { _, _, selected -> session.userTarget = selected; refreshUserCount() }
         }
-        column.addView(users, fieldParams(dp(8)))
+        usersPanel.addView(users, fieldParams(dp(8)))
+        submit = Button(this).apply {
+            text = getString(R.string.bootstrap_connect)
+            setOnClickListener { saveAndEnroll() }
+        }
+        usersPanel.addView(submit, fieldParams(dp(16)))
+        back = Button(this).apply {
+            setText(R.string.bootstrap_back)
+            setOnClickListener { showUsersStep(false) }
+        }
+        usersPanel.addView(back, fieldParams(dp(8)))
         message = TextView(this).apply {
             textSize = 14f
             setTextColor(getColor(R.color.mdm_text))
             accessibilityLiveRegion = TextView.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         column.addView(message, fieldParams(dp(12)))
-        submit = Button(this).apply {
-            text = getString(R.string.bootstrap_connect)
-            isEnabled = false
-            setOnClickListener { saveAndEnroll() }
-        }
-        column.addView(submit, fieldParams(dp(16)))
 
         // An explicit ADB launch may provide these values; confirmation is always required.
         val server = intent.getStringExtra(EXTRA_SERVER_URL).orEmpty()
         val token = intent.getStringExtra(EXTRA_ENROLL_TOKEN).orEmpty()
         intent.removeExtra(EXTRA_SERVER_URL)
         intent.removeExtra(EXTRA_ENROLL_TOKEN)
+        if (server.isNotEmpty() || token.isNotEmpty()) {
+            session.initialServer = server
+            session.initialToken = token
+        }
         scan.isEnabled = false
         refreshUserCount()
         lifecycleScope.launch {
@@ -120,11 +171,25 @@ class BootstrapActivity : ComponentActivity() {
                 }.getOrDefault(true)
             }
             if (locked) {
+                session.server = null
+                session.token = null
+                session.initialServer = null
+                session.initialToken = null
+                session.selectingUsers = false
                 showMessage(R.string.bootstrap_already_configured)
             } else {
                 scan.isEnabled = true
-                if (server.isNotEmpty() || token.isNotEmpty()) {
-                    if (!setValues(server, token)) showMessage(R.string.bootstrap_invalid_qr)
+                if (session.server != null && session.token != null) {
+                    serverInput.text = session.server
+                    tokenStatus.setText(R.string.bootstrap_token_received)
+                    next.isEnabled = true
+                    if (session.selectingUsers) showUsersStep(true)
+                } else if (session.initialServer != null || session.initialToken != null) {
+                    val initialServer = session.initialServer.orEmpty()
+                    val initialToken = session.initialToken.orEmpty()
+                    session.initialServer = null
+                    session.initialToken = null
+                    if (!setValues(initialServer, initialToken)) showMessage(R.string.bootstrap_invalid_qr)
                 }
             }
         }
@@ -133,12 +198,22 @@ class BootstrapActivity : ComponentActivity() {
     private fun setValues(server: String, token: String): Boolean {
         val normalized = ServerUrls.normalize(server)
         val valid = normalized != null && normalized.startsWith("https://") && token.isNotBlank()
-        pendingServer = normalized.takeIf { valid }
-        pendingToken = token.trim().takeIf { valid }
-        serverInput.text = pendingServer.orEmpty()
-        submit.isEnabled = valid && !isConfigurationLocked(applicationContext)
+        session.server = normalized.takeIf { valid }
+        session.token = token.trim().takeIf { valid }
+        serverInput.text = session.server.orEmpty()
+        if (valid) tokenStatus.setText(R.string.bootstrap_token_received) else tokenStatus.text = ""
+        next.isEnabled = valid && !isConfigurationLocked(applicationContext)
         if (valid) message.text = ""
         return valid
+    }
+
+    private fun showUsersStep(show: Boolean) {
+        session.selectingUsers = show
+        connectionPanel.visibility = if (show) View.GONE else View.VISIBLE
+        usersPanel.visibility = if (show) View.VISIBLE else View.GONE
+        usersBack.isEnabled = show
+        message.text = ""
+        if (show) refreshUserCount()
     }
 
     private fun refreshUserCount() {
@@ -171,20 +246,22 @@ class BootstrapActivity : ComponentActivity() {
             return
         }
         val targetUsers = users.value
-        val server = pendingServer
+        val server = session.server
         if (server == null || !server.startsWith("https://")) {
             SETUP_IN_PROGRESS.set(false)
             showMessage(R.string.bootstrap_invalid_server)
             return
         }
-        val token = pendingToken
+        val token = session.token
         if (token.isNullOrBlank()) {
             SETUP_IN_PROGRESS.set(false)
             showMessage(R.string.bootstrap_token_required)
             return
         }
 
+        saving = true
         submit.isEnabled = false
+        back.isEnabled = false
         showMessage(R.string.bootstrap_saving)
         lifecycleScope.launch {
             try {
@@ -199,6 +276,7 @@ class BootstrapActivity : ComponentActivity() {
                     }.isSuccess
                 }
                 if (saved) {
+                    session.token = null
                     com.mdmesh.agent.admin.AdminReceiver.setStableOrganizationId(applicationContext)
                     CheckInWorker.schedule(this@BootstrapActivity)
                     CheckInWorker.scheduleNow(this@BootstrapActivity)
