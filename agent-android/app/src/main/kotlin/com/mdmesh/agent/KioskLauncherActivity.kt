@@ -550,7 +550,17 @@ class KioskLauncherActivity : ComponentActivity() {
      * as soon as the lockout is gone for another reason: cleared from the console, or the kiosk's PIN changed.
      */
     private fun showExitLocked(remainingMs: Long) {
-        fun message(ms: Long) = getString(R.string.kiosk_exit_locked_message, ExitPinGate.describe(ms))
+        fun message(ms: Long): String {
+            val duration = ExitPinGate.describe(ms)
+            val count = duration.substringBefore(' ')
+            val unit = when (duration.substringAfter(' ')) {
+                "s" -> R.string.kiosk_duration_seconds
+                "min" -> R.string.kiosk_duration_minutes
+                "h" -> R.string.kiosk_duration_hours
+                else -> return getString(R.string.kiosk_exit_locked_message, duration)
+            }
+            return getString(R.string.kiosk_exit_locked_message, getString(unit, count))
+        }
         val spec = MdmDialog.Spec(
             title = getString(R.string.kiosk_exit_locked_title),
             message = message(remainingMs),

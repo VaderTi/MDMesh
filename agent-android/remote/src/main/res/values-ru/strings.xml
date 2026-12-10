@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="input_injection_service_description">Используется только во время разрешённого сеанса удалённого управления для выполнения нажатий и жестов администратора. Содержимое экрана не считывается.</string>
+</resources>

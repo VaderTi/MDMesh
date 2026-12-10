@@ -1,7 +1,7 @@
 param(
     [string]$Adb = 'C:\MDM\platform-tools\adb.exe',
-    [Parameter(Mandatory = $true)]
     [string]$Apk,
+    [string]$ApkDirectory = 'C:\MDM\agent-releases',
     [string]$AndroidSdk = 'C:\MDM\android-sdk',
     [string]$Serial,
     [switch]$Resume,
@@ -9,8 +9,34 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $Adb -PathType Leaf)) { throw "ADB not found: $Adb" }
+if ($PSBoundParameters.ContainsKey('Apk') -and $PSBoundParameters.ContainsKey('ApkDirectory')) {
+    throw 'Specify either -Apk or -ApkDirectory, not both.'
+}
+if (-not $PSBoundParameters.ContainsKey('Apk')) {
+    if (-not (Test-Path -LiteralPath $ApkDirectory -PathType Container)) {
+        throw "APK directory not found: $ApkDirectory"
+    }
+    $apks = @(Get-ChildItem -LiteralPath $ApkDirectory -File | Where-Object { $_.Extension -ieq '.apk' } |
+        Sort-Object @{ Expression = 'LastWriteTimeUtc'; Descending = $true }, @{ Expression = 'Name'; Descending = $false })
+    if ($apks.Count -eq 0) { throw "No APK files found in: $ApkDirectory" }
+    Write-Host "APK files in $((Resolve-Path -LiteralPath $ApkDirectory).Path) (newest modification time first):"
+    for ($i = 0; $i -lt $apks.Count; $i++) {
+        Write-Host ('  [{0}] {1}  ({2:yyyy-MM-dd HH:mm:ss}){3}' -f ($i + 1), $apks[$i].Name,
+            $apks[$i].LastWriteTime, $(if ($i -eq 0) { ' [default]' } else { '' }))
+    }
+    do {
+        $choice = Read-Host 'APK number (Enter selects 1)'
+        if ($null -eq $choice) { throw 'APK selection cancelled.' }
+        if ([string]::IsNullOrWhiteSpace($choice)) { $selected = 1; break }
+        $selected = 0
+        $valid = [int]::TryParse($choice.Trim(), [ref]$selected) -and $selected -ge 1 -and $selected -le $apks.Count
+        if (-not $valid) { Write-Host "Enter a number from 1 to $($apks.Count), or press Enter." }
+    } while (-not $valid)
+    $Apk = $apks[$selected - 1].FullName
+}
 if (-not (Test-Path -LiteralPath $Apk -PathType Leaf)) { throw "APK not found: $Apk" }
 $apkPath = (Resolve-Path -LiteralPath $Apk).Path
+Write-Host "Selected APK: $apkPath"
 $aapt = Join-Path $AndroidSdk 'build-tools\35.0.0\aapt.exe'
 $signer = Join-Path $AndroidSdk 'build-tools\35.0.0\apksigner.bat'
 if (-not (Test-Path -LiteralPath $aapt -PathType Leaf) -or -not (Test-Path -LiteralPath $signer -PathType Leaf)) {

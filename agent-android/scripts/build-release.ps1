@@ -93,7 +93,12 @@ try {
     $env:MDM_RELEASE_STORE_FILE = (Resolve-Path -LiteralPath $Keystore).Path
     $env:MDM_RELEASE_KEY_ALIAS = $KeyAlias
     $env:MDM_RELEASE_STORE_PASSWORD = Read-Secret 'Keystore password'
-    $env:MDM_RELEASE_KEY_PASSWORD = Read-Secret 'Key password'
+    if ([string]::IsNullOrEmpty($env:MDM_RELEASE_STORE_PASSWORD)) { throw 'Keystore password cannot be empty.' }
+    $keyPassword = Read-Secret 'Key password (press Enter to use the keystore password)'
+    $env:MDM_RELEASE_KEY_PASSWORD = if ([string]::IsNullOrEmpty($keyPassword)) {
+        $env:MDM_RELEASE_STORE_PASSWORD
+    } else { $keyPassword }
+    $keyPassword = $null
     Push-Location (Join-Path $PSScriptRoot '..')
     try {
         & .\gradlew.bat :app:assembleRelease "-PversionName=$versionName" "-PversionCode=$versionCode"
@@ -120,6 +125,7 @@ try {
         Write-Host "Release APK: $targetApk"
     } finally { Pop-Location }
 } finally {
+    $keyPassword = $null
     foreach ($name in $envNames) { [Environment]::SetEnvironmentVariable($name, $previousEnv[$name], 'Process') }
 }
     } finally { $projectLock.Dispose() }
