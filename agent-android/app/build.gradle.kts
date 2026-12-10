@@ -24,9 +24,8 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // The agent is English-only (app/src/main/res/values). Drop the libraries' translations (AppCompat's
-        // action-bar and search strings, which no agent screen shows): about -105 KB in the release APK.
-        resourceConfigurations += "en"
+        // Include the agent's English, Russian and Ukrainian strings while excluding other library translations.
+        resourceConfigurations += listOf("en", "ru", "uk")
     }
 
     signingConfigs {

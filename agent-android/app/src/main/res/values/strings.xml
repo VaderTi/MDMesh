@@ -43,6 +43,14 @@
     <string name="bootstrap_next">Confirm server and continue</string>
     <string name="bootstrap_token_received">Enrollment token received and hidden.</string>
     <string name="bootstrap_back">Back</string>
+    <string name="bootstrap_review_next">Review settings</string>
+    <string name="bootstrap_review_title">Review your settings</string>
+    <string name="bootstrap_review_details">Server: %1$s\nEnrollment code: received and hidden\nAdditional users requested: %2$d\n%3$s</string>
+    <string name="bootstrap_review_locked">After connecting, the server settings are locked. Check them before continuing.</string>
+    <string name="bootstrap_save_failed_locked">Settings could not be saved completely. Do not repeat enrollment; contact your administrator to recover the device configuration.</string>
+    <string name="users_setup_enrollment_error">Enrollment has not finished because the last connection attempt failed. The agent will retry. Open agent status for details.</string>
+    <string name="users_setup_finish_confirm_title">Finish setup?</string>
+    <string name="users_setup_finish_confirm_message">No more users will be created during this setup. Check the current users in Android settings.</string>
     <string name="bootstrap_users_step_title">Set up additional users</string>
     <string name="bootstrap_users_title">Total additional users, up to 31 (excluding device owner)</string>
     <string name="bootstrap_users_device_limit">If the device user limit prevents the requested number, the agent will create as many as Android allows. Other errors, such as insufficient storage, may stop setup earlier.</string>

@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.NumberPicker
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
@@ -23,6 +24,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.mdmesh.agent.service.CheckInService
 import com.mdmesh.agent.admin.AdminReceiver
+import com.mdmesh.agent.ui.SystemBars
 import com.mdmesh.core.config.ServerConfigStore
 import com.mdmesh.core.config.ServerUrls
 import com.mdmesh.core.store.AgentDataStores
@@ -40,6 +42,7 @@ class BootstrapSession : ViewModel() {
     var initialServer: String? = null
     var initialToken: String? = null
     var selectingUsers = false
+    var reviewing = false
     var userTarget = 0
     var waitingForNetworkSettings = false
     var pendingNetworkAction: Int? = null
@@ -54,6 +57,11 @@ class BootstrapActivity : ComponentActivity() {
     private lateinit var scan: Button
     private lateinit var connectionPanel: LinearLayout
     private lateinit var usersPanel: LinearLayout
+    private lateinit var reviewPanel: LinearLayout
+    private lateinit var reviewDetails: TextView
+    private lateinit var confirm: Button
+    private lateinit var reviewBack: Button
+    private lateinit var progress: ProgressBar
     private lateinit var next: Button
     private lateinit var back: Button
     private var saving = false
@@ -61,7 +69,11 @@ class BootstrapActivity : ComponentActivity() {
     private var ready = false
     internal var checkServer: suspend (String) -> ServerReachability.Result = ServerReachability::check
     private val usersBack = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() { if (!saving && !checking) showUsersStep(false) }
+        override fun handleOnBackPressed() {
+            if (!saving && !checking) {
+                if (session.reviewing) showReviewStep(false) else showUsersStep(false)
+            }
+        }
     }
     private lateinit var message: TextView
     private lateinit var submit: Button
@@ -89,13 +101,19 @@ class BootstrapActivity : ComponentActivity() {
             setPadding(dp(24), dp(24), dp(24), dp(24))
             gravity = Gravity.CENTER_HORIZONTAL
         }
-        val scroll = ScrollView(this).apply { addView(column) }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(getColor(R.color.mdm_surface))
+            addView(column)
+        }
         setContentView(scroll)
+        SystemBars.fit(this, scroll, getColor(R.color.mdm_surface))
         onBackPressedDispatcher.addCallback(this, usersBack)
         connectionPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         usersPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        reviewPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         column.addView(connectionPanel, fieldParams(0))
         column.addView(usersPanel, fieldParams(0))
+        column.addView(reviewPanel, fieldParams(0))
 
         connectionPanel.addView(TextView(this).apply {
             text = getString(R.string.bootstrap_title)
@@ -144,8 +162,8 @@ class BootstrapActivity : ComponentActivity() {
         }
         usersPanel.addView(users, fieldParams(dp(8)))
         submit = Button(this).apply {
-            text = getString(R.string.bootstrap_connect)
-            setOnClickListener { checkConnection(ACTION_ENROLL) }
+            text = getString(R.string.bootstrap_review_next)
+            setOnClickListener { showReviewStep(true) }
         }
         usersPanel.addView(submit, fieldParams(dp(16)))
         back = Button(this).apply {
@@ -153,6 +171,16 @@ class BootstrapActivity : ComponentActivity() {
             setOnClickListener { showUsersStep(false) }
         }
         usersPanel.addView(back, fieldParams(dp(8)))
+        reviewPanel.addView(TextView(this).apply { setText(R.string.bootstrap_review_title); textSize = 24f }, fieldParams(0))
+        reviewDetails = TextView(this).apply { textSize = 16f }
+        reviewPanel.addView(reviewDetails, fieldParams(dp(20)))
+        reviewPanel.addView(TextView(this).apply { setText(R.string.bootstrap_review_locked) }, fieldParams(dp(12)))
+        confirm = Button(this).apply { setText(R.string.bootstrap_connect); setOnClickListener { checkConnection(ACTION_ENROLL) } }
+        reviewPanel.addView(confirm, fieldParams(dp(16)))
+        reviewBack = Button(this).apply { setText(R.string.bootstrap_back); setOnClickListener { showReviewStep(false) } }
+        reviewPanel.addView(reviewBack, fieldParams(dp(8)))
+        progress = ProgressBar(this).apply { visibility = View.GONE; isIndeterminate = true }
+        column.addView(progress, fieldParams(dp(8)))
         message = TextView(this).apply {
             textSize = 14f
             setTextColor(getColor(R.color.mdm_text))
@@ -203,7 +231,11 @@ class BootstrapActivity : ComponentActivity() {
                     serverInput.text = session.server
                     tokenStatus.setText(R.string.bootstrap_token_received)
                     next.isEnabled = true
-                    if (session.selectingUsers) showUsersStep(true)
+                    if (session.selectingUsers) {
+                        val reviewing = session.reviewing
+                        showUsersStep(true)
+                        if (reviewing) showReviewStep(true)
+                    }
                 } else if (session.initialServer != null || session.initialToken != null) {
                     val initialServer = session.initialServer.orEmpty()
                     val initialToken = session.initialToken.orEmpty()
@@ -252,6 +284,9 @@ class BootstrapActivity : ComponentActivity() {
         scan.isEnabled = false
         submit.isEnabled = false
         back.isEnabled = false
+        confirm.isEnabled = false
+        reviewBack.isEnabled = false
+        progress.visibility = View.VISIBLE
         retryNetwork.visibility = View.GONE
         networkSettings.visibility = View.GONE
         showMessage(R.string.bootstrap_network_checking)
@@ -268,11 +303,14 @@ class BootstrapActivity : ComponentActivity() {
                 }
             } finally {
                 checking = false
+                progress.visibility = View.GONE
                 if (!saving) {
                     next.isEnabled = true
                     scan.isEnabled = true
                     submit.isEnabled = true
                     back.isEnabled = true
+                    confirm.isEnabled = true
+                    reviewBack.isEnabled = true
                 }
             }
         }
@@ -300,15 +338,32 @@ class BootstrapActivity : ComponentActivity() {
     }
 
     private fun showUsersStep(show: Boolean) {
+        session.reviewing = false
         session.pendingNetworkAction = null
         retryNetwork.visibility = View.GONE
         networkSettings.visibility = View.GONE
         session.selectingUsers = show
         connectionPanel.visibility = if (show) View.GONE else View.VISIBLE
         usersPanel.visibility = if (show) View.VISIBLE else View.GONE
+        reviewPanel.visibility = View.GONE
         usersBack.isEnabled = show
         message.text = ""
         if (show) refreshUserCount()
+    }
+
+    private fun showReviewStep(show: Boolean) {
+        session.reviewing = show
+        session.selectingUsers = true
+        session.pendingNetworkAction = null
+        retryNetwork.visibility = View.GONE
+        networkSettings.visibility = View.GONE
+        connectionPanel.visibility = View.GONE
+        usersPanel.visibility = if (show) View.GONE else View.VISIBLE
+        reviewPanel.visibility = if (show) View.VISIBLE else View.GONE
+        usersBack.isEnabled = true
+        message.text = ""
+        if (show) reviewDetails.text = getString(R.string.bootstrap_review_details, session.server.orEmpty(), users.value, userCount.text)
+        else refreshUserCount()
     }
 
     private fun refreshUserCount() {
@@ -357,6 +412,8 @@ class BootstrapActivity : ComponentActivity() {
         saving = true
         submit.isEnabled = false
         back.isEnabled = false
+        confirm.isEnabled = false
+        reviewBack.isEnabled = false
         showMessage(R.string.bootstrap_saving)
         lifecycleScope.launch {
             try {
@@ -380,9 +437,20 @@ class BootstrapActivity : ComponentActivity() {
                     setResult(RESULT_OK)
                     finish()
                 } else {
-                    submit.isEnabled = false
-                    scan.isEnabled = false
-                    showMessage(R.string.bootstrap_save_failed)
+                    if (isConfigurationLocked(applicationContext)) {
+                        submit.isEnabled = false
+                        scan.isEnabled = false
+                        showMessage(R.string.bootstrap_save_failed_locked)
+                    } else {
+                        saving = false
+                        scan.isEnabled = true
+                        next.isEnabled = true
+                        submit.isEnabled = true
+                        back.isEnabled = true
+                        confirm.isEnabled = true
+                        reviewBack.isEnabled = true
+                        showMessage(R.string.bootstrap_save_failed)
+                    }
                 }
             } finally {
                 if (!isConfigurationLocked(applicationContext)) SETUP_IN_PROGRESS.set(false)

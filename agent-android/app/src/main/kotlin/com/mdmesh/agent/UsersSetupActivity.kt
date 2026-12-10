@@ -10,11 +10,16 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.mdmesh.agent.admin.AdminReceiver
 import com.mdmesh.core.store.AgentDataStores
+import com.mdmesh.core.sync.SyncStatus
+import com.mdmesh.agent.ui.SystemBars
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,7 +71,9 @@ internal object UserSetupPlan {
         code == UserManager.USER_OPERATION_ERROR_LOW_STORAGE
 }
 
+@AndroidEntryPoint
 class UsersSetupActivity : ComponentActivity() {
+    @Inject lateinit var syncStatus: SyncStatus
     private lateinit var status: TextView
     private lateinit var action: Button
     private lateinit var close: Button
@@ -81,7 +88,12 @@ class UsersSetupActivity : ComponentActivity() {
             setPadding(padding, padding, padding, padding)
             gravity = Gravity.CENTER_HORIZONTAL
         }
-        setContentView(column)
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(getColor(R.color.mdm_surface))
+            addView(column)
+        }
+        setContentView(scroll)
+        SystemBars.fit(this, scroll, getColor(R.color.mdm_surface))
         fun add(view: android.view.View) = column.addView(view, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         add(TextView(this).apply { setText(R.string.users_setup_title); textSize = 24f })
@@ -93,11 +105,17 @@ class UsersSetupActivity : ComponentActivity() {
             setText(R.string.users_setup_finish_incomplete)
             visibility = android.view.View.GONE
             setOnClickListener {
-                if (UserSetupState.complete(this@UsersSetupActivity)) {
-                    status.setText(R.string.users_setup_finished_incomplete)
-                    visibility = android.view.View.GONE
-                    action.isEnabled = false
-                }
+                android.app.AlertDialog.Builder(this@UsersSetupActivity)
+                    .setTitle(R.string.users_setup_finish_confirm_title)
+                    .setMessage(R.string.users_setup_finish_confirm_message)
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .setPositiveButton(R.string.users_setup_finish_incomplete) { _, _ ->
+                        if (UserSetupState.complete(this@UsersSetupActivity)) {
+                            status.setText(R.string.users_setup_finished_incomplete)
+                            visibility = android.view.View.GONE
+                            action.isEnabled = false
+                        }
+                    }.show()
             }
         }
         add(finishSetup)
@@ -134,7 +152,11 @@ class UsersSetupActivity : ComponentActivity() {
                 // A saved token is not proof of enrollment. Wait for the server-issued device ID.
                 while (withContext(Dispatchers.IO) {
                         AgentDataStores.stores(applicationContext).deviceIdStore().current().isNullOrBlank()
-                    }) delay(2000)
+                    }) {
+                    status.setText(if (syncStatus.lastError.value == null) R.string.users_setup_waiting
+                        else R.string.users_setup_enrollment_error)
+                    delay(2000)
+                }
                 status.setText(R.string.users_setup_creating)
                 val result = withContext(Dispatchers.IO) { createMissingUsers() }
                 status.text = result
