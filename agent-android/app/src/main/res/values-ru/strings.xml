@@ -126,4 +126,10 @@
     <string name="kiosk_duration_seconds">%1$s с</string>
     <string name="kiosk_duration_minutes">%1$s мин</string>
     <string name="kiosk_duration_hours">%1$s ч</string>
+    <string name="bootstrap_wifi_network">Wi-Fi: %1$s. Пароль скрыт.</string>
+    <string name="bootstrap_wifi_connecting">Подключаемся к сети Wi-Fi из QR-кода…</string>
+    <string name="bootstrap_wifi_invalid">QR-код содержит некорректные или неподдерживаемые настройки Wi-Fi. Поддерживается только WPA-Personal.</string>
+    <string name="bootstrap_wifi_failed">Не удалось подключиться к Wi-Fi. Проверьте сеть и пароль, включите геолокацию и разрешение агента на доступ к ней. Повторите попытку или откройте настройки сети.</string>
+    <string name="bootstrap_wifi_existing">Сохранённая сеть с таким именем уже существует. Подключитесь к ней в настройках Android или используйте текущее соединение. Настройки сети не изменятся.</string>
+    <string name="bootstrap_wifi_use_current">Использовать текущее соединение</string>
 </resources>

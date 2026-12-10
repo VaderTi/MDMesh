@@ -46,7 +46,11 @@ class BootstrapSession : ViewModel() {
     var userTarget = 0
     var waitingForNetworkSettings = false
     var pendingNetworkAction: Int? = null
-    override fun onCleared() { token = null; server = null; initialToken = null; initialServer = null }
+    internal var wifi: BootstrapWifi? = null
+    @Volatile internal var wifiNetworkId: Int? = null
+    internal var wifiConnected = false
+    internal var useExistingConnection = false
+    override fun onCleared() { token = null; server = null; initialToken = null; initialServer = null; wifi = null }
 }
 
 /** QR or ADB bootstrap for devices that cannot use Android QR provisioning. */
@@ -54,6 +58,7 @@ class BootstrapActivity : ComponentActivity() {
     private val session: BootstrapSession by viewModels()
     private lateinit var serverInput: TextView
     private lateinit var tokenStatus: TextView
+    private lateinit var wifiStatus: TextView
     private lateinit var scan: Button
     private lateinit var connectionPanel: LinearLayout
     private lateinit var usersPanel: LinearLayout
@@ -81,13 +86,30 @@ class BootstrapActivity : ComponentActivity() {
     private lateinit var userCount: TextView
     private lateinit var retryNetwork: Button
     private lateinit var networkSettings: Button
+    private lateinit var useCurrentNetwork: Button
     private val scanner = registerForActivityResult(ScanContract()) { result ->
         val raw = result.contents ?: return@registerForActivityResult
         val values = runCatching {
-            val extras = JSONObject(raw).getJSONObject("android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE")
-            extras.getString(EXTRA_SERVER_URL) to extras.getString(EXTRA_ENROLL_TOKEN)
+            val json = JSONObject(raw)
+            val extras = json.getJSONObject("android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE")
+            Triple(extras.getString(EXTRA_SERVER_URL), extras.getString(EXTRA_ENROLL_TOKEN), BootstrapWifiQr.parse(json))
         }.getOrNull()
-        if (values == null || !setValues(values.first, values.second)) showMessage(R.string.bootstrap_invalid_qr)
+        if (values == null || values.third is BootstrapWifiQr.Result.Invalid || !setValues(values.first, values.second)) {
+            session.wifi = null
+            session.server = null
+            session.token = null
+            serverInput.text = ""
+            tokenStatus.text = ""
+            wifiStatus.text = ""
+            next.isEnabled = false
+            showMessage(if (values?.third is BootstrapWifiQr.Result.Invalid) R.string.bootstrap_wifi_invalid else R.string.bootstrap_invalid_qr)
+        } else {
+            session.wifi = (values.third as? BootstrapWifiQr.Result.Valid)?.wifi
+            session.wifiNetworkId = null
+            session.wifiConnected = false
+            session.useExistingConnection = false
+            renderWifiStatus()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,6 +153,8 @@ class BootstrapActivity : ComponentActivity() {
         connectionPanel.addView(serverInput, fieldParams(dp(20)))
         tokenStatus = TextView(this).apply { textSize = 14f; setTextColor(getColor(R.color.mdm_text)) }
         connectionPanel.addView(tokenStatus, fieldParams(dp(8)))
+        wifiStatus = TextView(this).apply { textSize = 14f; setTextColor(getColor(R.color.mdm_text)) }
+        connectionPanel.addView(wifiStatus, fieldParams(dp(8)))
         scan = Button(this).apply {
             text = getString(R.string.bootstrap_scan)
             setOnClickListener {
@@ -199,6 +223,15 @@ class BootstrapActivity : ComponentActivity() {
             setOnClickListener { openNetworkSettings() }
         }
         column.addView(networkSettings, fieldParams(dp(8)))
+        useCurrentNetwork = Button(this).apply {
+            setText(R.string.bootstrap_wifi_use_current)
+            visibility = View.GONE
+            setOnClickListener {
+                session.useExistingConnection = true
+                session.pendingNetworkAction?.let(::checkConnection)
+            }
+        }
+        column.addView(useCurrentNetwork, fieldParams(dp(8)))
 
         // An explicit ADB launch may provide these values; confirmation is always required.
         val server = intent.getStringExtra(EXTRA_SERVER_URL).orEmpty()
@@ -223,6 +256,7 @@ class BootstrapActivity : ComponentActivity() {
                 session.token = null
                 session.initialServer = null
                 session.initialToken = null
+                session.wifi = null
                 session.selectingUsers = false
                 showMessage(R.string.bootstrap_already_configured)
             } else {
@@ -230,6 +264,7 @@ class BootstrapActivity : ComponentActivity() {
                 if (session.server != null && session.token != null) {
                     serverInput.text = session.server
                     tokenStatus.setText(R.string.bootstrap_token_received)
+                    renderWifiStatus()
                     next.isEnabled = true
                     if (session.selectingUsers) {
                         val reviewing = session.reviewing
@@ -289,9 +324,25 @@ class BootstrapActivity : ComponentActivity() {
         progress.visibility = View.VISIBLE
         retryNetwork.visibility = View.GONE
         networkSettings.visibility = View.GONE
+        useCurrentNetwork.visibility = View.GONE
         showMessage(R.string.bootstrap_network_checking)
         lifecycleScope.launch {
             try {
+                val wifi = session.wifi
+                if (action == ACTION_NEXT && wifi != null && !session.wifiConnected && !session.useExistingConnection) {
+                    showMessage(R.string.bootstrap_wifi_connecting)
+                    val wifiResult = BootstrapWifiConnector.connect(applicationContext, wifi, session.wifiNetworkId) {
+                        session.wifiNetworkId = it
+                    }
+                    if (wifiResult != BootstrapWifiConnector.Result.CONNECTED) {
+                        showNetworkFailure(if (wifiResult == BootstrapWifiConnector.Result.EXISTING_NETWORK)
+                            R.string.bootstrap_wifi_existing else R.string.bootstrap_wifi_failed)
+                        useCurrentNetwork.visibility = View.VISIBLE
+                        return@launch
+                    }
+                    session.wifiConnected = true
+                }
+                showMessage(R.string.bootstrap_network_checking)
                 when (checkServer(server)) {
                     ServerReachability.Result.AVAILABLE -> {
                         session.pendingNetworkAction = null
@@ -299,7 +350,10 @@ class BootstrapActivity : ComponentActivity() {
                     }
                     ServerReachability.Result.SERVER_ERROR -> showNetworkFailure(R.string.bootstrap_network_server_error)
                     ServerReachability.Result.TLS_ERROR -> showNetworkFailure(R.string.bootstrap_network_tls_error)
-                    ServerReachability.Result.UNREACHABLE -> showNetworkFailure(R.string.bootstrap_network_unreachable)
+                    ServerReachability.Result.UNREACHABLE -> {
+                        if (action == ACTION_NEXT && !session.useExistingConnection) session.wifiConnected = false
+                        showNetworkFailure(R.string.bootstrap_network_unreachable)
+                    }
                 }
             } finally {
                 checking = false
@@ -326,6 +380,7 @@ class BootstrapActivity : ComponentActivity() {
         session.pendingNetworkAction = null
         retryNetwork.visibility = View.GONE
         networkSettings.visibility = View.GONE
+        useCurrentNetwork.visibility = View.GONE
         val normalized = ServerUrls.normalize(server)
         val valid = normalized != null && normalized.startsWith("https://") && token.isNotBlank()
         session.server = normalized.takeIf { valid }
@@ -342,6 +397,7 @@ class BootstrapActivity : ComponentActivity() {
         session.pendingNetworkAction = null
         retryNetwork.visibility = View.GONE
         networkSettings.visibility = View.GONE
+        useCurrentNetwork.visibility = View.GONE
         session.selectingUsers = show
         connectionPanel.visibility = if (show) View.GONE else View.VISIBLE
         usersPanel.visibility = if (show) View.VISIBLE else View.GONE
@@ -357,6 +413,7 @@ class BootstrapActivity : ComponentActivity() {
         session.pendingNetworkAction = null
         retryNetwork.visibility = View.GONE
         networkSettings.visibility = View.GONE
+        useCurrentNetwork.visibility = View.GONE
         connectionPanel.visibility = View.GONE
         usersPanel.visibility = if (show) View.GONE else View.VISIBLE
         reviewPanel.visibility = if (show) View.VISIBLE else View.GONE
@@ -364,6 +421,11 @@ class BootstrapActivity : ComponentActivity() {
         message.text = ""
         if (show) reviewDetails.text = getString(R.string.bootstrap_review_details, session.server.orEmpty(), users.value, userCount.text)
         else refreshUserCount()
+    }
+
+    private fun renderWifiStatus() {
+        val wifi = session.wifi
+        wifiStatus.text = if (wifi == null) "" else getString(R.string.bootstrap_wifi_network, wifi.ssid)
     }
 
     private fun refreshUserCount() {
@@ -429,6 +491,7 @@ class BootstrapActivity : ComponentActivity() {
                 }
                 if (saved) {
                     session.token = null
+                    session.wifi = null
                     com.mdmesh.agent.admin.AdminReceiver.setStableOrganizationId(applicationContext)
                     CheckInWorker.schedule(this@BootstrapActivity)
                     CheckInWorker.scheduleNow(this@BootstrapActivity)

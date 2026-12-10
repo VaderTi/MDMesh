@@ -144,4 +144,10 @@
     <string name="kiosk_duration_seconds">%1$s s</string>
     <string name="kiosk_duration_minutes">%1$s min</string>
     <string name="kiosk_duration_hours">%1$s h</string>
+    <string name="bootstrap_wifi_network">Wi-Fi: %1$s. The password is hidden.</string>
+    <string name="bootstrap_wifi_connecting">Connecting to the Wi-Fi network from the QR code…</string>
+    <string name="bootstrap_wifi_invalid">The QR code contains invalid or unsupported Wi-Fi settings. Only WPA-Personal is supported.</string>
+    <string name="bootstrap_wifi_failed">Could not connect to Wi-Fi. Check the network and password, and ensure location and the agent’s location permission are enabled. Retry or open network settings.</string>
+    <string name="bootstrap_wifi_existing">A saved network with this name already exists. Connect to it in Android settings or use the current connection. Its settings will not be changed.</string>
+    <string name="bootstrap_wifi_use_current">Use current connection</string>
 </resources>
