@@ -5,6 +5,7 @@ import android.app.admin.DevicePolicyManager
 import android.os.Bundle
 import android.os.Build
 import android.content.Intent
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -40,6 +41,8 @@ class BootstrapSession : ViewModel() {
     var initialToken: String? = null
     var selectingUsers = false
     var userTarget = 0
+    var waitingForNetworkSettings = false
+    var pendingNetworkAction: Int? = null
     override fun onCleared() { token = null; server = null; initialToken = null; initialServer = null }
 }
 
@@ -54,13 +57,18 @@ class BootstrapActivity : ComponentActivity() {
     private lateinit var next: Button
     private lateinit var back: Button
     private var saving = false
+    private var checking = false
+    private var ready = false
+    internal var checkServer: suspend (String) -> ServerReachability.Result = ServerReachability::check
     private val usersBack = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() { if (!saving) showUsersStep(false) }
+        override fun handleOnBackPressed() { if (!saving && !checking) showUsersStep(false) }
     }
     private lateinit var message: TextView
     private lateinit var submit: Button
     private lateinit var users: NumberPicker
     private lateinit var userCount: TextView
+    private lateinit var retryNetwork: Button
+    private lateinit var networkSettings: Button
     private val scanner = registerForActivityResult(ScanContract()) { result ->
         val raw = result.contents ?: return@registerForActivityResult
         val values = runCatching {
@@ -118,7 +126,7 @@ class BootstrapActivity : ComponentActivity() {
             setOnClickListener {
                 val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
                 if (!dpm.isDeviceOwnerApp(packageName)) showMessage(R.string.bootstrap_owner_required)
-                else showUsersStep(true)
+                else checkConnection(ACTION_NEXT)
             }
         }
         connectionPanel.addView(next, fieldParams(dp(16)))
@@ -137,7 +145,7 @@ class BootstrapActivity : ComponentActivity() {
         usersPanel.addView(users, fieldParams(dp(8)))
         submit = Button(this).apply {
             text = getString(R.string.bootstrap_connect)
-            setOnClickListener { saveAndEnroll() }
+            setOnClickListener { checkConnection(ACTION_ENROLL) }
         }
         usersPanel.addView(submit, fieldParams(dp(16)))
         back = Button(this).apply {
@@ -151,6 +159,18 @@ class BootstrapActivity : ComponentActivity() {
             accessibilityLiveRegion = TextView.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         column.addView(message, fieldParams(dp(12)))
+        retryNetwork = Button(this).apply {
+            setText(R.string.bootstrap_network_retry)
+            visibility = View.GONE
+            setOnClickListener { session.pendingNetworkAction?.let(::checkConnection) }
+        }
+        column.addView(retryNetwork, fieldParams(dp(8)))
+        networkSettings = Button(this).apply {
+            setText(R.string.bootstrap_network_settings)
+            visibility = View.GONE
+            setOnClickListener { openNetworkSettings() }
+        }
+        column.addView(networkSettings, fieldParams(dp(8)))
 
         // An explicit ADB launch may provide these values; confirmation is always required.
         val server = intent.getStringExtra(EXTRA_SERVER_URL).orEmpty()
@@ -191,11 +211,83 @@ class BootstrapActivity : ComponentActivity() {
                     session.initialToken = null
                     if (!setValues(initialServer, initialToken)) showMessage(R.string.bootstrap_invalid_qr)
                 }
+                ready = true
+                recheckAfterSettings()
             }
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        recheckAfterSettings()
+    }
+
+    private fun recheckAfterSettings() {
+        if (!ready || !session.waitingForNetworkSettings) return
+        session.waitingForNetworkSettings = false
+        session.pendingNetworkAction?.let(::checkConnection)
+    }
+
+    private fun openNetworkSettings() {
+        val intent = Intent(if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_WIFI_SETTINGS)
+        try {
+            session.waitingForNetworkSettings = true
+            startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            session.waitingForNetworkSettings = false
+            showMessage(R.string.bootstrap_network_settings_unavailable)
+        } catch (_: SecurityException) {
+            session.waitingForNetworkSettings = false
+            showMessage(R.string.bootstrap_network_settings_unavailable)
+        }
+    }
+
+    private fun checkConnection(action: Int) {
+        if (checking || saving || !ready) return
+        val server = session.server ?: return
+        if (session.token.isNullOrBlank()) return
+        session.pendingNetworkAction = action
+        checking = true
+        next.isEnabled = false
+        scan.isEnabled = false
+        submit.isEnabled = false
+        back.isEnabled = false
+        retryNetwork.visibility = View.GONE
+        networkSettings.visibility = View.GONE
+        showMessage(R.string.bootstrap_network_checking)
+        lifecycleScope.launch {
+            try {
+                when (checkServer(server)) {
+                    ServerReachability.Result.AVAILABLE -> {
+                        session.pendingNetworkAction = null
+                        if (action == ACTION_NEXT) showUsersStep(true) else saveAndEnroll()
+                    }
+                    ServerReachability.Result.SERVER_ERROR -> showNetworkFailure(R.string.bootstrap_network_server_error)
+                    ServerReachability.Result.TLS_ERROR -> showNetworkFailure(R.string.bootstrap_network_tls_error)
+                    ServerReachability.Result.UNREACHABLE -> showNetworkFailure(R.string.bootstrap_network_unreachable)
+                }
+            } finally {
+                checking = false
+                if (!saving) {
+                    next.isEnabled = true
+                    scan.isEnabled = true
+                    submit.isEnabled = true
+                    back.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun showNetworkFailure(resource: Int) {
+        showMessage(resource)
+        retryNetwork.visibility = View.VISIBLE
+        networkSettings.visibility = View.VISIBLE
+    }
+
     private fun setValues(server: String, token: String): Boolean {
+        session.pendingNetworkAction = null
+        retryNetwork.visibility = View.GONE
+        networkSettings.visibility = View.GONE
         val normalized = ServerUrls.normalize(server)
         val valid = normalized != null && normalized.startsWith("https://") && token.isNotBlank()
         session.server = normalized.takeIf { valid }
@@ -208,6 +300,9 @@ class BootstrapActivity : ComponentActivity() {
     }
 
     private fun showUsersStep(show: Boolean) {
+        session.pendingNetworkAction = null
+        retryNetwork.visibility = View.GONE
+        networkSettings.visibility = View.GONE
         session.selectingUsers = show
         connectionPanel.visibility = if (show) View.GONE else View.VISIBLE
         usersPanel.visibility = if (show) View.VISIBLE else View.GONE
@@ -304,6 +399,8 @@ class BootstrapActivity : ComponentActivity() {
         const val EXTRA_ENROLL_TOKEN = "com.mdmesh.ENROLL_TOKEN"
         const val LOCK_FILE = "mdm_bootstrap"
         const val LOCK_KEY = "configuration_locked"
+        private const val ACTION_NEXT = 1
+        private const val ACTION_ENROLL = 2
         val SETUP_IN_PROGRESS = AtomicBoolean(false)
 
         /** Whether the manual configuration has been committed; an exported activity cannot edit it again. */

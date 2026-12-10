@@ -79,6 +79,13 @@
     <string name="bootstrap_invalid_server">Enter a valid HTTPS server address.</string>
     <string name="bootstrap_token_required">Enter the enrollment token.</string>
     <string name="bootstrap_saving">Saving configuration…</string>
+    <string name="bootstrap_network_checking">Checking the connection to the server…</string>
+    <string name="bootstrap_network_unreachable">Cannot reach the server. Connect to Wi-Fi or mobile data and try again. If the network is connected, check the server address, DNS, VPN and firewall.</string>
+    <string name="bootstrap_network_server_error">The server returned an error. Check that MDMesh and its proxy are running, then try again. You can also check your network connection.</string>
+    <string name="bootstrap_network_tls_error">A secure connection could not be established. Check the server certificate, device date and time, and network connection.</string>
+    <string name="bootstrap_network_retry">Try again</string>
+    <string name="bootstrap_network_settings">Open network settings</string>
+    <string name="bootstrap_network_settings_unavailable">Cannot open network settings. Open Wi-Fi or mobile network settings manually, then return and try again.</string>
     <string name="bootstrap_saved">Configuration saved. Enrollment has started.</string>
     <string name="bootstrap_save_failed">Could not save the enrollment configuration. Try again.</string>
     <string name="bootstrap_already_configured">This device is already configured. Enrollment settings are locked.</string>

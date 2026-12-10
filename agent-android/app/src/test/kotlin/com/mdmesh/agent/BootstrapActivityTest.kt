@@ -33,6 +33,32 @@ class BootstrapActivityTest {
         return true
     }
 
+    @Test fun unreachableServerKeepsConfigurationUnlockedAndAllowsRetry() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences(BootstrapActivity.LOCK_FILE, Context.MODE_PRIVATE).edit().clear().commit()
+        shadowOf(app.getSystemService(DevicePolicyManager::class.java)).setDeviceOwner(AdminReceiver.componentName(app))
+        val controller = Robolectric.buildActivity(BootstrapActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            activity.checkServer = { ServerReachability.Result.UNREACHABLE }
+            val setValues = BootstrapActivity::class.java.getDeclaredMethod("setValues", String::class.java, String::class.java)
+            setValues.isAccessible = true
+            setValues.invoke(activity, "https://mdm.example.com", "secret")
+            val all = views(activity.window.decorView)
+            fun text(resource: Int) = all.filterIsInstance<TextView>().first { it.text == activity.getString(resource) }
+            (text(R.string.bootstrap_next) as Button).performClick()
+            assertTrue(visible(text(R.string.bootstrap_network_unreachable)))
+            assertTrue(visible(text(R.string.bootstrap_network_retry)))
+            assertFalse(visible(text(R.string.bootstrap_users_step_title)))
+            assertFalse(BootstrapActivity.isConfigurationLocked(activity))
+            activity.checkServer = { ServerReachability.Result.AVAILABLE }
+            (text(R.string.bootstrap_network_retry) as Button).performClick()
+            assertTrue(visible(text(R.string.bootstrap_users_step_title)))
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun confirmationPrecedesUserSelectionWithoutDisplayingToken() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         app.getSharedPreferences(BootstrapActivity.LOCK_FILE, Context.MODE_PRIVATE).edit().clear().commit()
@@ -40,6 +66,7 @@ class BootstrapActivityTest {
         val controller = Robolectric.buildActivity(BootstrapActivity::class.java).setup()
         try {
             val activity = controller.get()
+            activity.checkServer = { ServerReachability.Result.AVAILABLE }
             val all = views(activity.window.decorView)
             fun text(resource: Int) = all.filterIsInstance<TextView>().first { it.text == activity.getString(resource) }
             val next = text(R.string.bootstrap_next) as Button
