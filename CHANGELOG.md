@@ -10,7 +10,8 @@ Unreleased.
 ## Unreleased
 
 - Notify Rules now follows the system language, with English fallback and Ukrainian and Russian translations.
-- Notify Rules shows its build version on the home screen.
+- Notify Rules shows its build version on the home screen in `yyyy.MM.dd.N` format; the build number increases across dates.
+- Notify Rules uses consistent styling and selection feedback for rule dropdowns.
 - Android notification-rules app is now named Notify Rules.
 - Notification rules: a matching event now replaces the active sound and vibration together; users can stop both from the app even when Android blocks the app notification.
 - Android agent: confirm server settings before choosing additional users during initial setup.

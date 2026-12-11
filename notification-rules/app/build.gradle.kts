@@ -1,3 +1,6 @@
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
 plugins { id("com.android.application") }
 
 android {
@@ -8,8 +11,11 @@ android {
         applicationId = "com.mdmesh.notificationrules"
         minSdk = 26
         targetSdk = 35
-        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
-        versionName = (project.findProperty("versionName") as String?) ?: "1.0.0"
+        val buildNumber = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
+        versionCode = buildNumber
+        val buildDate = (project.findProperty("versionDate") as String?)
+            ?: LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy.MM.dd"))
+        versionName = (project.findProperty("versionName") as String?) ?: "$buildDate.$buildNumber"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

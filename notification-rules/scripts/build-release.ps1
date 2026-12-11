@@ -36,7 +36,7 @@ try {
     } catch { throw "Another build may be using this output directory: $($_.Exception.Message)" }
     try {
         $numbers = @(Get-ChildItem -LiteralPath $outputPath -File | ForEach-Object {
-            if ($_.Name -match '^notification-rules-1\.0\.([1-9][0-9]*)\.apk$') {
+            if ($_.Name -match '^notification-rules-(?:(?:[0-9]{4}\.[0-9]{2}\.[0-9]{2})|1\.0)\.([1-9][0-9]*)\.apk$') {
                 $parsed = 0
                 if ([int]::TryParse($Matches[1], [ref]$parsed)) { $parsed }
             }
@@ -46,7 +46,8 @@ try {
             if ($max -ge 2100000000) { throw 'No Android versionCode values remain.' }
             $BuildNumber = $max + 1
         } elseif ($BuildNumber -le $max) { throw "BuildNumber must exceed $max, the greatest existing build number." }
-        $versionName = "1.0.$BuildNumber"
+        $versionDate = Get-Date -Format 'yyyy.MM.dd'
+        $versionName = "$versionDate.$BuildNumber"
         $target = Join-Path $outputPath "notification-rules-$versionName.apk"
         if (Test-Path -LiteralPath $target) { throw "Release APK already exists: $target" }
         Write-Host "Building $versionName (versionCode $BuildNumber) from $project"

@@ -152,6 +152,38 @@ public final class MainActivity extends Activity {
         }});
         return field;
     }
+    private Spinner styledSpinner(String[] options) {
+        Spinner spinner = new Spinner(this, Spinner.MODE_DROPDOWN);
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, options) {
+            private TextView itemView(int position, boolean selectedRow) {
+                TextView item = new TextView(MainActivity.this);
+                item.setText(getItem(position)); item.setTextColor(INK); item.setTextSize(16);
+                item.setGravity(Gravity.CENTER_VERTICAL); item.setSingleLine(true); item.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                item.setPadding(dp(14), 0, dp(14), 0);
+                item.setMinHeight(dp(52)); item.setDuplicateParentStateEnabled(true);
+                if (selectedRow) item.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                return item;
+            }
+            @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                TextView item = itemView(position, false);
+                Drawable arrow = getDrawable(R.drawable.ic_dropdown_arrow).mutate(); arrow.setTint(ACCENT);
+                item.setCompoundDrawablePadding(dp(12));
+                item.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null);
+                return item;
+            }
+            @Override public View getDropDownView(int position, View convertView, android.view.ViewGroup parent) {
+                boolean selectedRow = position == spinner.getSelectedItemPosition();
+                TextView item = itemView(position, selectedRow);
+                item.setBackground(interactiveSurface(selectedRow ? Color.rgb(235, 241, 252) : Color.WHITE, Color.TRANSPARENT, false));
+                return item;
+            }
+        };
+        spinner.setAdapter(adapter);
+        spinner.setBackground(interactiveSurface(Color.WHITE, Color.rgb(209, 218, 231), false));
+        spinner.setPopupBackgroundDrawable(surface(Color.WHITE, Color.rgb(209, 218, 231)));
+        spinner.setMinimumHeight(dp(52));
+        return spinner;
+    }
     private CheckBox check(LinearLayout parent, String title, boolean value) { CheckBox c = new CheckBox(this); c.setText(title); c.setTextColor(INK); c.setTextSize(15); c.setMinHeight(dp(48)); c.setButtonTintList(ColorStateList.valueOf(ACCENT)); c.setChecked(value); parent.addView(c); return c; }
     private Switch actionSwitch(LinearLayout parent, String title, boolean value) {
         Switch control = new Switch(this);
@@ -302,17 +334,16 @@ public final class MainActivity extends Activity {
         layout(getString(R.string.trigger_title), false);
         if (sampleEvent != null) card(getString(R.string.sample_notification), sampleEvent.optString("text"), null);
         text(getString(R.string.search_method));
-        Spinner matchType = new Spinner(this);
         String[] matchLabels = getResources().getStringArray(R.array.match_labels);
-        matchType.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, matchLabels));
-        matchType.setMinimumHeight(dp(48)); page.addView(matchType);
+        Spinner matchType = styledSpinner(matchLabels);
+        page.addView(matchType);
         for (int i = 0; i < MATCH_TYPES.length; i++) if (MATCH_TYPES[i].equals(draft.optString("matchType", "contains"))) matchType.setSelection(i);
         EditText keyword = input(page, getString(R.string.search_text_hint), draft.optString("keyword"));
         text(getString(R.string.search_fields_help));
         text(getString(R.string.when_to_trigger));
         String[] labels = getResources().getStringArray(R.array.trigger_modes);
         String[] modes = {"changed", "new", "all"};
-        Spinner mode = new Spinner(this); mode.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels)); mode.setMinimumHeight(dp(48)); page.addView(mode);
+        Spinner mode = styledSpinner(labels); page.addView(mode);
         for (int i = 0; i < modes.length; i++) if (modes[i].equals(draft.optString("mode", "changed"))) mode.setSelection(i);
         text(getString(R.string.same_text_updates_help));
         int savedCooldown = Math.max(0, Math.min(86400, draft.optInt("cooldown", 10)));
