@@ -10,6 +10,7 @@ Unreleased.
 ## Unreleased
 
 - Notify Rules now follows the system language, with English fallback and Ukrainian and Russian translations.
+- Notify Rules now uses Material 3 Expressive components, including its day/night and dynamic color themes, for in-app controls and dialogs.
 - Notify Rules shows its build version on the home screen in `yyyy.MM.dd.N` format; the build number increases across dates.
 - Notify Rules uses consistent styling and selection feedback for rule dropdowns.
 - Android notification-rules app is now named Notify Rules.

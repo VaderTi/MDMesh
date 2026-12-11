@@ -1,8 +1,6 @@
 package com.mdmesh.notificationrules;
 
 import android.Manifest;
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.app.NotificationChannel;
 import android.content.ComponentName;
@@ -15,12 +13,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.graphics.drawable.Drawable;
-import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -33,18 +28,27 @@ import org.json.JSONObject;
 import java.text.DateFormat;
 import java.util.Date;
 import java.util.UUID;
+import androidx.appcompat.app.AppCompatActivity;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.checkbox.MaterialCheckBox;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.textfield.MaterialAutoCompleteTextView;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
+import com.google.android.material.textview.MaterialTextView;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
-public final class MainActivity extends Activity {
+public final class MainActivity extends AppCompatActivity {
     private Store store;
     private LinearLayout page;
     private Uri chosenSound;
     private TextView soundLabel;
     private static final String[] MATCH_TYPES = {"contains", "exact", "starts", "ends"};
     private SoundPlayer previewPlayer;
-    private static final int BACKGROUND = Color.rgb(246, 248, 252);
-    private static final int INK = Color.rgb(28, 38, 57);
-    private static final int MUTED = Color.rgb(87, 101, 122);
-    private static final int ACCENT = Color.rgb(48, 89, 171);
+    private int BACKGROUND;
+    private int INK;
+    private int MUTED;
     private String screen = "home";
     private JSONObject draft;
     private JSONObject originalRule;
@@ -54,7 +58,23 @@ public final class MainActivity extends Activity {
     private java.util.function.Consumer<Bundle> saveForm;
     private Bundle restoredForm;
 
-    @Override public void onCreate(Bundle state) { super.onCreate(state); if (getIntent().getBooleanExtra("stop_signal", false)) NotificationMonitor.stopSignal(this); getWindow().setStatusBarColor(BACKGROUND); getWindow().setNavigationBarColor(BACKGROUND); getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false); else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION); getWindow().getDecorView().setSystemUiVisibility(getWindow().getDecorView().getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR); store = new Store(this); previewPlayer = new SoundPlayer(this); if (!restoreEditor(state)) showHome(); }
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        BACKGROUND = colorFromAttr(com.google.android.material.R.attr.colorSurface);
+        INK = colorFromAttr(com.google.android.material.R.attr.colorOnSurface);
+        MUTED = colorFromAttr(com.google.android.material.R.attr.colorOnSurfaceVariant);
+        if (getIntent().getBooleanExtra("stop_signal", false)) NotificationMonitor.stopSignal(this);
+        getWindow().setStatusBarColor(BACKGROUND); getWindow().setNavigationBarColor(BACKGROUND);
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        boolean lightTheme = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES;
+        int systemUi = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        if (lightTheme) systemUi |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+        else getWindow().getDecorView().setSystemUiVisibility(systemUi);
+        if (Build.VERSION.SDK_INT >= 30) getWindow().getDecorView().setSystemUiVisibility(systemUi);
+        store = new Store(this); previewPlayer = new SoundPlayer(this);
+        if (!restoreEditor(state)) showHome();
+    }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         if (draft == null) return;
@@ -84,11 +104,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); if (page != null && homeVisible) showHome(); }
     private boolean homeVisible;
     private int dp(float value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-    private GradientDrawable surface(int color, int stroke) { GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(16)); if (stroke != Color.TRANSPARENT) d.setStroke(dp(1), stroke); return d; }
-    private Drawable interactiveSurface(int color, int stroke, boolean primary) {
-        int ripple = primary ? 0x66FFFFFF : 0x403059AB;
-        return new RippleDrawable(ColorStateList.valueOf(ripple), surface(color, stroke), surface(Color.WHITE, Color.TRANSPARENT));
-    }
+    private int colorFromAttr(int attr) { TypedValue value = new TypedValue(); getTheme().resolveAttribute(attr, value, true); return value.data; }
     private void layout(String title, boolean home) {
         saveForm = null;
         homeVisible = home;
@@ -107,14 +123,15 @@ public final class MainActivity extends Activity {
         scroll.setFillViewport(true); scroll.setClipToPadding(false);
         page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL); page.setPadding(dp(20), dp(20), dp(20), dp(32));
         scroll.addView(page); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); setContentView(root); root.requestApplyInsets();
-        TextView heading = new TextView(this); heading.setText(title); heading.setTextColor(INK); heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD); heading.setTextSize(26); heading.setPadding(0, dp(2), 0, dp(14)); page.addView(heading);
+        MaterialTextView heading = new MaterialTextView(this); heading.setText(title); heading.setTextColor(INK); heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD); heading.setTextSize(26); heading.setPadding(0, dp(2), 0, dp(14)); page.addView(heading);
     }
-    private TextView text(String value) { TextView t = new TextView(this); t.setText(value); t.setTextColor(MUTED); t.setTextSize(15); t.setLineSpacing(dp(3), 1); t.setPadding(0, dp(8), 0, dp(12)); page.addView(t); return t; }
+    private TextView text(String value) { TextView t = new MaterialTextView(this); t.setText(value); t.setTextColor(MUTED); t.setTextSize(15); t.setLineSpacing(dp(3), 1); t.setPadding(0, dp(8), 0, dp(12)); page.addView(t); return t; }
     private void button(String title, Runnable action) {
         boolean primary = title.equals(getString(R.string.add_rule)) || title.equals(getString(R.string.save)) || title.equals(getString(R.string.done));
-        Button b = new Button(this); b.setText(title); b.setAllCaps(false); b.setTextSize(15); b.setTextColor(primary ? Color.WHITE : ACCENT);
-        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD); b.setGravity(Gravity.CENTER_VERTICAL | Gravity.CENTER_HORIZONTAL); b.setMinHeight(dp(52));
-        b.setPadding(dp(16), dp(8), dp(16), dp(8)); b.setBackground(interactiveSurface(primary ? ACCENT : Color.WHITE, primary ? Color.TRANSPARENT : Color.rgb(219, 226, 237), primary));
+        int style = primary ? com.google.android.material.R.attr.materialButtonStyle : com.google.android.material.R.attr.materialButtonOutlinedStyle;
+        MaterialButton b = new MaterialButton(this, null, style); b.setText(title); b.setAllCaps(false); b.setTextSize(15);
+        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD); b.setGravity(Gravity.CENTER); b.setMinHeight(dp(52));
+        b.setPadding(dp(16), dp(8), dp(16), dp(8));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(0, dp(4), 0, dp(6)); page.addView(b, p); b.setOnClickListener(v -> action.run());
     }
     private void buttonRow(String firstTitle, Runnable firstAction, String secondTitle, Runnable secondAction) {
@@ -123,21 +140,35 @@ public final class MainActivity extends Activity {
         page.addView(row, rowParams);
         String[] titles = {firstTitle, secondTitle}; Runnable[] actions = {firstAction, secondAction};
         for (int i = 0; i < titles.length; i++) {
-            Button b = new Button(this); b.setText(titles[i]); b.setAllCaps(false); b.setTextSize(15); b.setTextColor(ACCENT);
-            b.setTypeface(Typeface.DEFAULT, Typeface.BOLD); b.setGravity(Gravity.CENTER); b.setMinHeight(dp(52));
-            b.setPadding(dp(8), dp(8), dp(8), dp(8)); b.setBackground(interactiveSurface(Color.WHITE, Color.rgb(219, 226, 237), false));
+            MaterialButton b = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            b.setText(titles[i]); b.setAllCaps(false); b.setTextSize(14); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            b.setGravity(Gravity.CENTER); b.setMinHeight(dp(52)); b.setPadding(dp(8), dp(8), dp(8), dp(8));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1); if (i == 0) p.setMarginEnd(dp(8));
             row.addView(b, p); final Runnable action = actions[i]; b.setOnClickListener(v -> action.run());
         }
     }
     private void card(String title, String detail, Runnable action) {
-        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(16), dp(14), dp(16), dp(14)); box.setBackground(surface(Color.WHITE, Color.rgb(226, 232, 241)));
-        TextView top = new TextView(this); top.setText(title); top.setTextColor(INK); top.setTextSize(16); top.setTypeface(Typeface.DEFAULT, Typeface.BOLD); box.addView(top);
-        if (detail != null && !detail.isEmpty()) { TextView sub = new TextView(this); sub.setText(detail); sub.setTextColor(MUTED); sub.setTextSize(14); sub.setPadding(0, dp(5), 0, 0); sub.setLineSpacing(dp(2), 1); box.addView(sub); }
+        MaterialCardView box = new MaterialCardView(this);
+        box.setCardBackgroundColor(colorFromAttr(com.google.android.material.R.attr.colorSurfaceContainerLow));
+        box.setStrokeColor(colorFromAttr(com.google.android.material.R.attr.colorOutlineVariant)); box.setStrokeWidth(dp(1));
+        box.setClickable(action != null); box.setFocusable(action != null);
+        LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setPadding(dp(16), dp(14), dp(16), dp(14));
+        MaterialTextView top = new MaterialTextView(this); top.setText(title); top.setTextColor(INK); top.setTextSize(16); top.setTypeface(Typeface.DEFAULT, Typeface.BOLD); content.addView(top);
+        if (detail != null && !detail.isEmpty()) { MaterialTextView sub = new MaterialTextView(this); sub.setText(detail); sub.setTextColor(MUTED); sub.setTextSize(14); sub.setPadding(0, dp(5), 0, 0); sub.setLineSpacing(dp(2), 1); content.addView(sub); }
+        box.addView(content);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(0, dp(4), 0, dp(6)); page.addView(box, p);
-        if (action != null) { box.setBackground(interactiveSurface(Color.WHITE, Color.rgb(226, 232, 241), false)); box.setClickable(true); box.setFocusable(true); box.setOnClickListener(v -> action.run()); }
+        if (action != null) box.setOnClickListener(v -> action.run());
     }
-    private EditText input(LinearLayout parent, String hint, String value) { TextView label = new TextView(this); label.setText(hint); label.setTextColor(INK); label.setTextSize(14); label.setPadding(0, dp(12), 0, dp(4)); parent.addView(label); EditText e = new EditText(this); e.setSingleLine(true); e.setTextColor(INK); e.setTextSize(16); e.setPadding(dp(14), 0, dp(14), 0); e.setMinHeight(dp(52)); e.setBackground(surface(Color.WHITE, Color.rgb(209, 218, 231))); e.setText(value); parent.addView(e); return e; }
+    private EditText input(LinearLayout parent, String hint, String value) {
+        TextInputLayout field = new TextInputLayout(this);
+        field.setHint(hint);
+        TextInputEditText editText = new TextInputEditText(field.getContext());
+        editText.setSingleLine(true); editText.setText(value);
+        field.addView(editText, new TextInputLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.setMargins(0, dp(6), 0, dp(4));
+        parent.addView(field, params);
+        return editText;
+    }
     private EditText numericInput(LinearLayout parent, String hint, String value, int maxLength, int maxValue) {
         EditText field = input(parent, hint, value);
         field.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -152,43 +183,36 @@ public final class MainActivity extends Activity {
         }});
         return field;
     }
-    private Spinner styledSpinner(String[] options) {
-        Spinner spinner = new Spinner(this, Spinner.MODE_DROPDOWN);
-        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, options) {
-            private TextView itemView(int position, boolean selectedRow) {
-                TextView item = new TextView(MainActivity.this);
-                item.setText(getItem(position)); item.setTextColor(INK); item.setTextSize(16);
-                item.setGravity(Gravity.CENTER_VERTICAL); item.setSingleLine(true); item.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                item.setPadding(dp(14), 0, dp(14), 0);
-                item.setMinHeight(dp(52)); item.setDuplicateParentStateEnabled(true);
-                if (selectedRow) item.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-                return item;
-            }
-            @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
-                TextView item = itemView(position, false);
-                Drawable arrow = getDrawable(R.drawable.ic_dropdown_arrow).mutate(); arrow.setTint(ACCENT);
-                item.setCompoundDrawablePadding(dp(12));
-                item.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null);
-                return item;
-            }
-            @Override public View getDropDownView(int position, View convertView, android.view.ViewGroup parent) {
-                boolean selectedRow = position == spinner.getSelectedItemPosition();
-                TextView item = itemView(position, selectedRow);
-                item.setBackground(interactiveSurface(selectedRow ? Color.rgb(235, 241, 252) : Color.WHITE, Color.TRANSPARENT, false));
-                return item;
-            }
-        };
-        spinner.setAdapter(adapter);
-        spinner.setBackground(interactiveSurface(Color.WHITE, Color.rgb(209, 218, 231), false));
-        spinner.setPopupBackgroundDrawable(surface(Color.WHITE, Color.rgb(209, 218, 231)));
-        spinner.setMinimumHeight(dp(52));
-        return spinner;
+    private MaterialAutoCompleteTextView styledDropdown(LinearLayout parent, String hint, String[] options) {
+        TextInputLayout container = new TextInputLayout(this, null,
+                com.google.android.material.R.attr.textInputOutlinedExposedDropdownMenuStyle);
+        container.setHint(hint);
+        container.setEndIconMode(TextInputLayout.END_ICON_DROPDOWN_MENU);
+        MaterialAutoCompleteTextView menu = new MaterialAutoCompleteTextView(container.getContext());
+        menu.setInputType(InputType.TYPE_NULL);
+        menu.setSimpleItems(options);
+        if (options.length > 0) menu.setText(options[0], false);
+        container.addView(menu, new TextInputLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.setMargins(0, dp(6), 0, dp(4)); parent.addView(container, params);
+        return menu;
     }
-    private CheckBox check(LinearLayout parent, String title, boolean value) { CheckBox c = new CheckBox(this); c.setText(title); c.setTextColor(INK); c.setTextSize(15); c.setMinHeight(dp(48)); c.setButtonTintList(ColorStateList.valueOf(ACCENT)); c.setChecked(value); parent.addView(c); return c; }
-    private Switch actionSwitch(LinearLayout parent, String title, boolean value) {
-        Switch control = new Switch(this);
-        control.setText(title); control.setTextColor(INK); control.setTextSize(16);
-        control.setMinHeight(dp(56)); control.setPadding(dp(4), dp(4), dp(4), dp(4));
+    private int selectedIndex(MaterialAutoCompleteTextView menu, String[] options) {
+        String selected = menu.getText().toString();
+        for (int i = 0; i < options.length; i++) if (options[i].equals(selected)) return i;
+        return 0;
+    }
+    private void select(MaterialAutoCompleteTextView menu, String[] options, int index) {
+        menu.setText(options[Math.max(0, Math.min(options.length - 1, index))], false);
+    }
+    private MaterialCheckBox check(LinearLayout parent, String title, boolean value) {
+        MaterialCheckBox control = new MaterialCheckBox(this);
+        control.setText(title); control.setMinHeight(dp(48)); control.setChecked(value); parent.addView(control);
+        return control;
+    }
+    private MaterialSwitch actionSwitch(LinearLayout parent, String title, boolean value) {
+        MaterialSwitch control = new MaterialSwitch(this);
+        control.setText(title); control.setMinHeight(dp(56)); control.setPadding(dp(4), dp(4), dp(4), dp(4));
         control.setChecked(value); parent.addView(control);
         return control;
     }
@@ -217,8 +241,8 @@ public final class MainActivity extends Activity {
         card(getString(R.string.home_diagnostics), getString(R.string.home_diagnostics_summary), this::showEvents);
         card(getString(R.string.home_history), getString(R.string.home_history_summary), this::showHistory);
         button(getString(R.string.stop_signal), () -> NotificationMonitor.stopSignal(this));
-        if (!granted) button(getString(R.string.listener_access_help), () -> new AlertDialog.Builder(this).setTitle(R.string.listener_access_title).setMessage(R.string.listener_access_help_text).setPositiveButton(R.string.ok, null).show());
-        TextView version = new TextView(this);
+        if (!granted) button(getString(R.string.listener_access_help), () -> new MaterialAlertDialogBuilder(this).setTitle(R.string.listener_access_title).setMessage(R.string.listener_access_help_text).setPositiveButton(R.string.ok, null).show());
+        TextView version = new MaterialTextView(this);
         version.setText(getString(R.string.version_label, BuildConfig.VERSION_NAME));
         version.setTextColor(MUTED); version.setTextSize(12); version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(16), 0, dp(4)); page.addView(version);
@@ -241,7 +265,7 @@ public final class MainActivity extends Activity {
     private void showEvents() {
         screen = "events";
         layout(getString(R.string.diagnostics_title), false); button(getString(R.string.back), this::showHome);
-        CheckBox enabled = check(page, getString(R.string.save_recent_notifications), store.diagnostic());
+        MaterialCheckBox enabled = check(page, getString(R.string.save_recent_notifications), store.diagnostic());
         enabled.setOnCheckedChangeListener((v, checked) -> { store.diagnostic(checked); showEvents(); });
         text(getString(R.string.diagnostics_privacy));
         button(getString(R.string.refresh), this::showEvents);
@@ -254,7 +278,7 @@ public final class MainActivity extends Activity {
             String timestamp = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(item.optLong("time")));
             card(getString(R.string.event_card_title, eventLabel, timestamp), item.optString("package") + " / " + item.optString("channelName") + "\n" + item.optString("text"), () -> {
                 String details = getString(R.string.package_label, item.optString("package")) + "\n" + getString(R.string.channel_label, item.optString("channelName")) + "\n" + getString(R.string.channel_id_label, item.optString("channel")) + "\n\n" + item.optString("text");
-                new AlertDialog.Builder(this).setTitle(R.string.notification_title).setMessage(details)
+                new MaterialAlertDialogBuilder(this).setTitle(R.string.notification_title).setMessage(details)
                     .setPositiveButton(R.string.create_rule, (d, w) -> editRule(null, -1, item)).setNegativeButton(R.string.close, null).show();
             });
         }
@@ -282,7 +306,7 @@ public final class MainActivity extends Activity {
         previewPlayer.stop();
         screen = "edit";
         layout(getString(ruleIndex < 0 ? R.string.new_rule : R.string.rule_title), false);
-        Switch enabled = actionSwitch(page, getString(R.string.rule_enabled_switch), draft.optBoolean("enabled", true));
+        MaterialSwitch enabled = actionSwitch(page, getString(R.string.rule_enabled_switch), draft.optBoolean("enabled", true));
         enabled.setOnCheckedChangeListener((v, checked) -> putDraft("enabled", checked));
         draftName = input(page, getString(R.string.rule_name_hint), draft.optString("name"));
         String keyword = draft.optString("keyword");
@@ -322,7 +346,7 @@ public final class MainActivity extends Activity {
             } catch (Exception e) { toast(getString(R.string.rule_save_failed)); }
         });
         button(getString(R.string.cancel), this::discardEditor);
-        if (ruleIndex >= 0) button(getString(R.string.delete_rule), () -> new AlertDialog.Builder(this).setMessage(R.string.delete_rule_confirm).setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.delete_rule, (d,w) -> {
+        if (ruleIndex >= 0) button(getString(R.string.delete_rule), () -> new MaterialAlertDialogBuilder(this).setMessage(R.string.delete_rule_confirm).setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.delete_rule, (d,w) -> {
             JSONArray old = store.read("rules"), next = new JSONArray();
             for (int i = 0; i < old.length(); i++) if (i != ruleIndex) next.put(old.optJSONObject(i));
             store.write("rules", next); draft = null; showRules();
@@ -333,32 +357,31 @@ public final class MainActivity extends Activity {
         screen = "trigger";
         layout(getString(R.string.trigger_title), false);
         if (sampleEvent != null) card(getString(R.string.sample_notification), sampleEvent.optString("text"), null);
-        text(getString(R.string.search_method));
         String[] matchLabels = getResources().getStringArray(R.array.match_labels);
-        Spinner matchType = styledSpinner(matchLabels);
-        page.addView(matchType);
-        for (int i = 0; i < MATCH_TYPES.length; i++) if (MATCH_TYPES[i].equals(draft.optString("matchType", "contains"))) matchType.setSelection(i);
+        MaterialAutoCompleteTextView matchType = styledDropdown(page, getString(R.string.search_method), matchLabels);
+        for (int i = 0; i < MATCH_TYPES.length; i++) if (MATCH_TYPES[i].equals(draft.optString("matchType", "contains"))) select(matchType, matchLabels, i);
         EditText keyword = input(page, getString(R.string.search_text_hint), draft.optString("keyword"));
         text(getString(R.string.search_fields_help));
         text(getString(R.string.when_to_trigger));
         String[] labels = getResources().getStringArray(R.array.trigger_modes);
         String[] modes = {"changed", "new", "all"};
-        Spinner mode = styledSpinner(labels); page.addView(mode);
-        for (int i = 0; i < modes.length; i++) if (modes[i].equals(draft.optString("mode", "changed"))) mode.setSelection(i);
+        MaterialAutoCompleteTextView mode = styledDropdown(page, getString(R.string.when_to_trigger), labels);
+        for (int i = 0; i < modes.length; i++) if (modes[i].equals(draft.optString("mode", "changed"))) select(mode, labels, i);
         text(getString(R.string.same_text_updates_help));
         int savedCooldown = Math.max(0, Math.min(86400, draft.optInt("cooldown", 10)));
         EditText cooldown = numericInput(page, getString(R.string.cooldown_hint), String.valueOf(savedCooldown), 5, 86400);
         if (restoredForm != null) {
             keyword.setText(restoredForm.getString("keyword", keyword.getText().toString())); cooldown.setText(restoredForm.getString("cooldown", cooldown.getText().toString()));
-            matchType.setSelection(restoredForm.getInt("matchType", matchType.getSelectedItemPosition())); mode.setSelection(restoredForm.getInt("mode", mode.getSelectedItemPosition())); restoredForm = null;
+            select(matchType, matchLabels, restoredForm.getInt("matchType", selectedIndex(matchType, matchLabels)));
+            select(mode, labels, restoredForm.getInt("mode", selectedIndex(mode, labels))); restoredForm = null;
         }
-        saveForm = form -> { form.putString("keyword", keyword.getText().toString()); form.putString("cooldown", cooldown.getText().toString()); form.putInt("matchType", matchType.getSelectedItemPosition()); form.putInt("mode", mode.getSelectedItemPosition()); };
+        saveForm = form -> { form.putString("keyword", keyword.getText().toString()); form.putString("cooldown", cooldown.getText().toString()); form.putInt("matchType", selectedIndex(matchType, matchLabels)); form.putInt("mode", selectedIndex(mode, labels)); };
         button(getString(R.string.done), () -> {
             String value = keyword.getText().toString().trim();
             if (value.isEmpty()) { toast(getString(R.string.enter_search_text)); return; }
             int seconds; try { seconds = Integer.parseInt(cooldown.getText().toString()); if (seconds < 0 || seconds > 86400) throw new NumberFormatException(); }
             catch (NumberFormatException e) { toast(getString(R.string.cooldown_range)); return; }
-            putDraft("keyword", value); putDraft("matchType", MATCH_TYPES[matchType.getSelectedItemPosition()]); putDraft("mode", modes[mode.getSelectedItemPosition()]); putDraft("cooldown", seconds);
+            putDraft("keyword", value); putDraft("matchType", MATCH_TYPES[selectedIndex(matchType, matchLabels)]); putDraft("mode", modes[selectedIndex(mode, labels)]); putDraft("cooldown", seconds);
             showRuleEditor();
         });
         button(getString(R.string.cancel), this::showRuleEditor);
@@ -367,9 +390,9 @@ public final class MainActivity extends Activity {
     private void showActionsEditor() {
         screen = "actions";
         layout(getString(R.string.actions_title), false);
-        Switch sound = actionSwitch(page, getString(R.string.play_sound), draft.optBoolean("sound", true));
-        Switch vibration = actionSwitch(page, getString(R.string.vibrate), draft.optBoolean("vibrate", true));
-        Switch show = actionSwitch(page, getString(R.string.show_notification), draft.optBoolean("show", true));
+        MaterialSwitch sound = actionSwitch(page, getString(R.string.play_sound), draft.optBoolean("sound", true));
+        MaterialSwitch vibration = actionSwitch(page, getString(R.string.vibrate), draft.optBoolean("vibrate", true));
+        MaterialSwitch show = actionSwitch(page, getString(R.string.show_notification), draft.optBoolean("show", true));
         EditText message = input(page, getString(R.string.notification_text_hint), draft.optString("message", getString(R.string.default_match_message)));
         soundLabel = text(soundDescription(chosenSound));
         button(getString(R.string.choose_sound), () -> {
@@ -429,7 +452,7 @@ public final class MainActivity extends Activity {
 
     private void putDraft(String key, Object value) { try { draft.put(key, value); } catch (Exception e) { throw new IllegalStateException(e); } }
     private void discardEditor() {
-        new AlertDialog.Builder(this).setMessage(R.string.discard_rule_confirm).setNegativeButton(R.string.continue_editing, null)
+        new MaterialAlertDialogBuilder(this).setMessage(R.string.discard_rule_confirm).setNegativeButton(R.string.continue_editing, null)
                 .setPositiveButton(R.string.close, (dialog, which) -> { previewPlayer.stop(); draft = null; showRules(); }).show();
     }
     private String soundDescription(Uri sound) {
