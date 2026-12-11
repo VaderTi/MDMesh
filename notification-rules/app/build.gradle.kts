@@ -3,6 +3,7 @@ plugins { id("com.android.application") }
 android {
     namespace = "com.mdmesh.notificationrules"
     compileSdk = 35
+    buildFeatures { buildConfig = true }
     defaultConfig {
         applicationId = "com.mdmesh.notificationrules"
         minSdk = 26

@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">Notify Rules</string>
+    <string name="version_label">Версія %1$s</string>
     <string name="home_monitoring_on">Моніторинг увімкнено</string>
     <string name="home_setup_required">Потрібне налаштування</string>
     <string name="home_status">Доступ до сповіщень: %1$s\nСлужба: %2$s\nВласні сповіщення: %3$s</string>

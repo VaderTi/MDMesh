@@ -186,6 +186,10 @@ public final class MainActivity extends Activity {
         card(getString(R.string.home_history), getString(R.string.home_history_summary), this::showHistory);
         button(getString(R.string.stop_signal), () -> NotificationMonitor.stopSignal(this));
         if (!granted) button(getString(R.string.listener_access_help), () -> new AlertDialog.Builder(this).setTitle(R.string.listener_access_title).setMessage(R.string.listener_access_help_text).setPositiveButton(R.string.ok, null).show());
+        TextView version = new TextView(this);
+        version.setText(getString(R.string.version_label, BuildConfig.VERSION_NAME));
+        version.setTextColor(MUTED); version.setTextSize(12); version.setGravity(Gravity.CENTER);
+        version.setPadding(0, dp(16), 0, dp(4)); page.addView(version);
     }
     private void showRules() {
         screen = "rules";
