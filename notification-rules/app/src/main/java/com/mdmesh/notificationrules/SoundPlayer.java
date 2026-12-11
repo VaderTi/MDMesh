@@ -30,15 +30,14 @@ final class SoundPlayer {
         synchronized (SoundPlayer.class) { if (active != null) active.stop(); active = this; }
         String selected = rule.optString("soundUri", "");
         Uri uri = selected.isEmpty() ? RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) : Uri.parse(selected);
-        int duration = Math.max(1, Math.min(30, rule.optInt("soundDuration", 5)));
-        float volume = Math.max(0, Math.min(100, rule.optInt("soundVolume", 100))) / 100f;
+        int duration = SignalDuration.clamp(rule.optInt("soundDuration", SignalDuration.DEFAULT_SECONDS));
         MediaPlayer candidate = new MediaPlayer();
         player = candidate;
         try {
             candidate.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
             candidate.setDataSource(context, uri);
             candidate.setLooping(true);
-            candidate.setVolume(volume, volume);
+            candidate.setVolume(1f, 1f);
             candidate.setOnPreparedListener(p -> {
                 if (player != p) return;
                 try {

@@ -91,19 +91,16 @@
     <string name="notification_text_hint">Текст сповіщення</string>
     <string name="default_match_message">Виявлено збіг</string>
     <string name="choose_sound">Вибрати звук</string>
-    <string name="duration_hint">Тривалість звуку та вібрації, секунд (1–30)</string>
-    <string name="volume_hint" formatted="false">Гучність звуку, % (0–100)</string>
+    <string name="duration_hint">Тривалість звуку та вібрації, секунд (1–120)</string>
     <string name="test_vibration">Перевірити вібрацію</string>
     <string name="test_notification">Перевірити сповіщення</string>
-    <string name="test_duration_invalid">Укажіть тривалість від 1 до 30 секунд</string>
+    <string name="test_duration_invalid">Укажіть тривалість від 1 до 120 секунд</string>
     <string name="signal_duration_help">Звук і вібрація повторюються протягом указаного часу. Гучність залежить від системної гучності сповіщень.</string>
     <string name="test_sound">Перевірити звук</string>
     <string name="sound_settings_check">Перевірте режим звуку, гучність сповіщень і режим «Не турбувати»</string>
-    <string name="sound_duration_volume_invalid" formatted="false">Укажіть тривалість від 1 до 30 секунд і гучність від 0 до 100%</string>
     <string name="stop_sound">Зупинити звук</string>
     <string name="channel_importance">Важливість каналу: %1$d. Звук і вібрація запускаються окремо та залежать від налаштувань телефона.</string>
     <string name="configure_notification_channel">Налаштувати канал сповіщень</string>
-    <string name="duration_volume_invalid" formatted="false">Тривалість має бути 1–30 секунд, гучність — 0–100%</string>
     <string name="discard_rule_confirm">Закрити правило без збереження?</string>
     <string name="continue_editing">Продовжити</string>
     <string name="sound_system">Звук: системний</string>

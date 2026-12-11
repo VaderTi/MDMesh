@@ -91,19 +91,16 @@
     <string name="notification_text_hint">Notification text</string>
     <string name="default_match_message">A match was detected</string>
     <string name="choose_sound">Choose sound</string>
-    <string name="duration_hint">Sound and vibration duration, seconds (1–30)</string>
-    <string name="volume_hint" formatted="false">Sound volume, % (0–100)</string>
+    <string name="duration_hint">Sound and vibration duration, seconds (1–120)</string>
     <string name="test_vibration">Test vibration</string>
     <string name="test_notification">Test notification</string>
-    <string name="test_duration_invalid">Enter a duration from 1 to 30 seconds</string>
+    <string name="test_duration_invalid">Enter a duration from 1 to 120 seconds</string>
     <string name="signal_duration_help">Sound and vibration repeat for the selected duration. Volume follows the system notification volume.</string>
     <string name="test_sound">Test sound</string>
     <string name="sound_settings_check">Check sound mode, notification volume, and Do Not Disturb</string>
-    <string name="sound_duration_volume_invalid" formatted="false">Enter a duration from 1 to 30 seconds and volume from 0 to 100%</string>
     <string name="stop_sound">Stop sound</string>
     <string name="channel_importance">Channel importance: %1$d. Sound and vibration are controlled separately by phone settings.</string>
     <string name="configure_notification_channel">Configure notification channel</string>
-    <string name="duration_volume_invalid" formatted="false">Duration must be 1–30 seconds and volume 0–100%</string>
     <string name="discard_rule_confirm">Close the rule without saving?</string>
     <string name="continue_editing">Continue editing</string>
     <string name="sound_system">Sound: system default</string>

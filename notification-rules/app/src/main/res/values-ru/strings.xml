@@ -91,19 +91,16 @@
     <string name="notification_text_hint">Текст уведомления</string>
     <string name="default_match_message">Обнаружено совпадение</string>
     <string name="choose_sound">Выбрать звук</string>
-    <string name="duration_hint">Продолжительность звука и вибрации, секунд (1–30)</string>
-    <string name="volume_hint" formatted="false">Громкость звука, % (0–100)</string>
+    <string name="duration_hint">Продолжительность звука и вибрации, секунд (1–120)</string>
     <string name="test_vibration">Проверить вибрацию</string>
     <string name="test_notification">Проверить уведомление</string>
-    <string name="test_duration_invalid">Укажите длительность от 1 до 30 секунд</string>
+    <string name="test_duration_invalid">Укажите длительность от 1 до 120 секунд</string>
     <string name="signal_duration_help">Звук и вибрация повторяются указанное время. Громкость зависит от системной громкости уведомлений.</string>
     <string name="test_sound">Проверить звук</string>
     <string name="sound_settings_check">Проверьте режим звука, громкость уведомлений и режим «Не беспокоить»</string>
-    <string name="sound_duration_volume_invalid" formatted="false">Укажите длительность от 1 до 30 секунд и громкость от 0 до 100%</string>
     <string name="stop_sound">Остановить звук</string>
     <string name="channel_importance">Важность канала: %1$d. Звук и вибрация запускаются отдельно и зависят от настроек телефона.</string>
     <string name="configure_notification_channel">Настроить канал уведомлений</string>
-    <string name="duration_volume_invalid" formatted="false">Длительность — от 1 до 30 секунд, громкость — от 0 до 100%</string>
     <string name="discard_rule_confirm">Закрыть правило без сохранения?</string>
     <string name="continue_editing">Продолжить</string>
     <string name="sound_system">Звук: системный</string>

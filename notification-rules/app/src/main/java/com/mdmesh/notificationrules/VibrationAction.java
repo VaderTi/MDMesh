@@ -22,7 +22,7 @@ final class VibrationAction {
         Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
         if (vibrator == null || !vibrator.hasVibrator()) return context.getString(com.mdmesh.notificationrules.R.string.vibration_unavailable);
         try {
-            long remaining = Math.max(1, Math.min(30, durationSeconds)) * 1000L;
+            long remaining = SignalDuration.clamp(durationSeconds) * 1000L;
             java.util.ArrayList<Long> timings = new java.util.ArrayList<>();
             timings.add(0L);
             boolean vibrating = true;

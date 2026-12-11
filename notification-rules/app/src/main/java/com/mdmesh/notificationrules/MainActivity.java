@@ -25,6 +25,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.*;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.method.DigitsKeyListener;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.text.DateFormat;
@@ -135,6 +138,20 @@ public final class MainActivity extends Activity {
         if (action != null) { box.setBackground(interactiveSurface(Color.WHITE, Color.rgb(226, 232, 241), false)); box.setClickable(true); box.setFocusable(true); box.setOnClickListener(v -> action.run()); }
     }
     private EditText input(LinearLayout parent, String hint, String value) { TextView label = new TextView(this); label.setText(hint); label.setTextColor(INK); label.setTextSize(14); label.setPadding(0, dp(12), 0, dp(4)); parent.addView(label); EditText e = new EditText(this); e.setSingleLine(true); e.setTextColor(INK); e.setTextSize(16); e.setPadding(dp(14), 0, dp(14), 0); e.setMinHeight(dp(52)); e.setBackground(surface(Color.WHITE, Color.rgb(209, 218, 231))); e.setText(value); parent.addView(e); return e; }
+    private EditText numericInput(LinearLayout parent, String hint, String value, int maxLength, int maxValue) {
+        EditText field = input(parent, hint, value);
+        field.setInputType(InputType.TYPE_CLASS_NUMBER);
+        field.setKeyListener(DigitsKeyListener.getInstance("0123456789"));
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLength), (source, start, end, dest, dstart, dend) -> {
+            String candidate = dest.subSequence(0, dstart).toString() + source.subSequence(start, end)
+                    + dest.subSequence(dend, dest.length());
+            if (candidate.isEmpty()) return null;
+            try { if (Long.parseLong(candidate) > maxValue) return ""; }
+            catch (NumberFormatException e) { return ""; }
+            return null;
+        }});
+        return field;
+    }
     private CheckBox check(LinearLayout parent, String title, boolean value) { CheckBox c = new CheckBox(this); c.setText(title); c.setTextColor(INK); c.setTextSize(15); c.setMinHeight(dp(48)); c.setButtonTintList(ColorStateList.valueOf(ACCENT)); c.setChecked(value); parent.addView(c); return c; }
     private Switch actionSwitch(LinearLayout parent, String title, boolean value) {
         Switch control = new Switch(this);
@@ -251,6 +268,7 @@ public final class MainActivity extends Activity {
             try {
                 boolean channelChanged = originalRule == null || originalRule.optBoolean("vibrate", true) != draft.optBoolean("vibrate", true);
                 int revision = originalRule == null ? 1 : originalRule.optInt("revision", 1) + (channelChanged ? 1 : 0);
+                draft.remove("soundVolume");
                 draft.put("id", draft.optString("id", UUID.randomUUID().toString())).put("name", name).put("revision", revision);
                 JSONArray rules = store.read("rules");
                 if (ruleIndex < 0) rules.put(draft); else rules.put(ruleIndex, draft);
@@ -293,7 +311,8 @@ public final class MainActivity extends Activity {
         Spinner mode = new Spinner(this); mode.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels)); mode.setMinimumHeight(dp(48)); page.addView(mode);
         for (int i = 0; i < modes.length; i++) if (modes[i].equals(draft.optString("mode", "changed"))) mode.setSelection(i);
         text(getString(R.string.same_text_updates_help));
-        EditText cooldown = input(page, getString(R.string.cooldown_hint), String.valueOf(draft.optInt("cooldown", 10))); cooldown.setInputType(2);
+        int savedCooldown = Math.max(0, Math.min(86400, draft.optInt("cooldown", 10)));
+        EditText cooldown = numericInput(page, getString(R.string.cooldown_hint), String.valueOf(savedCooldown), 5, 86400);
         if (restoredForm != null) {
             keyword.setText(restoredForm.getString("keyword", keyword.getText().toString())); cooldown.setText(restoredForm.getString("cooldown", cooldown.getText().toString()));
             matchType.setSelection(restoredForm.getInt("matchType", matchType.getSelectedItemPosition())); mode.setSelection(restoredForm.getInt("mode", mode.getSelectedItemPosition())); restoredForm = null;
@@ -327,17 +346,16 @@ public final class MainActivity extends Activity {
             intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, chosenSound == null ? Settings.System.DEFAULT_NOTIFICATION_URI : chosenSound);
             startActivityForResult(intent, 4);
         });
-        EditText duration = input(page, getString(R.string.duration_hint), String.valueOf(draft.optInt("soundDuration", 5))); duration.setInputType(2);
-        EditText volume = input(page, getString(R.string.volume_hint), String.valueOf(draft.optInt("soundVolume", 100))); volume.setInputType(2);
+        EditText duration = numericInput(page, getString(R.string.duration_hint), String.valueOf(SignalDuration.clamp(draft.optInt("soundDuration", SignalDuration.DEFAULT_SECONDS))), 3, SignalDuration.MAX_SECONDS);
         if (restoredForm != null) {
             sound.setChecked(restoredForm.getBoolean("sound", sound.isChecked())); vibration.setChecked(restoredForm.getBoolean("vibration", vibration.isChecked())); show.setChecked(restoredForm.getBoolean("show", show.isChecked()));
-            message.setText(restoredForm.getString("message", message.getText().toString())); duration.setText(restoredForm.getString("duration", duration.getText().toString())); volume.setText(restoredForm.getString("volume", volume.getText().toString())); restoredForm = null;
+            message.setText(restoredForm.getString("message", message.getText().toString())); duration.setText(restoredForm.getString("duration", duration.getText().toString())); restoredForm = null;
         }
-        saveForm = form -> { form.putBoolean("sound", sound.isChecked()); form.putBoolean("vibration", vibration.isChecked()); form.putBoolean("show", show.isChecked()); form.putString("message", message.getText().toString()); form.putString("duration", duration.getText().toString()); form.putString("volume", volume.getText().toString()); };
+        saveForm = form -> { form.putBoolean("sound", sound.isChecked()); form.putBoolean("vibration", vibration.isChecked()); form.putBoolean("show", show.isChecked()); form.putString("message", message.getText().toString()); form.putString("duration", duration.getText().toString()); };
         button(getString(R.string.test_vibration), () -> {
             try {
                 int seconds = Integer.parseInt(duration.getText().toString());
-                if (seconds < 1 || seconds > 30) throw new NumberFormatException();
+                if (!SignalDuration.isValid(seconds)) throw new NumberFormatException();
                 toast(VibrationAction.play(this, seconds));
             } catch (NumberFormatException e) { toast(getString(R.string.test_duration_invalid)); }
         });
@@ -345,14 +363,14 @@ public final class MainActivity extends Activity {
         text(getString(R.string.signal_duration_help));
         buttonRow(getString(R.string.test_sound), () -> {
             try {
-                int seconds = Integer.parseInt(duration.getText().toString()), percent = Integer.parseInt(volume.getText().toString());
-                if (seconds < 1 || seconds > 30 || percent < 0 || percent > 100) throw new NumberFormatException();
+                int seconds = Integer.parseInt(duration.getText().toString());
+                if (!SignalDuration.isValid(seconds)) throw new NumberFormatException();
                 AudioManager audio = getSystemService(AudioManager.class);
                 NotificationManager nm = getSystemService(NotificationManager.class);
                 if (audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL || audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION) == 0 || nm.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL) { toast(getString(R.string.sound_settings_check)); return; }
-                JSONObject preview = new JSONObject().put("soundUri", chosenSound == null ? "" : chosenSound.toString()).put("soundDuration", seconds).put("soundVolume", percent);
+                JSONObject preview = new JSONObject().put("soundUri", chosenSound == null ? "" : chosenSound.toString()).put("soundDuration", seconds);
                 previewPlayer.play(preview, this::toast);
-            } catch (Exception e) { toast(getString(R.string.sound_duration_volume_invalid)); }
+            } catch (Exception e) { toast(getString(R.string.test_duration_invalid)); }
         }, getString(R.string.stop_sound), () -> previewPlayer.stop());
         if (originalRule != null) {
             String channelId = RuleChannels.id(originalRule);
@@ -364,11 +382,11 @@ public final class MainActivity extends Activity {
         }
         button(getString(R.string.done), () -> {
             if (!sound.isChecked() && !vibration.isChecked() && !show.isChecked()) { toast(getString(R.string.choose_action)); return; }
-            int seconds, percent;
-            try { seconds = Integer.parseInt(duration.getText().toString()); percent = Integer.parseInt(volume.getText().toString()); if (seconds < 1 || seconds > 30 || percent < 0 || percent > 100) throw new NumberFormatException(); }
-            catch (NumberFormatException e) { toast(getString(R.string.duration_volume_invalid)); return; }
+            int seconds;
+            try { seconds = Integer.parseInt(duration.getText().toString()); if (!SignalDuration.isValid(seconds)) throw new NumberFormatException(); }
+            catch (NumberFormatException e) { toast(getString(R.string.test_duration_invalid)); return; }
             putDraft("sound", sound.isChecked()); putDraft("vibrate", vibration.isChecked()); putDraft("show", show.isChecked());
-            putDraft("message", message.getText().toString()); putDraft("soundUri", chosenSound == null ? "" : chosenSound.toString()); putDraft("soundDuration", seconds); putDraft("soundVolume", percent);
+            putDraft("message", message.getText().toString()); putDraft("soundUri", chosenSound == null ? "" : chosenSound.toString()); putDraft("soundDuration", seconds);
             showRuleEditor();
         });
         button(getString(R.string.cancel), () -> { chosenSound = draft.optString("soundUri").isEmpty() ? null : Uri.parse(draft.optString("soundUri")); showRuleEditor(); });

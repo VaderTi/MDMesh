@@ -29,8 +29,8 @@ final class ActiveSignalController {
 
     synchronized void apply(JSONObject rule, boolean soundAllowed, java.util.function.Consumer<String> result) {
         stop();
-        int duration = rule.optInt("soundDuration", 5);
-        handler.postDelayed(timeout, Math.max(1, Math.min(30, duration)) * 1000L);
+        int duration = SignalDuration.clamp(rule.optInt("soundDuration", SignalDuration.DEFAULT_SECONDS));
+        handler.postDelayed(timeout, duration * 1000L);
         if (rule.optBoolean("vibrate", true)) result.accept(VibrationAction.play(context, duration));
         if (rule.optBoolean("sound", true)) {
             if (soundAllowed) soundPlayer.play(rule, result);
