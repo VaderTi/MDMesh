@@ -9,6 +9,9 @@ Unreleased.
 
 ## Unreleased
 
+- Notify Rules now follows the system language, with English fallback and Ukrainian and Russian translations.
+- Android notification-rules app is now named Notify Rules.
+- Notification rules: a matching event now replaces the active sound and vibration together; users can stop both from the app even when Android blocks the app notification.
 - Android agent: confirm server settings before choosing additional users during initial setup.
 - Android agent: explain device user limits and preserve confirmed setup failures for safe retry.
 - Android agent: allow selecting up to 31 additional users during initial setup.

@@ -1,0 +1,48 @@
+package com.mdmesh.notificationrules;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Vibrator;
+import org.json.JSONObject;
+
+/** Owns the single rule signal shared by notification actions and the in-app stop button. */
+final class ActiveSignalController {
+    private static ActiveSignalController instance;
+
+    static synchronized ActiveSignalController get(Context context) {
+        if (instance == null) instance = new ActiveSignalController(context.getApplicationContext());
+        return instance;
+    }
+
+    private final Context context;
+    private final SoundPlayer soundPlayer;
+    private final Vibrator vibrator;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable timeout = this::stop;
+
+    private ActiveSignalController(Context context) {
+        this.context = context;
+        soundPlayer = new SoundPlayer(context);
+        vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+    }
+
+    synchronized void apply(JSONObject rule, boolean soundAllowed, java.util.function.Consumer<String> result) {
+        stop();
+        int duration = rule.optInt("soundDuration", 5);
+        handler.postDelayed(timeout, Math.max(1, Math.min(30, duration)) * 1000L);
+        if (rule.optBoolean("vibrate", true)) result.accept(VibrationAction.play(context, duration));
+        if (rule.optBoolean("sound", true)) {
+            if (soundAllowed) soundPlayer.play(rule, result);
+            else result.accept(context.getString(R.string.sound_skipped));
+        }
+    }
+
+    synchronized void stop() {
+        handler.removeCallbacks(timeout);
+        soundPlayer.stop();
+        if (vibrator != null) vibrator.cancel();
+    }
+
+    static void stop(Context context) { get(context).stop(); }
+}
