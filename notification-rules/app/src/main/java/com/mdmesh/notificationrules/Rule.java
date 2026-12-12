@@ -8,7 +8,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Set;
 
-/** Immutable domain model for a notification rule. JSON is used only at storage and backup boundaries. */
+/** Validated immutable model of one notification rule. */
 final class Rule {
     static final String MODE_CHANGED = "changed";
     static final String MODE_NEW = "new";

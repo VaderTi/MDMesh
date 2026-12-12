@@ -1,6 +1,6 @@
 package com.mdmesh.notificationrules;
 
-/** User-configurable rule limits shared by editing, storage and backup validation. */
+/** Limits for rule input, shared by the editor, storage and backup validation. */
 final class RuleLimits {
     static final int MAX_NAME_LENGTH = 100;
     static final int MAX_KEYWORD_LENGTH = 200;
