@@ -35,7 +35,8 @@ public final class NotificationMonitor extends NotificationListenerService {
     @Override public void onNotificationRemoved(StatusBarNotification sbn) { observed.remove(sbn.getKey()); }
     @Override public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap, int reason) {
         observed.remove(sbn.getKey());
-        if (sbn.getPackageName().equals(getPackageName()) && (reason == REASON_CLICK || reason == REASON_CANCEL)) stopSignal(this);
+        if (sbn.getPackageName().equals(getPackageName()) && (reason == REASON_CLICK || reason == REASON_CANCEL))
+            signal.stopIfNotification(sbn.getTag(), sbn.getId());
     }
     static void stopSignal(android.content.Context context) {
         ActiveSignalController.stop(context);
@@ -61,6 +62,7 @@ public final class NotificationMonitor extends NotificationListenerService {
             } catch (Exception ignored) { }
         }
         JSONArray rules = store.read("rules");
+        RuleSignalSelector signalSelector = new RuleSignalSelector();
         for (int i = 0; i < rules.length(); i++) {
             JSONObject rule = rules.optJSONObject(i);
             if (rule == null || !rule.optBoolean("enabled", true)) continue;
@@ -70,9 +72,15 @@ public final class NotificationMonitor extends NotificationListenerService {
             String id = rule.optString("id");
             long now = android.os.SystemClock.elapsedRealtime();
             long cooldown = rule.optLong("cooldown", 10) * 1000;
-            if (lastRun.containsKey(id) && now - lastRun.get(id) < cooldown) continue;
+            if (RuleCooldown.active(lastRun.get(id), now, cooldown)) {
+                if (store.diagnostic()) log(rule, getString(R.string.rule_skipped_cooldown));
+                continue;
+            }
             lastRun.put(id, now);
-            alert(rule);
+            boolean runSignal = signalSelector.select(rule.optBoolean("sound", true), rule.optBoolean("vibrate", true));
+            if (!runSignal && store.diagnostic() && (rule.optBoolean("sound", true) || rule.optBoolean("vibrate", true)))
+                log(rule, getString(R.string.rule_signal_skipped));
+            alert(rule, runSignal);
         }
     }
 
@@ -98,35 +106,37 @@ public final class NotificationMonitor extends NotificationListenerService {
         catch (Exception ignored) { }
     }
 
-    private void alert(JSONObject rule) {
-        signal.stop();
+    private void alert(JSONObject rule, boolean runSignal) {
         NotificationManager manager = getSystemService(NotificationManager.class);
         AudioManager audio = getSystemService(AudioManager.class);
         boolean soundAllowed = manager.getCurrentInterruptionFilter() == NotificationManager.INTERRUPTION_FILTER_ALL
                 && audio.getRingerMode() == AudioManager.RINGER_MODE_NORMAL && audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION) > 0;
+        Integer notificationId = null;
         if (rule.optBoolean("show", true)) {
             String id = RuleChannels.id(rule);
             NotificationChannel channel = RuleChannels.ensure(this, rule);
             if (!manager.areNotificationsEnabled() || channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
                 log(rule, getString(R.string.own_notification_disabled));
             } else {
-                Intent intent = new Intent(this, MainActivity.class).putExtra("stop_signal", true);
+                Intent intent = new Intent(this, MainActivity.class);
                 PendingIntent pending = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
                 Intent stopIntent = new Intent(this, StopSignalReceiver.class);
                 PendingIntent stopPending = PendingIntent.getBroadcast(this, 1, stopIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
                 Notification.Builder builder = new Notification.Builder(this, id).setSmallIcon(android.R.drawable.ic_dialog_info)
                         .setContentTitle(rule.optString("name", getString(R.string.app_name)))
                         .setContentText(rule.optString("message", getString(R.string.rule_notification_default)))
-                        .setContentIntent(pending).setAutoCancel(false)
+                        .setContentIntent(pending).setAutoCancel(true)
                         .addAction(new Notification.Action.Builder(null, getString(R.string.stop), stopPending).build());
                 try {
-                    manager.notify(rule.optString("id").hashCode(), builder.build());
+                    notificationId = rule.optString("id").hashCode();
+                    manager.notify(notificationId, builder.build());
                     log(rule, getString(R.string.notification_posted));
                 } catch (SecurityException e) {
+                    notificationId = null;
                     log(rule, getString(R.string.notification_permission_denied_stop));
                 }
             }
         }
-        signal.apply(rule, soundAllowed, result -> log(rule, result));
+        if (runSignal) signal.apply(rule, soundAllowed, notificationId, result -> log(rule, result));
     }
 }

@@ -20,6 +20,7 @@ final class ActiveSignalController {
     private final Vibrator vibrator;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable timeout = this::stop;
+    private final SignalNotificationOwner notificationOwner = new SignalNotificationOwner();
 
     private ActiveSignalController(Context context) {
         this.context = context;
@@ -27,8 +28,9 @@ final class ActiveSignalController {
         vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
     }
 
-    synchronized void apply(JSONObject rule, boolean soundAllowed, java.util.function.Consumer<String> result) {
+    synchronized void apply(JSONObject rule, boolean soundAllowed, Integer notificationId, java.util.function.Consumer<String> result) {
         stop();
+        notificationOwner.set(notificationId);
         int duration = SignalDuration.clamp(rule.optInt("soundDuration", SignalDuration.DEFAULT_SECONDS));
         handler.postDelayed(timeout, duration * 1000L);
         if (rule.optBoolean("vibrate", true)) result.accept(VibrationAction.play(context, duration));
@@ -39,9 +41,14 @@ final class ActiveSignalController {
     }
 
     synchronized void stop() {
+        notificationOwner.clear();
         handler.removeCallbacks(timeout);
         soundPlayer.stop();
         if (vibrator != null) vibrator.cancel();
+    }
+
+    synchronized void stopIfNotification(String tag, int id) {
+        if (notificationOwner.matches(tag, id)) stop();
     }
 
     static void stop(Context context) { get(context).stop(); }

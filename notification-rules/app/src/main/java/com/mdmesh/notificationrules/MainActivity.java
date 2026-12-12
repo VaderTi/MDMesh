@@ -28,6 +28,12 @@ import org.json.JSONObject;
 import java.text.DateFormat;
 import java.util.Date;
 import java.util.UUID;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.nio.charset.CodingErrorAction;
 import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -57,6 +63,7 @@ public final class MainActivity extends AppCompatActivity {
     private EditText draftName;
     private java.util.function.Consumer<Bundle> saveForm;
     private Bundle restoredForm;
+    private boolean duplicateKeywordError;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -125,14 +132,35 @@ public final class MainActivity extends AppCompatActivity {
         scroll.addView(page); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); setContentView(root); root.requestApplyInsets();
         MaterialTextView heading = new MaterialTextView(this); heading.setText(title); heading.setTextColor(INK); heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD); heading.setTextSize(26); heading.setPadding(0, dp(2), 0, dp(14)); page.addView(heading);
     }
+    private void backNavigation(Runnable action) {
+        if (page == null || page.getChildCount() == 0) return;
+        View heading = page.getChildAt(0);
+        page.removeViewAt(0);
+        heading.setPadding(0, 0, 0, 0);
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL); toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        MaterialButton back = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        back.setIconResource(R.drawable.ic_arrow_back); back.setIconSize(dp(20));
+        back.setIconTint(android.content.res.ColorStateList.valueOf(INK));
+        back.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START); back.setIconPadding(0);
+        back.setCornerRadius(dp(16)); back.setInsetTop(0); back.setInsetBottom(0);
+        back.setContentDescription(getString(R.string.back)); back.setMinWidth(dp(48)); back.setMinHeight(dp(48));
+        back.setPadding(0, 0, 0, 0);
+        toolbar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, -2, 1);
+        titleParams.setMarginStart(dp(12)); toolbar.addView(heading, titleParams);
+        page.addView(toolbar, 0); back.setOnClickListener(v -> action.run());
+    }
     private TextView text(String value) { TextView t = new MaterialTextView(this); t.setText(value); t.setTextColor(MUTED); t.setTextSize(15); t.setLineSpacing(dp(3), 1); t.setPadding(0, dp(8), 0, dp(12)); page.addView(t); return t; }
-    private void button(String title, Runnable action) {
+    private void button(String title, Runnable action) { button(title, action, 0); }
+    private void button(String title, Runnable action, int icon) {
         boolean primary = title.equals(getString(R.string.add_rule)) || title.equals(getString(R.string.save)) || title.equals(getString(R.string.done));
         int style = primary ? com.google.android.material.R.attr.materialButtonStyle : com.google.android.material.R.attr.materialButtonOutlinedStyle;
         MaterialButton b = new MaterialButton(this, null, style); b.setText(title); b.setAllCaps(false); b.setTextSize(15);
-        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD); b.setGravity(Gravity.CENTER); b.setMinHeight(dp(52));
-        b.setPadding(dp(16), dp(8), dp(16), dp(8));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(0, dp(4), 0, dp(6)); page.addView(b, p); b.setOnClickListener(v -> action.run());
+        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD); b.setGravity(Gravity.CENTER); b.setMinHeight(dp(48));
+        b.setCornerRadius(dp(14)); b.setPadding(dp(12), dp(4), dp(12), dp(4));
+        styleButton(b, icon);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(0, dp(2), 0, dp(4)); page.addView(b, p); b.setOnClickListener(v -> action.run());
     }
     private void buttonRow(String firstTitle, Runnable firstAction, String secondTitle, Runnable secondAction) {
         LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
@@ -142,10 +170,17 @@ public final class MainActivity extends AppCompatActivity {
         for (int i = 0; i < titles.length; i++) {
             MaterialButton b = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
             b.setText(titles[i]); b.setAllCaps(false); b.setTextSize(14); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            b.setGravity(Gravity.CENTER); b.setMinHeight(dp(52)); b.setPadding(dp(8), dp(8), dp(8), dp(8));
+            b.setGravity(Gravity.CENTER); b.setMinHeight(dp(48)); b.setCornerRadius(dp(14));
+            b.setPadding(dp(6), dp(4), dp(6), dp(4));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1); if (i == 0) p.setMarginEnd(dp(8));
             row.addView(b, p); final Runnable action = actions[i]; b.setOnClickListener(v -> action.run());
         }
+    }
+    private void styleButton(MaterialButton button, int icon) {
+        if (icon == 0) return;
+        button.setIconResource(icon); button.setIconSize(dp(18)); button.setIconPadding(dp(8));
+        button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+        button.setIconTint(button.getTextColors());
     }
     private void card(String title, String detail, Runnable action) {
         MaterialCardView box = new MaterialCardView(this);
@@ -158,6 +193,95 @@ public final class MainActivity extends AppCompatActivity {
         box.addView(content);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(0, dp(4), 0, dp(6)); page.addView(box, p);
         if (action != null) box.setOnClickListener(v -> action.run());
+    }
+    private void menuCard(String title, String detail, Runnable action, int iconRes, int containerAttr, int iconAttr) {
+        MaterialCardView box = new MaterialCardView(this);
+        box.setCardBackgroundColor(colorFromAttr(com.google.android.material.R.attr.colorSurfaceContainerLow));
+        box.setStrokeColor(colorFromAttr(com.google.android.material.R.attr.colorOutlineVariant)); box.setStrokeWidth(dp(1));
+        box.setClickable(action != null); box.setFocusable(action != null);
+        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(dp(16), dp(14), dp(16), dp(14));
+        android.widget.FrameLayout marker = new android.widget.FrameLayout(this);
+        marker.setBackground(makeRoundBackground(colorFromAttr(containerAttr), dp(14)));
+        ImageView icon = new ImageView(this); icon.setImageResource(iconRes);
+        icon.setImageTintList(android.content.res.ColorStateList.valueOf(colorFromAttr(iconAttr)));
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        android.widget.FrameLayout.LayoutParams iconParams = new android.widget.FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER);
+        marker.addView(icon, iconParams);
+        LinearLayout.LayoutParams markerParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+        markerParams.setMarginEnd(dp(16)); row.addView(marker, markerParams);
+        LinearLayout labels = new LinearLayout(this); labels.setOrientation(LinearLayout.VERTICAL);
+        MaterialTextView top = new MaterialTextView(this); top.setText(title); top.setTextColor(INK); top.setTextSize(16); top.setTypeface(Typeface.DEFAULT, Typeface.BOLD); labels.addView(top);
+        if (detail != null && !detail.isEmpty()) { MaterialTextView sub = new MaterialTextView(this); sub.setText(detail); sub.setTextColor(MUTED); sub.setTextSize(14); sub.setPadding(0, dp(5), 0, 0); sub.setLineSpacing(dp(2), 1); labels.addView(sub); }
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1)); box.addView(row);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.setMargins(0, dp(4), 0, dp(6)); page.addView(box, params);
+        if (action != null) box.setOnClickListener(v -> action.run());
+    }
+    private android.graphics.drawable.GradientDrawable makeRoundBackground(int color, int radius) {
+        android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+        background.setColor(color); background.setCornerRadius(radius); return background;
+    }
+    private void ruleCard(String title, String name, String detail, String ruleId, int index, String keyword,
+                          boolean enabled, Runnable action) {
+        MaterialCardView box = new MaterialCardView(this);
+        box.setCardBackgroundColor(colorFromAttr(com.google.android.material.R.attr.colorSurfaceContainerLow));
+        box.setStrokeColor(colorFromAttr(com.google.android.material.R.attr.colorOutlineVariant)); box.setStrokeWidth(dp(1));
+        box.setClickable(true); box.setFocusable(true);
+        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+        View marker = new View(this);
+        marker.setBackground(ruleMarkerBackground(enabled));
+        LinearLayout.LayoutParams markerParams = new LinearLayout.LayoutParams(dp(4), dp(48));
+        markerParams.setMarginEnd(dp(12)); row.addView(marker, markerParams);
+        LinearLayout labels = new LinearLayout(this); labels.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout header = new LinearLayout(this); header.setOrientation(LinearLayout.HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL);
+        MaterialTextView top = new MaterialTextView(this); top.setText(title); top.setTextColor(INK); top.setTextSize(16); top.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        header.addView(top, new LinearLayout.LayoutParams(0, -2, 1));
+        MaterialSwitch enabledSwitch = new MaterialSwitch(this); enabledSwitch.setChecked(enabled); enabledSwitch.setMinHeight(dp(48));
+        enabledSwitch.setContentDescription(getString(R.string.rule_toggle_accessibility, name));
+        header.addView(enabledSwitch, new LinearLayout.LayoutParams(-2, dp(48)));
+        ImageButton more = new ImageButton(this); more.setImageResource(R.drawable.ic_more_vert);
+        more.setImageTintList(android.content.res.ColorStateList.valueOf(MUTED));
+        more.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(colorFromAttr(android.R.attr.colorControlHighlight)),
+                null, makeRoundBackground(android.graphics.Color.WHITE, dp(24))));
+        more.setContentDescription(getString(R.string.rule_more_actions, name));
+        more.setMinimumWidth(dp(48)); more.setMinimumHeight(dp(48)); more.setPadding(dp(12), dp(12), dp(12), dp(12));
+        more.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        header.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        labels.addView(header);
+        if (detail != null && !detail.isEmpty()) { MaterialTextView sub = new MaterialTextView(this); sub.setText(detail); sub.setTextColor(MUTED); sub.setTextSize(14); sub.setPadding(0, dp(5), 0, 0); sub.setLineSpacing(dp(2), 1); labels.addView(sub); }
+        row.setPadding(dp(12), dp(14), dp(16), dp(14)); row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1)); box.addView(row);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.setMargins(0, dp(4), 0, dp(6)); page.addView(box, params);
+        box.setOnClickListener(v -> action.run());
+        more.setOnClickListener(v -> showRuleCardMenu(more, ruleId, index, name, keyword));
+        enabledSwitch.setOnCheckedChangeListener((button, checked) ->
+                updateRuleEnabled(enabledSwitch, marker, ruleId, index, name, keyword, checked));
+    }
+    private void updateRuleEnabled(MaterialSwitch enabledSwitch, View marker, String ruleId,
+                                   int index, String name, String keyword, boolean enabled) {
+        try {
+            if (!store.setRuleEnabled(ruleId, index, name, keyword, enabled)) {
+                showRules(); toast(getString(R.string.rule_not_found)); return;
+            }
+            marker.setBackground(ruleMarkerBackground(enabled));
+        } catch (IllegalStateException e) {
+            enabledSwitch.setOnCheckedChangeListener(null); enabledSwitch.setChecked(!enabled);
+            enabledSwitch.setOnCheckedChangeListener((button, checked) ->
+                    updateRuleEnabled(enabledSwitch, marker, ruleId, index, name, keyword, checked));
+            toast(getString(R.string.rules_unreadable));
+        }
+    }
+    private android.graphics.drawable.Drawable ruleMarkerBackground(boolean enabled) {
+        return makeRoundBackground(colorFromAttr(enabled
+                ? com.google.android.material.R.attr.colorPrimaryContainer
+                : com.google.android.material.R.attr.colorOutline), dp(2));
+    }
+    private void showRuleCardMenu(View anchor, String ruleId, int index, String name, String keyword) {
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
+        menu.getMenu().add(R.string.delete_rule).setOnMenuItemClickListener(item -> {
+            confirmDeleteRule(ruleId, index, name, keyword); return true;
+        });
+        menu.show();
     }
     private EditText input(LinearLayout parent, String hint, String value) {
         TextInputLayout field = new TextInputLayout(this);
@@ -237,10 +361,16 @@ public final class MainActivity extends AppCompatActivity {
             else { Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS); i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()); startActivity(i); }
         });
         text(getString(R.string.section_management));
-        card(getString(R.string.home_rules), getString(R.string.home_rules_summary), this::showRules);
-        card(getString(R.string.home_diagnostics), getString(R.string.home_diagnostics_summary), this::showEvents);
-        card(getString(R.string.home_history), getString(R.string.home_history_summary), this::showHistory);
-        button(getString(R.string.stop_signal), () -> NotificationMonitor.stopSignal(this));
+        menuCard(getString(R.string.home_rules), getString(R.string.home_rules_summary), this::showRules,
+                android.R.drawable.ic_menu_manage, com.google.android.material.R.attr.colorPrimaryContainer,
+                com.google.android.material.R.attr.colorOnPrimaryContainer);
+        menuCard(getString(R.string.home_history), getString(R.string.home_history_summary), this::showHistory,
+                android.R.drawable.ic_menu_recent_history, com.google.android.material.R.attr.colorPrimaryContainer,
+                com.google.android.material.R.attr.colorOnPrimaryContainer);
+        menuCard(getString(R.string.home_diagnostics), getString(R.string.home_diagnostics_summary), this::showEvents,
+                android.R.drawable.ic_menu_search, com.google.android.material.R.attr.colorPrimaryContainer,
+                com.google.android.material.R.attr.colorOnPrimaryContainer);
+        button(getString(R.string.stop_signal), () -> NotificationMonitor.stopSignal(this), android.R.drawable.ic_media_pause);
         if (!granted) button(getString(R.string.listener_access_help), () -> new MaterialAlertDialogBuilder(this).setTitle(R.string.listener_access_title).setMessage(R.string.listener_access_help_text).setPositiveButton(R.string.ok, null).show());
         TextView version = new MaterialTextView(this);
         version.setText(getString(R.string.version_label, BuildConfig.VERSION_NAME));
@@ -250,8 +380,11 @@ public final class MainActivity extends AppCompatActivity {
     private void showRules() {
         screen = "rules";
         layout(getString(R.string.rules_title), false);
-        button(getString(R.string.back), this::showHome);
-        button(getString(R.string.add_rule), () -> editRule(null, -1, null));
+        backNavigation(this::showHome);
+        if (!store.rulesReadable()) { text(getString(R.string.rules_unreadable)); return; }
+        button(getString(R.string.add_rule), () -> editRule(null, -1, null), android.R.drawable.ic_input_add);
+        buttonRow(getString(R.string.export_rules), this::exportRules, getString(R.string.import_rules), this::importRules);
+        text(getString(R.string.import_rules_help));
         JSONArray rules = store.read("rules");
         if (rules.length() == 0) text(getString(R.string.no_rules));
         for (int i = 0; i < rules.length(); i++) {
@@ -259,17 +392,33 @@ public final class MainActivity extends AppCompatActivity {
             try { RuleChannels.syncExisting(this, rule); }
             catch (RuntimeException e) { android.util.Log.w("NotificationRules", "Cannot update channel name", e); }
             final int index = i;
-            card(rule.optString("name") + "  ›", getString(rule.optBoolean("enabled", true) ? R.string.rule_enabled : R.string.rule_disabled) + " · " + matchLabel(rule.optString("matchType", "contains")) + ": " + rule.optString("keyword"), () -> editRule(rule, index, null));
+            String[] modes = {"changed", "new", "all"};
+            String[] modeLabels = getResources().getStringArray(R.array.trigger_modes);
+            int modeIndex = 0;
+            for (int j = 0; j < modes.length; j++) if (modes[j].equals(rule.optString("mode", "changed"))) modeIndex = j;
+            String actions = rule.optBoolean("sound", true) ? getString(R.string.play_sound) : "";
+            if (rule.optBoolean("vibrate", true)) actions = appendSummary(actions, getString(R.string.vibrate));
+            if (rule.optBoolean("show", true)) actions = appendSummary(actions, getString(R.string.show_notification));
+            if (actions.isEmpty()) actions = getString(R.string.no_rule_actions);
+            String details = matchLabel(rule.optString("matchType", "contains")) + ": " + rule.optString("keyword")
+                    + "\n" + modeLabels[modeIndex] + " · " + getString(R.string.rule_cooldown_summary, rule.optInt("cooldown", 10))
+                    + "\n" + actions;
+            String ruleName = rule.optString("name");
+            ruleCard(ruleName + "  ›", ruleName, details, rule.optString("id", ""), index,
+                    rule.optString("keyword"), rule.optBoolean("enabled", true), () -> editRule(rule, index, null));
         }
+    }
+    private String appendSummary(String current, String value) {
+        return current.isEmpty() ? value : current + " · " + value;
     }
     private void showEvents() {
         screen = "events";
-        layout(getString(R.string.diagnostics_title), false); button(getString(R.string.back), this::showHome);
+        layout(getString(R.string.diagnostics_title), false); backNavigation(this::showHome);
         MaterialCheckBox enabled = check(page, getString(R.string.save_recent_notifications), store.diagnostic());
         enabled.setOnCheckedChangeListener((v, checked) -> { store.diagnostic(checked); showEvents(); });
         text(getString(R.string.diagnostics_privacy));
-        button(getString(R.string.refresh), this::showEvents);
-        button(getString(R.string.clear), () -> { store.write("events", new JSONArray()); showEvents(); });
+        button(getString(R.string.refresh), this::showEvents, android.R.drawable.ic_popup_sync);
+        button(getString(R.string.clear), () -> confirmClear(R.string.clear_events_title, R.string.clear_events_message, () -> { store.write("events", new JSONArray()); showEvents(); }), android.R.drawable.ic_menu_delete);
         JSONArray events = store.read("events");
         for (int i = 0; i < events.length(); i++) {
             JSONObject item = events.optJSONObject(i); if (item == null) continue;
@@ -285,13 +434,32 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void showHistory() {
         screen = "history";
-        layout(getString(R.string.history_title), false); button(getString(R.string.back), this::showHome);
-        button(getString(R.string.refresh), this::showHistory); button(getString(R.string.clear), () -> { store.write("history", new JSONArray()); showHistory(); });
+        layout(getString(R.string.history_title), false); backNavigation(this::showHome);
+        button(getString(R.string.refresh), this::showHistory, android.R.drawable.ic_popup_sync); button(getString(R.string.clear), () -> confirmClear(R.string.clear_history_title, R.string.clear_history_message, () -> { store.write("history", new JSONArray()); showHistory(); }), android.R.drawable.ic_menu_delete);
         JSONArray entries = store.read("history");
         if (entries.length() == 0) text(getString(R.string.history_empty));
         for (int i = 0; i < entries.length(); i++) { JSONObject item = entries.optJSONObject(i); if (item != null) card(item.optString("name"), DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(item.optLong("time"))) + "\n" + item.optString("result"), null); }
     }
+    private void confirmClear(int title, int message, Runnable clear) {
+        new MaterialAlertDialogBuilder(this).setTitle(title).setMessage(message)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.clear, (dialog, which) -> clear.run()).show();
+    }
+    private void confirmDeleteRule(String ruleId, int index, String name, String keyword) {
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.delete_rule)
+                .setMessage(getString(R.string.delete_named_rule_confirm, name))
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.delete_rule, (dialog, which) -> {
+                    try {
+                        if (!store.deleteRule(ruleId, index, name, keyword)) {
+                            showRules(); toast(getString(R.string.rule_not_found)); return;
+                        }
+                        previewPlayer.stop(); draft = null; showRules();
+                    } catch (IllegalStateException e) { toast(getString(R.string.rules_unreadable)); }
+                }).show();
+    }
     private void editRule(JSONObject existing, int index, JSONObject sample) {
+        if (!store.rulesReadable()) { toast(getString(R.string.rules_unreadable)); return; }
         try {
             originalRule = existing == null ? null : new JSONObject(existing.toString());
             draft = existing == null ? new JSONObject() : new JSONObject(existing.toString());
@@ -306,6 +474,7 @@ public final class MainActivity extends AppCompatActivity {
         previewPlayer.stop();
         screen = "edit";
         layout(getString(ruleIndex < 0 ? R.string.new_rule : R.string.rule_title), false);
+        backNavigation(this::discardEditor);
         MaterialSwitch enabled = actionSwitch(page, getString(R.string.rule_enabled_switch), draft.optBoolean("enabled", true));
         enabled.setOnCheckedChangeListener((v, checked) -> putDraft("enabled", checked));
         draftName = input(page, getString(R.string.rule_name_hint), draft.optString("name"));
@@ -331,6 +500,16 @@ public final class MainActivity extends AppCompatActivity {
                 draft.remove("soundVolume");
                 draft.put("id", draft.optString("id", UUID.randomUUID().toString())).put("name", name).put("revision", revision);
                 JSONArray rules = store.read("rules");
+                java.util.List<String> keywords = new java.util.ArrayList<>();
+                for (int i = 0; i < rules.length(); i++) {
+                    JSONObject rule = rules.optJSONObject(i);
+                    keywords.add(rule == null ? null : rule.optString("keyword"));
+                }
+                if (DuplicateRuleText.exists(keywords, draft.optString("keyword"), ruleIndex)) {
+                    duplicateKeywordError = true;
+                    showTriggerEditor();
+                    return;
+                }
                 if (ruleIndex < 0) rules.put(draft); else rules.put(ruleIndex, draft);
                 store.write("rules", rules);
                 boolean channelUpdated = true;
@@ -343,14 +522,11 @@ public final class MainActivity extends AppCompatActivity {
                 }
                 draft = null; showRules();
                 if (!channelUpdated) toast(getString(R.string.rule_save_channel_failed));
-            } catch (Exception e) { toast(getString(R.string.rule_save_failed)); }
-        });
+            } catch (Exception e) { toast(getString(store.rulesReadable() ? R.string.rule_save_failed : R.string.rules_unreadable)); }
+        }, android.R.drawable.ic_menu_save);
         button(getString(R.string.cancel), this::discardEditor);
-        if (ruleIndex >= 0) button(getString(R.string.delete_rule), () -> new MaterialAlertDialogBuilder(this).setMessage(R.string.delete_rule_confirm).setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.delete_rule, (d,w) -> {
-            JSONArray old = store.read("rules"), next = new JSONArray();
-            for (int i = 0; i < old.length(); i++) if (i != ruleIndex) next.put(old.optJSONObject(i));
-            store.write("rules", next); draft = null; showRules();
-        }).show());
+        if (ruleIndex >= 0) button(getString(R.string.delete_rule), () -> confirmDeleteRule(
+                originalRule.optString("id", ""), ruleIndex, originalRule.optString("name"), originalRule.optString("keyword")));
     }
 
     private void showTriggerEditor() {
@@ -361,6 +537,15 @@ public final class MainActivity extends AppCompatActivity {
         MaterialAutoCompleteTextView matchType = styledDropdown(page, getString(R.string.search_method), matchLabels);
         for (int i = 0; i < MATCH_TYPES.length; i++) if (MATCH_TYPES[i].equals(draft.optString("matchType", "contains"))) select(matchType, matchLabels, i);
         EditText keyword = input(page, getString(R.string.search_text_hint), draft.optString("keyword"));
+        TextView duplicateError = text(duplicateKeywordError ? getString(R.string.duplicate_rule_text) : "");
+        duplicateError.setVisibility(duplicateKeywordError ? View.VISIBLE : View.GONE);
+        keyword.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (duplicateKeywordError) { duplicateKeywordError = false; duplicateError.setVisibility(View.GONE); }
+            }
+            @Override public void afterTextChanged(android.text.Editable s) { }
+        });
         text(getString(R.string.search_fields_help));
         text(getString(R.string.when_to_trigger));
         String[] labels = getResources().getStringArray(R.array.trigger_modes);
@@ -383,7 +568,7 @@ public final class MainActivity extends AppCompatActivity {
             catch (NumberFormatException e) { toast(getString(R.string.cooldown_range)); return; }
             putDraft("keyword", value); putDraft("matchType", MATCH_TYPES[selectedIndex(matchType, matchLabels)]); putDraft("mode", modes[selectedIndex(mode, labels)]); putDraft("cooldown", seconds);
             showRuleEditor();
-        });
+        }, android.R.drawable.checkbox_on_background);
         button(getString(R.string.cancel), this::showRuleEditor);
     }
 
@@ -446,12 +631,30 @@ public final class MainActivity extends AppCompatActivity {
             putDraft("sound", sound.isChecked()); putDraft("vibrate", vibration.isChecked()); putDraft("show", show.isChecked());
             putDraft("message", message.getText().toString()); putDraft("soundUri", chosenSound == null ? "" : chosenSound.toString()); putDraft("soundDuration", seconds);
             showRuleEditor();
-        });
+        }, android.R.drawable.checkbox_on_background);
         button(getString(R.string.cancel), () -> { chosenSound = draft.optString("soundUri").isEmpty() ? null : Uri.parse(draft.optString("soundUri")); showRuleEditor(); });
     }
 
     private void putDraft(String key, Object value) { try { draft.put(key, value); } catch (Exception e) { throw new IllegalStateException(e); } }
+    private boolean hasEditorChanges() {
+        if (draft == null) return false;
+        String currentName = draftName == null ? draft.optString("name") : draftName.getText().toString().trim();
+        if (originalRule == null) return !currentName.isEmpty() || !draft.optString("keyword").trim().isEmpty();
+        if (!currentName.equals(originalRule.optString("name").trim())) return true;
+        return !draft.optString("keyword").equals(originalRule.optString("keyword"))
+                || !draft.optString("matchType", "contains").equals(originalRule.optString("matchType", "contains"))
+                || !draft.optString("mode", "changed").equals(originalRule.optString("mode", "changed"))
+                || draft.optInt("cooldown", 10) != originalRule.optInt("cooldown", 10)
+                || draft.optBoolean("enabled", true) != originalRule.optBoolean("enabled", true)
+                || draft.optBoolean("sound", true) != originalRule.optBoolean("sound", true)
+                || draft.optBoolean("vibrate", true) != originalRule.optBoolean("vibrate", true)
+                || draft.optBoolean("show", true) != originalRule.optBoolean("show", true)
+                || !draft.optString("message", getString(R.string.default_match_message)).equals(originalRule.optString("message", getString(R.string.default_match_message)))
+                || !draft.optString("soundUri", "").equals(originalRule.optString("soundUri", ""))
+                || draft.optInt("soundDuration", SignalDuration.DEFAULT_SECONDS) != originalRule.optInt("soundDuration", SignalDuration.DEFAULT_SECONDS);
+    }
     private void discardEditor() {
+        if (!hasEditorChanges()) { previewPlayer.stop(); draft = null; showRules(); return; }
         new MaterialAlertDialogBuilder(this).setMessage(R.string.discard_rule_confirm).setNegativeButton(R.string.continue_editing, null)
                 .setPositiveButton(R.string.close, (dialog, which) -> { previewPlayer.stop(); draft = null; showRules(); }).show();
     }
@@ -479,7 +682,62 @@ public final class MainActivity extends AppCompatActivity {
             toast(getString(R.string.preview_sent));
         } catch (SecurityException e) { toast(getString(R.string.notification_permission_denied)); }
     }
-    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) { super.onActivityResult(requestCode, resultCode, data); if (requestCode == 4 && resultCode == RESULT_OK && data != null) { chosenSound = data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI); if (soundLabel != null) soundLabel.setText(soundDescription(chosenSound)); } }
+    private void exportRules() {
+        if (!store.rulesReadable()) { toast(getString(R.string.rules_unreadable)); return; }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "notify-rules.json");
+        try { startActivityForResult(intent, 5); } catch (RuntimeException e) { toast(getString(R.string.backup_failed)); }
+    }
+    private void importRules() {
+        if (!store.rulesReadable() || store.read("rules").length() != 0) { toast(getString(R.string.import_requires_empty)); return; }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");
+        try { startActivityForResult(intent, 6); } catch (RuntimeException e) { toast(getString(R.string.backup_failed)); }
+    }
+    private void writeBackup(Uri uri) {
+        new Thread(() -> {
+            try {
+                if (!store.rulesReadable()) throw new IllegalStateException();
+                byte[] bytes = RuleBackup.export(store.read("rules")).getBytes(StandardCharsets.UTF_8);
+                if (bytes.length > RuleBackup.MAX_BYTES) throw new IllegalStateException();
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (out == null) throw new IllegalStateException();
+                    out.write(bytes);
+                }
+                runOnUiThread(() -> toast(getString(R.string.export_done)));
+            } catch (Exception e) { runOnUiThread(() -> toast(getString(R.string.backup_failed))); }
+        }).start();
+    }
+    private void readBackup(Uri uri) {
+        new Thread(() -> {
+            try {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new IllegalStateException();
+                    byte[] buffer = new byte[8192]; int count;
+                    while ((count = in.read(buffer)) != -1) {
+                        if (bytes.size() + count > RuleBackup.MAX_BYTES) throw new IllegalStateException();
+                        bytes.write(buffer, 0, count);
+                    }
+                }
+                String text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes.toByteArray())).toString();
+                JSONArray rules = RuleBackup.parse(text);
+                runOnUiThread(() -> { if (isFinishing() || isDestroyed()) return;
+                    new MaterialAlertDialogBuilder(this).setMessage(getString(R.string.import_confirm, rules.length()))
+                        .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.import_rules, (dialog, which) -> {
+                            try { store.importRulesIntoEmpty(rules); toast(getString(R.string.import_done)); showRules(); }
+                            catch (IllegalStateException e) { toast(getString(R.string.import_requires_empty)); }
+                        }).show(); });
+            } catch (Exception e) { runOnUiThread(() -> toast(getString(R.string.backup_failed))); }
+        }).start();
+    }
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null) return;
+        if (requestCode == 4) { chosenSound = data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI); if (soundLabel != null) soundLabel.setText(soundDescription(chosenSound)); }
+        else if (data.getData() != null && requestCode == 5) writeBackup(data.getData());
+        else if (data.getData() != null && requestCode == 6) readBackup(data.getData());
+    }
     @Override public void onBackPressed() {
         if (screen.equals("trigger")) showRuleEditor();
         else if (screen.equals("actions")) { chosenSound = draft.optString("soundUri").isEmpty() ? null : Uri.parse(draft.optString("soundUri")); showRuleEditor(); }

@@ -30,11 +30,17 @@
     <string name="no_rules">Правил пока нет. Добавьте правило или создайте его из уведомления в диагностике.</string>
     <string name="rule_enabled">Включено</string>
     <string name="rule_disabled">Выключено</string>
+    <string name="rule_cooldown_summary">Повтор через %1$d с</string>
+    <string name="no_rule_actions">Нет действий</string>
     <string name="diagnostics_title">Диагностика</string>
     <string name="save_recent_notifications">Сохранять последние 50 уведомлений</string>
-    <string name="diagnostics_privacy">Диагностика может содержать личные данные. Хранится только на устройстве; при отключении удаляется.</string>
+    <string name="diagnostics_privacy">При включённой диагностике сохраняются до 50 последних уведомлений, включая полный текст, приложение-источник и канал. Данные остаются на этом устройстве. При отключении образцы уведомлений удаляются; журнал срабатываний хранится отдельно, пока вы его не очистите.</string>
     <string name="refresh">Обновить</string>
     <string name="clear">Очистить</string>
+    <string name="clear_events_title">Удалить сохранённые уведомления?</string>
+    <string name="clear_events_message">Будут безвозвратно удалены образцы уведомлений, сохранённые для диагностики.</string>
+    <string name="clear_history_title">Очистить журнал срабатываний?</string>
+    <string name="clear_history_message">Будут безвозвратно удалены результаты срабатывания правил.</string>
     <string name="event_new">Новое</string>
     <string name="event_changed">Изменено</string>
     <string name="event_updated">Обновлено</string>
@@ -51,6 +57,9 @@
     <string name="new_rule">Новое правило</string>
     <string name="rule_title">Правило</string>
     <string name="rule_enabled_switch">Правило включено</string>
+    <string name="rule_toggle_accessibility">Переключить правило «%1$s»</string>
+    <string name="rule_more_actions">Действия правила «%1$s»</string>
+    <string name="rule_not_found">Правило изменилось. Список обновлён.</string>
     <string name="rule_name_hint">Название правила</string>
     <string name="trigger_section">Триггер  ›</string>
     <string name="choose_condition">Выберите условие и укажите текст</string>
@@ -67,6 +76,7 @@
     <string name="cancel">Отмена</string>
     <string name="delete_rule">Удалить правило</string>
     <string name="delete_rule_confirm">Удалить правило?</string>
+    <string name="delete_named_rule_confirm">Удалить правило «%1$s»?</string>
     <string name="trigger_title">Триггер</string>
     <string name="sample_notification">Образец уведомления</string>
     <string name="search_method">Способ поиска</string>
@@ -134,4 +144,16 @@
     <string-array name="trigger_modes">
         <item>Появление и изменение текста</item><item>Только появление</item><item>Каждое событие</item>
     </string-array>
+    <string name="rules_unreadable">Не удалось прочитать сохранённые правила, редактирование отключено. Не удаляйте приложение; обратитесь к разработчику за помощью в восстановлении данных.</string>
+    <string name="duplicate_rule_text">Правило с таким текстом поиска уже существует. Измените текст поиска, чтобы сохранить правило.</string>
+    <string name="rule_skipped_cooldown">Правило пропущено: интервал повтора ещё не истёк</string>
+    <string name="rule_signal_skipped">Звук и вибрация пропущены: сигнал выбран предыдущим совпавшим правилом</string>
+    <string name="export_rules">Экспорт</string>
+    <string name="import_rules">Импорт</string>
+    <string name="import_rules_help">Импорт доступен только при пустом списке. Импортированные правила выключены и используют системный звук; мелодии нужно выбрать заново.</string>
+    <string name="import_requires_empty">Импорт возможен только в пустой исправный список правил. Существующие правила не изменены.</string>
+    <string name="backup_failed">Не удалось прочитать или записать файл правил либо его содержимое неверно.</string>
+    <string name="export_done">Правила экспортированы.</string>
+    <string name="import_done">Правила импортированы. Включите нужные правила.</string>
+    <string name="import_confirm">Импортировать правил: %1$d? Они будут выключены, а мелодии заменены системной. Существующие правила не заменяются.</string>
 </resources>

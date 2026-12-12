@@ -30,11 +30,17 @@
     <string name="no_rules">There are no rules yet. Add one or create a rule from a notification in Diagnostics.</string>
     <string name="rule_enabled">Enabled</string>
     <string name="rule_disabled">Disabled</string>
+    <string name="rule_cooldown_summary">Repeat every %1$d sec</string>
+    <string name="no_rule_actions">No actions</string>
     <string name="diagnostics_title">Diagnostics</string>
     <string name="save_recent_notifications">Save the last 50 notifications</string>
-    <string name="diagnostics_privacy">Diagnostics may contain personal data. It is stored on this device and deleted when turned off.</string>
+    <string name="diagnostics_privacy">When enabled, diagnostics saves up to 50 recent notifications, including their full text and source app and channel. These samples stay on this device. Turning diagnostics off deletes the samples; trigger history remains until cleared separately.</string>
     <string name="refresh">Refresh</string>
     <string name="clear">Clear</string>
+    <string name="clear_events_title">Clear saved notifications?</string>
+    <string name="clear_events_message">This permanently deletes the recent notification samples saved for diagnostics.</string>
+    <string name="clear_history_title">Clear trigger history?</string>
+    <string name="clear_history_message">This permanently deletes the history of rule results.</string>
     <string name="event_new">New</string>
     <string name="event_changed">Text changed</string>
     <string name="event_updated">Updated</string>
@@ -51,6 +57,9 @@
     <string name="new_rule">New rule</string>
     <string name="rule_title">Rule</string>
     <string name="rule_enabled_switch">Rule enabled</string>
+    <string name="rule_toggle_accessibility">Toggle rule %1$s</string>
+    <string name="rule_more_actions">More actions for %1$s</string>
+    <string name="rule_not_found">This rule changed. The list has been refreshed.</string>
     <string name="rule_name_hint">Rule name</string>
     <string name="trigger_section">Trigger  ›</string>
     <string name="choose_condition">Choose a condition and enter text</string>
@@ -67,6 +76,7 @@
     <string name="cancel">Cancel</string>
     <string name="delete_rule">Delete rule</string>
     <string name="delete_rule_confirm">Delete this rule?</string>
+    <string name="delete_named_rule_confirm">Delete “%1$s”?</string>
     <string name="trigger_title">Trigger</string>
     <string name="sample_notification">Notification sample</string>
     <string name="search_method">Search method</string>
@@ -134,4 +144,16 @@
     <string-array name="trigger_modes">
         <item>On appearance and text changes</item><item>On appearance only</item><item>On every event</item>
     </string-array>
+    <string name="rules_unreadable">Saved rules cannot be read and editing is disabled. Do not uninstall the app; contact the developer for help recovering the data.</string>
+    <string name="duplicate_rule_text">A rule with this search text already exists. Change the search text to save this rule.</string>
+    <string name="rule_skipped_cooldown">Rule skipped: repeat interval has not elapsed</string>
+    <string name="rule_signal_skipped">Sound and vibration skipped: an earlier matching rule selected the signal</string>
+    <string name="export_rules">Export</string>
+    <string name="import_rules">Import</string>
+    <string name="import_rules_help">Import works only when the rule list is empty. Imported rules are disabled and use the system sound; choose melodies again if needed.</string>
+    <string name="import_requires_empty">Import requires an empty, readable rule list. Existing rules were not changed.</string>
+    <string name="backup_failed">Could not read or write the rules file, or its contents are invalid.</string>
+    <string name="export_done">Rules exported.</string>
+    <string name="import_done">Rules imported. Enable the rules you need.</string>
+    <string name="import_confirm">Import %1$d rules? They will be disabled and their sounds reset to the system default. Existing rules will not be replaced.</string>
 </resources>

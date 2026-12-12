@@ -11,6 +11,7 @@ android {
         applicationId = "com.mdmesh.notificationrules"
         minSdk = 26
         targetSdk = 35
+        testInstrumentationRunner = "android.test.InstrumentationTestRunner"
         val buildNumber = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
         versionCode = buildNumber
         val buildDate = (project.findProperty("versionDate") as String?)

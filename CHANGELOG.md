@@ -9,6 +9,17 @@ Unreleased.
 
 ## Unreleased
 
+- Notify Rules can toggle a rule from its card and offers confirmed deletion in the card menu.
+- Notify Rules uses compact rounded action buttons with contextual icons and places Back beside screen titles.
+- Notify Rules closes an unchanged rule editor without a discard prompt; edits still require confirmation.
+- Notify Rules rule cards summarize trigger mode, repeat interval, and actions; import and diagnostics explain their data behavior, and clearing logs asks for confirmation.
+- Notify Rules shows duplicate search text inline in the trigger editor so it can be corrected immediately.
+- Notify Rules can export rules to a file and import validated rules into an empty list; imported rules are disabled and their melodies must be selected again.
+- Notify Rules no longer stops the active signal when a different rule's notification is dismissed.
+- Notify Rules records why matching rules or signals were skipped when diagnostics are enabled and protects journal updates from concurrent writes.
+- Notify Rules documentation now explains when the repeat interval resets and how it applies to overlapping rules.
+- Notify Rules warns and prevents saving a new duplicate search text, including matches with disabled rules.
+- Notify Rules preserves unreadable rule data and reports the error; when several rules match one event, the first rule with a signal controls sound and vibration.
 - Notify Rules now follows the system language, with English fallback and Ukrainian and Russian translations.
 - Notify Rules now uses Material 3 Expressive components, including its day/night and dynamic color themes, for in-app controls and dialogs.
 - Notify Rules shows its build version on the home screen in `yyyy.MM.dd.N` format; the build number increases across dates.

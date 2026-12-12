@@ -1,0 +1,54 @@
+package com.mdmesh.notificationrules;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.test.AndroidTestCase;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+public final class RuleBackupTest extends AndroidTestCase {
+    private JSONObject rule(String id, String keyword) throws JSONException {
+        return new JSONObject().put("id", id).put("name", "Example").put("keyword", keyword)
+                .put("soundUri", "content://other/sound").put("enabled", true);
+    }
+    private String backup(JSONArray rules) throws JSONException { return RuleBackup.export(rules); }
+    private void rejects(String data) throws Exception {
+        try { RuleBackup.parse(data); fail("Expected invalid backup to be rejected"); }
+        catch (JSONException expected) { }
+    }
+    public void testRestoredRulesAreDisabledAndHaveIndependentIdsAndSystemSound() throws Exception {
+        JSONObject restored = RuleBackup.parse(backup(new JSONArray().put(rule("old", "Text")))).getJSONObject(0);
+        assertFalse(restored.getBoolean("enabled"));
+        assertFalse("old".equals(restored.getString("id")));
+        assertEquals("", restored.getString("soundUri"));
+    }
+    public void testRejectsDuplicateIdsAndSearchText() throws Exception {
+        rejects(backup(new JSONArray().put(rule("one", "text")).put(rule("one", "other"))));
+        rejects(backup(new JSONArray().put(rule("one", " text ")).put(rule("two", "TEXT"))));
+    }
+    public void testRejectsInvalidFieldsAndTrailingData() throws Exception {
+        rejects(backup(new JSONArray().put(rule("one", "text").put("cooldown", -1))));
+        rejects(backup(new JSONArray().put(rule("one", "text").put("sound", "false"))));
+        rejects(backup(new JSONArray().put(rule("one", "text").put("mode", "unknown"))));
+        rejects(backup(new JSONArray().put(JSONObject.NULL)));
+        rejects(backup(new JSONArray().put(rule("one", "text"))) + " extra");
+    }
+    public void testImportNeverOverwritesExistingOrDamagedRules() throws Exception {
+        SharedPreferences prefs = getContext().getSharedPreferences("backup_test", Context.MODE_PRIVATE);
+        try {
+            Store store = new Store(prefs);
+            JSONArray imported = RuleBackup.parse(backup(new JSONArray().put(rule("one", "text"))));
+            prefs.edit().putString("rules", "bad-json").commit();
+            try { store.importRulesIntoEmpty(imported); fail(); } catch (IllegalStateException expected) { }
+            assertEquals("bad-json", prefs.getString("rules", null));
+            String existing = new JSONArray().put(rule("existing", "existing")).toString();
+            prefs.edit().putString("rules", existing).commit();
+            try { store.importRulesIntoEmpty(imported); fail(); } catch (IllegalStateException expected) { }
+            assertEquals(existing, prefs.getString("rules", null));
+            prefs.edit().remove("rules").commit();
+            store.importRulesIntoEmpty(imported);
+            assertEquals(1, store.read("rules").length());
+        } finally { prefs.edit().clear().commit(); }
+    }
+}
