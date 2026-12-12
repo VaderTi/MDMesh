@@ -64,6 +64,8 @@ public final class MainActivity extends AppCompatActivity {
     private java.util.function.Consumer<Bundle> saveForm;
     private Bundle restoredForm;
     private boolean duplicateKeywordError;
+    private LinearLayout rootContainer;
+    private ScrollView pageScroll;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -117,6 +119,7 @@ public final class MainActivity extends AppCompatActivity {
         homeVisible = home;
         if (home) screen = "home";
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BACKGROUND);
+        rootContainer = root;
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             int top, bottom, left, right;
             if (Build.VERSION.SDK_INT >= 30) {
@@ -127,10 +130,39 @@ public final class MainActivity extends AppCompatActivity {
             return insets;
         });
         ScrollView scroll = new ScrollView(this);
+        pageScroll = scroll;
         scroll.setFillViewport(true); scroll.setClipToPadding(false);
         page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL); page.setPadding(dp(20), dp(20), dp(20), dp(32));
         scroll.addView(page); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); setContentView(root); root.requestApplyInsets();
         MaterialTextView heading = new MaterialTextView(this); heading.setText(title); heading.setTextColor(INK); heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD); heading.setTextSize(26); heading.setPadding(0, dp(2), 0, dp(14)); page.addView(heading);
+    }
+    private void beginIndependentListScroll() {
+        LinearLayout fixedContent = page;
+        ScrollView fixedScroll = pageScroll;
+        fixedContent.setPadding(dp(20), dp(20), dp(20), dp(8));
+        fixedScroll.removeView(fixedContent);
+        rootContainer.removeView(fixedScroll);
+
+        int width = getResources().getDisplayMetrics().widthPixels - dp(40);
+        fixedContent.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
+        int maxFixedHeight = Math.max(dp(240), Math.round(screenHeight * 0.48f));
+        int fixedHeight = Math.min(fixedContent.getMeasuredHeight(), maxFixedHeight);
+        fixedScroll.setFillViewport(false);
+        fixedScroll.addView(fixedContent);
+        rootContainer.addView(fixedScroll, new LinearLayout.LayoutParams(-1, fixedHeight));
+
+        ScrollView listScroll = new ScrollView(this);
+        listScroll.setFillViewport(false);
+        listScroll.setClipToPadding(false);
+        LinearLayout listContent = new LinearLayout(this);
+        listContent.setOrientation(LinearLayout.VERTICAL);
+        listContent.setPadding(dp(20), dp(4), dp(20), dp(20));
+        listScroll.addView(listContent);
+        rootContainer.addView(listScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        page = listContent;
+        pageScroll = listScroll;
     }
     private void backNavigation(Runnable action) {
         if (page == null || page.getChildCount() == 0) return;
@@ -419,6 +451,7 @@ public final class MainActivity extends AppCompatActivity {
         text(getString(R.string.diagnostics_privacy));
         button(getString(R.string.refresh), this::showEvents, android.R.drawable.ic_popup_sync);
         button(getString(R.string.clear), () -> confirmClear(R.string.clear_events_title, R.string.clear_events_message, () -> { store.write("events", new JSONArray()); showEvents(); }), android.R.drawable.ic_menu_delete);
+        beginIndependentListScroll();
         JSONArray events = store.read("events");
         for (int i = 0; i < events.length(); i++) {
             JSONObject item = events.optJSONObject(i); if (item == null) continue;
@@ -436,6 +469,7 @@ public final class MainActivity extends AppCompatActivity {
         screen = "history";
         layout(getString(R.string.history_title), false); backNavigation(this::showHome);
         button(getString(R.string.refresh), this::showHistory, android.R.drawable.ic_popup_sync); button(getString(R.string.clear), () -> confirmClear(R.string.clear_history_title, R.string.clear_history_message, () -> { store.write("history", new JSONArray()); showHistory(); }), android.R.drawable.ic_menu_delete);
+        beginIndependentListScroll();
         JSONArray entries = store.read("history");
         if (entries.length() == 0) text(getString(R.string.history_empty));
         for (int i = 0; i < entries.length(); i++) { JSONObject item = entries.optJSONObject(i); if (item != null) card(item.optString("name"), DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(item.optLong("time"))) + "\n" + item.optString("result"), null); }

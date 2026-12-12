@@ -9,6 +9,7 @@ Unreleased.
 
 ## Unreleased
 
+- Notify Rules keeps history and diagnostic controls separate from independently scrollable result lists.
 - Notify Rules can toggle a rule from its card and offers confirmed deletion in the card menu.
 - Notify Rules uses compact rounded action buttons with contextual icons and places Back beside screen titles.
 - Notify Rules closes an unchanged rule editor without a discard prompt; edits still require confirmation.
