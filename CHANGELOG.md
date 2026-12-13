@@ -33,7 +33,7 @@ Unreleased.
 - Notify Rules preserves unreadable rule data and reports the error; when several rules match one event, the first rule with a signal controls sound and vibration.
 - Notify Rules now follows the system language, with English fallback and Ukrainian and Russian translations.
 - Notify Rules now uses Material 3 Expressive components, including its day/night and dynamic color themes, for in-app controls and dialogs.
-- Notify Rules shows its build version on the home screen in `yyyy.MM.dd.N` format; the build number increases across dates.
+- Notify Rules shows build versions as `yyyy.MM.N`; the build number continues across months and years and is also used as Android `versionCode`.
 - Notify Rules uses consistent styling and selection feedback for rule dropdowns.
 - Android notification-rules app is now named Notify Rules.
 - Notification rules: a matching event now replaces the active sound and vibration together; users can stop both from the app even when Android blocks the app notification.

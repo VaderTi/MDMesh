@@ -14,9 +14,8 @@ android {
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
         val buildNumber = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
         versionCode = buildNumber
-        val buildDate = (project.findProperty("versionDate") as String?)
-            ?: LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy.MM.dd"))
-        versionName = (project.findProperty("versionName") as String?) ?: "$buildDate.$buildNumber"
+        val buildMonth = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy.MM"))
+        versionName = (project.findProperty("versionName") as String?) ?: "$buildMonth.$buildNumber"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
