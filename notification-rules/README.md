@@ -4,7 +4,7 @@
 
 ## Сборка
 
-Нужны JDK 17, Android SDK с платформой 35 и Gradle из wrapper. В PowerShell:
+Нужны JDK 17, Android SDK с платформой 36 и Build Tools 35.0.0 для release-скрипта. В PowerShell:
 
 ```powershell
 $env:ANDROID_HOME = 'C:\MDM\android-sdk'

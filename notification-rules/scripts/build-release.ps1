@@ -18,7 +18,7 @@ function Read-Secret([string]$Prompt) {
 
 $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 if ([string]::IsNullOrWhiteSpace($JavaHome) -or -not (Test-Path -LiteralPath (Join-Path $JavaHome 'bin\java.exe') -PathType Leaf)) { throw "JDK not found: $JavaHome" }
-if (-not (Test-Path -LiteralPath (Join-Path $AndroidSdk 'platforms\android-35\android.jar') -PathType Leaf)) { throw "Android SDK platform 35 not found: $AndroidSdk" }
+if (-not (Test-Path -LiteralPath (Join-Path $AndroidSdk 'platforms\android-36\android.jar') -PathType Leaf)) { throw "Android SDK platform 36 not found: $AndroidSdk" }
 if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) { throw "Signing keystore not found: $Keystore" }
 $apkSigner = Join-Path $AndroidSdk 'build-tools\35.0.0\apksigner.bat'
 $aapt = Join-Path $AndroidSdk 'build-tools\35.0.0\aapt.exe'

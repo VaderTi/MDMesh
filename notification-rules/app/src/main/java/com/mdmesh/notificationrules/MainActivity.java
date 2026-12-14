@@ -23,6 +23,7 @@ import android.widget.*;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.List;
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -75,6 +76,17 @@ public final class MainActivity extends AppCompatActivity {
         else getWindow().getDecorView().setSystemUiVisibility(systemUi);
         if (Build.VERSION.SDK_INT >= 30) getWindow().getDecorView().setSystemUiVisibility(systemUi);
         store = new Store(this); previewPlayer = new SoundPlayer(this);
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                if (screen == Screen.TRIGGER) showRuleEditor();
+                else if (screen == Screen.ACTIONS) {
+                    chosenSound = draft.soundUri.isEmpty() ? null : Uri.parse(draft.soundUri);
+                    showRuleEditor();
+                } else if (screen == Screen.EDIT) discardEditor();
+                else if (screen != Screen.HOME) showHome();
+                else finish();
+            }
+        });
         boolean restored = restoreEditor(state);
         if (!handleNotificationIntent(getIntent()) && !restored) showHome();
     }
@@ -923,12 +935,6 @@ public final class MainActivity extends AppCompatActivity {
         }
         else if (data.getData() != null && requestCode == 5) writeBackup(data.getData());
         else if (data.getData() != null && requestCode == 6) readBackup(data.getData());
-    }
-    @Override public void onBackPressed() {
-        if (screen == Screen.TRIGGER) showRuleEditor();
-        else if (screen == Screen.ACTIONS) { chosenSound = draft.soundUri.isEmpty() ? null : Uri.parse(draft.soundUri); showRuleEditor(); }
-        else if (screen == Screen.EDIT) discardEditor();
-        else if (screen != Screen.HOME) showHome(); else super.onBackPressed();
     }
     private String matchLabel(String value) { String[] labels = getResources().getStringArray(R.array.match_labels); for (int i = 0; i < MATCH_TYPES.length; i++) if (MATCH_TYPES[i].equals(value)) return labels[i]; return getString(R.string.unknown_match_method); }
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }

@@ -5,12 +5,12 @@ plugins { id("com.android.application") }
 
 android {
     namespace = "com.mdmesh.notificationrules"
-    compileSdk = 35
+    compileSdk = 36
     buildFeatures { buildConfig = true }
     defaultConfig {
         applicationId = "com.mdmesh.notificationrules"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
         val buildNumber = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
         versionCode = buildNumber
