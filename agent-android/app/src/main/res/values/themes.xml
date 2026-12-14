@@ -3,7 +3,7 @@
     The rest of the managed app uses AppCompat DayNight with the v2 tokens in colors_v2.xml. Bootstrap and
     user setup opt into Material 3 Expressive in Theme.MdmAgent.Setup. Screens keep clear of system bars
     themselves (ui/SystemBars.kt): on Android 15+
-    the app (targetSdk 35) is drawn edge to edge.
+    the app (targetSdk 36) is drawn edge to edge.
 -->
 <resources>
 

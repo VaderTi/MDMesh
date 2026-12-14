@@ -6,7 +6,7 @@ Modern Kotlin: coroutines/Flow, Hilt, Room, DataStore, WorkManager,
 kotlinx.serialization + Retrofit.
 
 - `applicationId` / base namespace: `com.mdmesh.agent`
-- `minSdk 24`, `targetSdk 35`, `compileSdk 35`
+- `minSdk 28`, `targetSdk 36`, `compileSdk 36`
 - Identity is a **server-issued device id** (DataStore). The agent never uses
   IMEI/IMSI/serial as identity (restricted post-Android 10).
 
@@ -60,7 +60,7 @@ to the same server without special-casing. Unknown command types degrade to
 ```
 
 > The Gradle wrapper is committed (`gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar`
-> and `.properties`, pinned to Gradle 8.10.2), so no system Gradle is needed: the first `./gradlew`
+> and `.properties`, pinned to Gradle 8.11.1), so no system Gradle is needed: the first `./gradlew`
 > run downloads that version. Upgrade it with `./gradlew wrapper --gradle-version <version>` and
 > commit all four files.
 

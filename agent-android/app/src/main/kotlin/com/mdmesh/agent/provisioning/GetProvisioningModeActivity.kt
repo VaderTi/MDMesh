@@ -45,7 +45,7 @@ class GetProvisioningModeActivity : Activity() {
         finish()
     }
 
-    @Suppress("DEPRECATION") // typed getParcelableExtra is API 33+; we support minSdk 24
+    @Suppress("DEPRECATION") // typed getParcelableExtra is API 33+; we support minSdk 28
     private fun adminExtras(): PersistableBundle? =
         intent.getParcelableExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE)
 }

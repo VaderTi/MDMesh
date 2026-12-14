@@ -7,7 +7,7 @@ import com.mdmesh.policy.wifi.DpmHandle
 /**
  * Screenshot strategy for API 21+ (Device-Owner
  * [android.app.admin.DevicePolicyManager.setScreenCaptureDisabled]). With this
- * module's `minSdk` of 24 the API is always present; the guard keeps SDK
+ * module's `minSdk` of 28 the API is always present; the guard keeps SDK
  * discipline uniform across strategies.
  */
 internal class ScreenCaptureDisablePolicy(

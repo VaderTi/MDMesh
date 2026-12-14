@@ -5,10 +5,10 @@ plugins {
 
 android {
     namespace = "com.mdmesh.policy"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
-        minSdk = 24
+        minSdk = 28
         consumerProguardFiles("consumer-rules.pro")
     }
 

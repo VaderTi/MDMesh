@@ -43,7 +43,7 @@ Constructed directly with `(dpm: DevicePolicyManager, admin: ComponentName)` —
 - **`allowedPackages()`** — `getLockTaskPackages(admin)`.
 
 Lock-task base APIs need API 21; `setLockTaskFeatures` needs API 28. The module's
-`minSdk` is 24, so the base APIs are always available and only features are guarded.
+`minSdk` is 28, so the base APIs are always available and only newer features are guarded.
 Real lock-task requires Device Owner (provisioned via `:app`).
 
 ## How `:app` wires it

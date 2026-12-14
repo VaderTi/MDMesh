@@ -1,6 +1,6 @@
 [versions]
 # Build tooling
-agp = "8.6.0"
+agp = "8.10.1"
 kotlin = "2.0.20"
 ksp = "2.0.20-1.0.25"
 desugarJdkLibs = "2.1.5"
@@ -33,7 +33,8 @@ kotlinxCoroutines = "1.8.1"
 junit = "4.13.2"
 androidxJunit = "1.2.1"
 androidxTestRunner = "1.6.2"
-# Robolectric: dialog behaviour on the real framework code, API 24-35, on the JVM (no screenshots)
+# Robolectric: dialog behaviour on the real framework code, API 24-35, on the JVM (no screenshots).
+# API 24-27 cases retain regression coverage for pure framework compatibility paths; app installs require API 28+.
 robolectric = "4.18.1"
 androidxTestCore = "1.6.1"
 # Google's Accessibility Test Framework: the ATF checks on every screen, under Robolectric (test only)
@@ -41,7 +42,7 @@ accessibilityTestFramework = "4.1.1"
 coroutinesTest = "1.8.1"
 
 [libraries]
-# core-library desugaring (backports java.time etc. to minSdk 24)
+# core-library desugaring (backports java.time etc. to minSdk 28)
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 # AndroidX
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

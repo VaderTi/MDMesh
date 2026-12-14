@@ -6,10 +6,10 @@ plugins {
 // The DevicePolicyManager writes :policy and :kiosk share. A leaf: it depends on no other module.
 android {
     namespace = "com.mdmesh.devicepolicy"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
-        minSdk = 24
+        minSdk = 28
     }
 
     compileOptions {

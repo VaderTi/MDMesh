@@ -1,5 +1,6 @@
 package com.mdmesh.agent
 
+import android.annotation.TargetApi
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
@@ -238,7 +239,12 @@ class UsersSetupActivity : ComponentActivity() {
             check(UserSetupState.complete(this))
             return getString(R.string.users_setup_done)
         }
-        check(Build.VERSION.SDK_INT >= 28) { getString(R.string.bootstrap_users_unsupported) }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return getString(R.string.bootstrap_users_unsupported)
+        return createMissingUsersApi28(target)
+    }
+
+    @TargetApi(Build.VERSION_CODES.P)
+    private fun createMissingUsersApi28(target: Int): String {
         val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
         check(dpm.isDeviceOwnerApp(packageName)) { getString(R.string.bootstrap_owner_required) }
         val admin = AdminReceiver.componentName(this)

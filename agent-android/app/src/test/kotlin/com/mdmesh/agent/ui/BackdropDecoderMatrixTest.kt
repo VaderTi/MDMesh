@@ -20,7 +20,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * The backdrop decode on every API level the agent supports, normal and low-RAM: every format the console accepts
+ * The backdrop decode on the minimum supported API and newer versions, normal and low-RAM: every format the console accepts
  * (JPEG, PNG, WebP lossy, lossless and with transparency), EXIF orientation, the size caps, and files that can't be
  * decoded. Fixtures in `src/test/resources/backdrop/` are 96 x 64. Robolectric's native graphics (real decoders)
  * start at API 26; API 24 runs [BackdropDecoderApi24Test] on its stand-in decoder, and on a phone (the checklist).

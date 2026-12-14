@@ -139,7 +139,7 @@ class AdminReceiver : DeviceAdminReceiver() {
 
     private fun extrasToken(intent: Intent): String? = extrasString(intent, EXTRA_ENROLL_TOKEN)
 
-    @Suppress("DEPRECATION") // typed getParcelableExtra is API 33+; we support minSdk 24
+    @Suppress("DEPRECATION") // typed getParcelableExtra is API 33+; we support minSdk 28
     private fun extrasString(intent: Intent, key: String): String? {
         val bundle = intent.getParcelableExtra<PersistableBundle>(
             DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE,

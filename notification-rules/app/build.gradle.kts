@@ -9,7 +9,7 @@ android {
     buildFeatures { buildConfig = true }
     defaultConfig {
         applicationId = "com.mdmesh.notificationrules"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 36
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
         val buildNumber = (project.findProperty("versionCode") as String?)?.toInt() ?: 1

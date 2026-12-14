@@ -108,7 +108,7 @@ class AdminPolicyComplianceActivity : Activity() {
         }
     }
 
-    @Suppress("DEPRECATION") // typed getParcelableExtra is API 33+; we support minSdk 24
+    @Suppress("DEPRECATION") // typed getParcelableExtra is API 33+; we support minSdk 28
     private fun extrasString(key: String): String? =
         intent.getParcelableExtra<PersistableBundle>(
             DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE,

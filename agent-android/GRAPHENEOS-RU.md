@@ -44,7 +44,7 @@ API Android не раскрывает Device Owner имена всех суще�
 
 ## Подготовка компьютера
 
-Нужны JDK 17, Android SDK Command-line Tools, SDK Platform 35, Build Tools и ADB. Android Studio не требуется.
+Нужны JDK 17, Android SDK Command-line Tools, SDK Platform 36, Build Tools и ADB. Android Studio не требуется.
 Установите [Microsoft OpenJDK 17](https://learn.microsoft.com/java/openjdk/download#openjdk-17) и
 [Android SDK Command-line Tools](https://developer.android.com/studio#command-line-tools-only). Распакуйте содержимое
 папки `cmdline-tools` из архива в `C:\MDM\android-sdk\cmdline-tools\latest`. Файл
@@ -57,7 +57,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-17.0.xx-hotspot' # замени
 $env:ANDROID_HOME = 'C:\MDM\android-sdk'
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 $android = "$env:ANDROID_HOME\cmdline-tools\latest\bin\android.exe"
-& $android sdk install --sdk="$env:ANDROID_HOME" 'platforms/android-35'
+& $android sdk install --sdk="$env:ANDROID_HOME" 'platforms/android-36'
 & $android sdk install --sdk="$env:ANDROID_HOME" 'build-tools/35.0.0'
 ```
 

@@ -8,7 +8,7 @@ import com.mdmesh.policy.wifi.DpmHandle
 /**
  * Factory-reset strategy via the `DISALLOW_FACTORY_RESET` user restriction.
  *
- * The restriction exists from API 21, so the module floor (API 24) is always sufficient; the guard
+ * The restriction exists from API 21, so the module floor (API 28) is always sufficient; the guard
  * keeps SDK discipline uniform. It is only *enforced* on a Device/Profile Owner, which is why
  * [isSupported] also requires Device Owner — otherwise the key would be advertised on a device
  * where the restriction is silently ignored. The restriction key comes from the pure

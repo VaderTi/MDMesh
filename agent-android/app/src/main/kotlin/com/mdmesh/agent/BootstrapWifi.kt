@@ -10,6 +10,7 @@ import android.net.wifi.SupplicantState
 import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.provider.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -69,7 +70,7 @@ internal object BootstrapWifiConnector {
                 // Without location access Android can redact configured networks and connection identity. Do not risk
                 // replacing an existing network whose credentials belong to the user or another administrator.
                 if (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ||
-                    context.getSystemService(LocationManager::class.java)?.isLocationEnabled != true) return@withContext Result.FAILED
+                    !isLocationEnabled(context)) return@withContext Result.FAILED
                 val quotedSsid = quote(network.ssid)
                 val configured = wifi.configuredNetworks ?: return@withContext Result.FAILED
                 if (configured.any { it.SSID == null || it.SSID == "<unknown ssid>" }) return@withContext Result.FAILED
@@ -120,6 +121,18 @@ internal object BootstrapWifiConnector {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Result.FAILED
             }
+        }
+
+    @Suppress("DEPRECATION")
+    private fun isLocationEnabled(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            context.getSystemService(LocationManager::class.java)?.isLocationEnabled == true
+        } else {
+            Settings.Secure.getInt(
+                context.contentResolver,
+                Settings.Secure.LOCATION_MODE,
+                Settings.Secure.LOCATION_MODE_OFF,
+            ) != Settings.Secure.LOCATION_MODE_OFF
         }
 
     internal fun quote(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""

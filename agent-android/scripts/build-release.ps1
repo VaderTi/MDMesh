@@ -19,8 +19,8 @@ function Read-Secret([string]$Prompt) {
 }
 
 if (-not (Test-Path -LiteralPath "$JavaHome\bin\java.exe" -PathType Leaf)) { throw "JDK not found: $JavaHome" }
-if (-not (Test-Path -LiteralPath "$AndroidSdk\platforms\android-35\android.jar" -PathType Leaf)) {
-    throw "Android SDK platform 35 not found: $AndroidSdk"
+if (-not (Test-Path -LiteralPath "$AndroidSdk\platforms\android-36\android.jar" -PathType Leaf)) {
+    throw "Android SDK platform 36 not found: $AndroidSdk"
 }
 if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) { throw "Signing keystore not found: $Keystore" }
 

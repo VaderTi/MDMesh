@@ -75,7 +75,7 @@ object UserRestrictions {
      *
      *  - `DISALLOW_BLUETOOTH` was added in API 26 (O).
      *  - The USB-storage restrictions exist from API 21, so the module floor
-     *    (API 24) is sufficient.
+     *    (API 28) is sufficient.
      *  - `DISALLOW_FACTORY_RESET` exists from API 21, so the module floor is
      *    sufficient. It is only *enforced* on a Device/Profile Owner.
      *  - `DISALLOW_SAFE_BOOT` was added in API 23 (M), below the module floor.

@@ -16,7 +16,7 @@ import com.mdmesh.devicepolicy.DpmWrites
  * launcher can run, and scopes the persistent-HOME claim.
  *
  * SDK floors:
- * - lock-task allowlisting / persistent HOME: API 21 (module minSdk is 24, so always met).
+ * - lock-task allowlisting / persistent HOME: API 21 (module minSdk is 28, so always met).
  * - [DevicePolicyManager.setLockTaskFeatures]: API 28 (P), guarded in [DpmWrites].
  *
  * Every entry point checks [DevicePolicyManager.isDeviceOwnerApp] first and returns

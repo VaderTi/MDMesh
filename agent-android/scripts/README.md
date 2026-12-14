@@ -1,7 +1,7 @@
 # Сборка собственного агента
 
 `build-release.ps1` получает стабильные теги `vMAJOR.MINOR.PATCH` напрямую из
-`https://github.com/MDMesh-app/MDMesh.git`. Нужны Git, интернет, JDK 17, Android SDK 35,
+`https://github.com/MDMesh-app/MDMesh.git`. Нужны Git, интернет, JDK 17, Android SDK 36,
 Build Tools 35.0.0 и release-ключ. Команда выполняется из корня рабочей копии:
 
 ```powershell

@@ -8,7 +8,7 @@ import com.mdmesh.policy.wifi.DpmHandle
 /**
  * Camera strategy for API 21+ (the minimum at which a Device Owner may call
  * [android.app.admin.DevicePolicyManager.setCameraDisabled]). Since this module's
- * `minSdk` is 24 the API is always present; the guard keeps the SDK-discipline
+ * `minSdk` is 28 the API is always present; the guard keeps the SDK-discipline
  * pattern uniform and protects against a lowered floor later.
  *
  * All raw DPM calls are confined here; the inversion (`enabled` -> `disabled`) is

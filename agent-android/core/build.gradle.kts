@@ -8,10 +8,10 @@ plugins {
 
 android {
     namespace = "com.mdmesh.core"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
-        minSdk = 24
+        minSdk = 28
         consumerProguardFiles("consumer-rules.pro")
 
         // Network base URL. Overridable at build time WITHOUT editing this file (so the
@@ -34,7 +34,7 @@ android {
     }
 
     compileOptions {
-        isCoreLibraryDesugaringEnabled = true   // java.time (Instant/LocalDate) on minSdk 24
+        isCoreLibraryDesugaringEnabled = true   // java.time (Instant/LocalDate) on minSdk 28
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }

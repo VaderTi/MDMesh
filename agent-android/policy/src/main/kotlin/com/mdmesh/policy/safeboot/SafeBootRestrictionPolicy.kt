@@ -8,7 +8,7 @@ import com.mdmesh.policy.wifi.DpmHandle
 /**
  * Safe-Mode strategy via the `DISALLOW_SAFE_BOOT` user restriction.
  *
- * The restriction exists from API 23, so the module floor (API 24) is always sufficient; the guard
+ * The restriction exists from API 23, so the module floor (API 28) is always sufficient; the guard
  * keeps SDK discipline uniform. It is a device-wide restriction only a Device Owner can set, which
  * is why [isSupported] also requires Device Owner — otherwise the key would be advertised on a
  * device where the restriction is not honoured. The restriction key comes from the pure

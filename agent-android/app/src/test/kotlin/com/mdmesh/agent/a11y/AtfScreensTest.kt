@@ -197,6 +197,6 @@ class AtfDark35Test : AtfScreensTest()
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-port-notnight-420dpi")
 class AtfLargestFont35Test : AtfScreensTest(fontScale = 2f)
 
-@Config(sdk = [26], qualifiers = "w360dp-h640dp-port-notnight-xhdpi")
-class AtfLight26Test : AtfScreensTest()
+@Config(sdk = [28], qualifiers = "w360dp-h640dp-port-notnight-xhdpi")
+class AtfLight28Test : AtfScreensTest()
 

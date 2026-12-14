@@ -122,7 +122,7 @@ class CheckInWorker @AssistedInject constructor(
          *  enrollment/provisioning AND after a self-update, so a device that updated itself
          *  re-checks-in in well under a minute rather than waiting on the 15-min floor, even when
          *  starting the foreground service from a background receiver is blocked on Android 12+.
-         *  A plain one-time job (no expedited) keeps it safe on minSdk 24 — WorkManager runs it
+         *  A plain one-time job (no expedited) keeps it safe on minSdk 28 — WorkManager runs it
          *  promptly once the network constraint is met. */
         fun scheduleNow(context: Context) = scheduleNow(queue(context))
 

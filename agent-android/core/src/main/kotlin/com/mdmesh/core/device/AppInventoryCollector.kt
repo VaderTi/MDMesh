@@ -21,7 +21,7 @@ import java.io.ByteArrayOutputStream
  */
 class AppInventoryCollector(private val context: Context) {
 
-    @Suppress("DEPRECATION") // PackageInfoFlags overloads are API 33+; we support minSdk 24
+    @Suppress("DEPRECATION") // PackageInfoFlags overloads are API 33+; we support minSdk 28
     fun scan(): List<AppInfo> {
         val pm = context.packageManager
         // Resolve all launchable packages in ONE query instead of getLaunchIntentForPackage per app

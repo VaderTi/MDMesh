@@ -7,6 +7,7 @@
     OfflineKioskReturnTest finds "Kiosk" (the card title) and "Return to kiosk" by text.
 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/status_scroll"
     android:layout_width="match_parent"
@@ -123,7 +124,7 @@
                         android:padding="14dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_v2_copy"
-                        android:tint="@color/mdm_control_border" />
+                        app:tint="@color/mdm_control_border" />
                 </LinearLayout>
 
                 <!-- The server no longer accepts this device's credentials (#188): its own stop, read out when it
@@ -232,7 +233,7 @@
                     android:padding="14dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_v2_copy"
-                    android:tint="@color/mdm_control_border" />
+                    app:tint="@color/mdm_control_border" />
             </LinearLayout>
 
         </LinearLayout>

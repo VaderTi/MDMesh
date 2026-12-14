@@ -11,12 +11,12 @@ plugins {
 
 android {
     namespace = "com.mdmesh.agent"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.mdmesh.agent"
-        minSdk = 24
-        targetSdk = 35
+        minSdk = 28
+        targetSdk = 36
         // Release CI overrides these from the git tag (see release/version.sh); the defaults are the
         // dev/debug values. versionCode must stay monotonic across the scheme switch (115 > 16).
         versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 16
@@ -24,9 +24,10 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Include the agent's English, Russian and Ukrainian strings while excluding other library translations.
-        resourceConfigurations += listOf("en", "ru", "uk")
     }
+
+    // Include the agent's English, Russian and Ukrainian strings while excluding other library translations.
+    androidResources { localeFilters += listOf("en", "ru", "uk") }
 
     signingConfigs {
         // DEBUG: self-signed debug key. A custom DPC must be signed consistently
@@ -81,7 +82,7 @@ android {
     }
 
     compileOptions {
-        isCoreLibraryDesugaringEnabled = true   // java.time on minSdk 24 (final dexing)
+        isCoreLibraryDesugaringEnabled = true   // java.time on minSdk 28 (final dexing)
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }

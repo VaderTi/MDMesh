@@ -78,22 +78,22 @@ class UserRestrictionsTest {
     fun `usbStorage requires only API 21 so the module floor is sufficient`() {
         val min = UserRestrictions.minSdkForKey("usbStorage")
         assertEquals(21, min)
-        // The :policy module's minSdk is 24, so usbStorage is always honourable.
-        assertTrue("usbStorage min SDK must be <= module minSdk (24)", min!! <= 24)
+        // The :policy module's minSdk is 28, so usbStorage is always honourable.
+        assertTrue("usbStorage min SDK must be <= module minSdk (28)", min!! <= 28)
     }
 
     @Test
     fun `factoryReset requires only API 21 so the module floor is sufficient`() {
         val min = UserRestrictions.minSdkForKey("factoryReset")
         assertEquals(21, min)
-        assertTrue("factoryReset min SDK must be <= module minSdk (24)", min!! <= 24)
+        assertTrue("factoryReset min SDK must be <= module minSdk (28)", min!! <= 28)
     }
 
     @Test
     fun `safeBoot requires API 23 so the module floor is sufficient`() {
         val min = UserRestrictions.minSdkForKey("safeBoot")
         assertEquals(23, min)
-        assertTrue("safeBoot min SDK must be <= module minSdk (24)", min!! <= 24)
+        assertTrue("safeBoot min SDK must be <= module minSdk (28)", min!! <= 28)
     }
 
     @Test
