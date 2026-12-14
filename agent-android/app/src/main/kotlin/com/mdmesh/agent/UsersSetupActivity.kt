@@ -8,7 +8,6 @@ import android.os.Bundle
 import android.os.UserManager
 import android.view.Gravity
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -25,6 +24,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textview.MaterialTextView
+import com.google.android.material.R as MaterialR
 
 /** The target is committed once, before enrollment. An interrupted operation is never blindly repeated. */
 internal object UserSetupState {
@@ -75,37 +79,59 @@ internal object UserSetupPlan {
 class UsersSetupActivity : ComponentActivity() {
     @Inject lateinit var syncStatus: SyncStatus
     private lateinit var status: TextView
-    private lateinit var action: Button
-    private lateinit var close: Button
-    private lateinit var finishSetup: Button
+    private lateinit var action: MaterialButton
+    private lateinit var close: MaterialButton
+    private lateinit var finishSetup: MaterialButton
     private var setupStarted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val surface = colorFromAttr(MaterialR.attr.colorSurface)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val padding = (24 * resources.displayMetrics.density).toInt()
-            setPadding(padding, padding, padding, padding)
+            val horizontal = dp(16)
+            setPadding(horizontal, dp(24), horizontal, dp(24))
             gravity = Gravity.CENTER_HORIZONTAL
         }
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(getColor(R.color.mdm_surface))
+            setBackgroundColor(surface)
             addView(column)
         }
         setContentView(scroll)
-        SystemBars.fit(this, scroll, getColor(R.color.mdm_surface))
+        SystemBars.fit(this, scroll, surface)
         fun add(view: android.view.View) = column.addView(view, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        add(TextView(this).apply { setText(R.string.users_setup_title); textSize = 24f })
-        status = TextView(this).apply { textSize = 16f; accessibilityLiveRegion = TextView.ACCESSIBILITY_LIVE_REGION_POLITE }
-        add(status)
-        action = Button(this).apply { setText(R.string.users_setup_retry); setOnClickListener { runSetup(retry = true) } }
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            if (view is MaterialButton) topMargin = dp(8)
+        })
+        add(MaterialTextView(this).apply {
+            setText(R.string.users_setup_title)
+            textSize = 24f
+            setTextColor(colorFromAttr(MaterialR.attr.colorOnSurface))
+        })
+        status = MaterialTextView(this).apply {
+            textSize = 16f
+            setTextColor(colorFromAttr(MaterialR.attr.colorOnSurfaceVariant))
+            accessibilityLiveRegion = TextView.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val statusCard = MaterialCardView(this).apply {
+            setCardBackgroundColor(colorFromAttr(MaterialR.attr.colorSurfaceContainerLow))
+            strokeColor = colorFromAttr(MaterialR.attr.colorOutlineVariant)
+            strokeWidth = dp(1)
+            val content = LinearLayout(this@UsersSetupActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(20), dp(20), dp(20))
+                addView(status, LinearLayout.LayoutParams(-1, -2))
+            }
+            addView(content)
+        }
+        column.addView(statusCard, fieldParams(dp(16)))
+        action = materialButton(primary = true, icon = R.drawable.ic_setup_refresh).apply { setText(R.string.users_setup_retry); setOnClickListener { runSetup(retry = true) } }
         add(action)
-        finishSetup = Button(this).apply {
+        finishSetup = materialButton(primary = false, icon = R.drawable.ic_v2_check).apply {
             setText(R.string.users_setup_finish_incomplete)
             visibility = android.view.View.GONE
             setOnClickListener {
-                android.app.AlertDialog.Builder(this@UsersSetupActivity)
+                MaterialAlertDialogBuilder(this@UsersSetupActivity)
                     .setTitle(R.string.users_setup_finish_confirm_title)
                     .setMessage(R.string.users_setup_finish_confirm_message)
                     .setNegativeButton(R.string.action_cancel, null)
@@ -119,12 +145,38 @@ class UsersSetupActivity : ComponentActivity() {
             }
         }
         add(finishSetup)
-        close = Button(this).apply {
+        close = materialButton(primary = false, icon = R.drawable.ic_setup_arrow_back).apply {
             setText(R.string.users_setup_close)
             setOnClickListener { startActivity(Intent(this@UsersSetupActivity, StatusActivity::class.java)); finish() }
         }
         add(close)
         runSetup()
+    }
+
+    private fun materialButton(primary: Boolean, icon: Int): MaterialButton {
+        val style = if (primary) MaterialR.attr.materialButtonStyle else MaterialR.attr.materialButtonOutlinedStyle
+        return MaterialButton(this, null, style).apply {
+            isAllCaps = false
+            cornerRadius = dp(14)
+            insetTop = 0
+            insetBottom = 0
+            minHeight = dp(48)
+            setIconResource(icon)
+            iconSize = dp(18)
+            iconPadding = dp(8)
+            iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+            iconTint = textColors
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun fieldParams(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = top }
+
+    private fun colorFromAttr(attribute: Int): Int {
+        val value = android.util.TypedValue()
+        theme.resolveAttribute(attribute, value, true)
+        return if (value.resourceId != 0) getColor(value.resourceId) else value.data
     }
 
     override fun onResume() {

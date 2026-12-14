@@ -9,6 +9,7 @@ Unreleased.
 
 ## Unreleased
 
+- Android agent setup now uses Notify Rules' Material 3 Expressive dynamic colors, rounded cards, and icon buttons for server enrollment and user creation.
 - Notify Rules defaults new rules to every event and places the confirmed clear action in the History and Diagnostics title bars.
 - Notify Rules offers repeat intervals from 0 to 120 seconds in 5-second steps, limits rule names to 100 characters and search and notification text to 200 characters, and validates the same limits in imports.
 - Notify Rules migrates saved rules that still contain the retired sound-volume setting, preserving their settings and restoring stable IDs when needed.

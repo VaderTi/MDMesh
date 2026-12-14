@@ -9,7 +9,6 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.NumberPicker
 import android.widget.ProgressBar
@@ -34,6 +33,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.R as MaterialR
 
 /** Kept only in memory across configuration changes, never in saved state or an intent. */
 class BootstrapSession : ViewModel() {
@@ -59,16 +61,16 @@ class BootstrapActivity : ComponentActivity() {
     private lateinit var serverInput: TextView
     private lateinit var tokenStatus: TextView
     private lateinit var wifiStatus: TextView
-    private lateinit var scan: Button
+    private lateinit var scan: MaterialButton
     private lateinit var connectionPanel: LinearLayout
     private lateinit var usersPanel: LinearLayout
     private lateinit var reviewPanel: LinearLayout
     private lateinit var reviewDetails: TextView
-    private lateinit var confirm: Button
-    private lateinit var reviewBack: Button
+    private lateinit var confirm: MaterialButton
+    private lateinit var reviewBack: MaterialButton
     private lateinit var progress: ProgressBar
-    private lateinit var next: Button
-    private lateinit var back: Button
+    private lateinit var next: MaterialButton
+    private lateinit var back: MaterialButton
     private var saving = false
     private var checking = false
     private var ready = false
@@ -81,12 +83,12 @@ class BootstrapActivity : ComponentActivity() {
         }
     }
     private lateinit var message: TextView
-    private lateinit var submit: Button
+    private lateinit var submit: MaterialButton
     private lateinit var users: NumberPicker
     private lateinit var userCount: TextView
-    private lateinit var retryNetwork: Button
-    private lateinit var networkSettings: Button
-    private lateinit var useCurrentNetwork: Button
+    private lateinit var retryNetwork: MaterialButton
+    private lateinit var networkSettings: MaterialButton
+    private lateinit var useCurrentNetwork: MaterialButton
     private val scanner = registerForActivityResult(ScanContract()) { result ->
         val raw = result.contents ?: return@registerForActivityResult
         val values = runCatching {
@@ -118,51 +120,52 @@ class BootstrapActivity : ComponentActivity() {
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
         fun params(width: Int, height: Int) = LinearLayout.LayoutParams(width, height)
+        val surface = colorFromAttr(MaterialR.attr.colorSurface)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setPadding(dp(16), dp(24), dp(16), dp(24))
             gravity = Gravity.CENTER_HORIZONTAL
         }
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(getColor(R.color.mdm_surface))
+            setBackgroundColor(surface)
             addView(column)
         }
         setContentView(scroll)
-        SystemBars.fit(this, scroll, getColor(R.color.mdm_surface))
+        SystemBars.fit(this, scroll, surface)
         onBackPressedDispatcher.addCallback(this, usersBack)
         connectionPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         usersPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         reviewPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
-        column.addView(connectionPanel, fieldParams(0))
-        column.addView(usersPanel, fieldParams(0))
-        column.addView(reviewPanel, fieldParams(0))
+        column.addView(stepCard(connectionPanel), fieldParams(dp(8)))
+        column.addView(stepCard(usersPanel), fieldParams(dp(8)))
+        column.addView(stepCard(reviewPanel), fieldParams(dp(8)))
 
         connectionPanel.addView(TextView(this).apply {
             text = getString(R.string.bootstrap_title)
             textSize = 24f
-            setTextColor(getColor(R.color.mdm_ink))
+            setTextColor(colorFromAttr(MaterialR.attr.colorOnSurface))
         }, params(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         connectionPanel.addView(TextView(this).apply {
             text = getString(R.string.bootstrap_instructions)
             textSize = 16f
-            setTextColor(getColor(R.color.mdm_text))
+            setTextColor(colorFromAttr(MaterialR.attr.colorOnSurfaceVariant))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(12)
         })
-        serverInput = TextView(this).apply { textSize = 16f; setTextColor(getColor(R.color.mdm_text)) }
+        serverInput = TextView(this).apply { textSize = 16f; setTextColor(colorFromAttr(MaterialR.attr.colorOnSurface)) }
         connectionPanel.addView(serverInput, fieldParams(dp(20)))
-        tokenStatus = TextView(this).apply { textSize = 14f; setTextColor(getColor(R.color.mdm_text)) }
+        tokenStatus = TextView(this).apply { textSize = 14f; setTextColor(colorFromAttr(MaterialR.attr.colorOnSurfaceVariant)) }
         connectionPanel.addView(tokenStatus, fieldParams(dp(8)))
-        wifiStatus = TextView(this).apply { textSize = 14f; setTextColor(getColor(R.color.mdm_text)) }
+        wifiStatus = TextView(this).apply { textSize = 14f; setTextColor(colorFromAttr(MaterialR.attr.colorOnSurfaceVariant)) }
         connectionPanel.addView(wifiStatus, fieldParams(dp(8)))
-        scan = Button(this).apply {
+        scan = materialButton(primary = false, icon = R.drawable.ic_setup_qr).apply {
             text = getString(R.string.bootstrap_scan)
             setOnClickListener {
                 scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE))
             }
         }
         connectionPanel.addView(scan, fieldParams(dp(12)))
-        next = Button(this).apply {
+        next = materialButton(primary = true, icon = R.drawable.ic_setup_arrow_forward).apply {
             setText(R.string.bootstrap_next)
             isEnabled = false
             setOnClickListener {
@@ -185,12 +188,12 @@ class BootstrapActivity : ComponentActivity() {
             setOnValueChangedListener { _, _, selected -> session.userTarget = selected; refreshUserCount() }
         }
         usersPanel.addView(users, fieldParams(dp(8)))
-        submit = Button(this).apply {
+        submit = materialButton(primary = true, icon = R.drawable.ic_setup_arrow_forward).apply {
             text = getString(R.string.bootstrap_review_next)
             setOnClickListener { showReviewStep(true) }
         }
         usersPanel.addView(submit, fieldParams(dp(16)))
-        back = Button(this).apply {
+        back = materialButton(primary = false, icon = R.drawable.ic_setup_arrow_back).apply {
             setText(R.string.bootstrap_back)
             setOnClickListener { showUsersStep(false) }
         }
@@ -199,31 +202,31 @@ class BootstrapActivity : ComponentActivity() {
         reviewDetails = TextView(this).apply { textSize = 16f }
         reviewPanel.addView(reviewDetails, fieldParams(dp(20)))
         reviewPanel.addView(TextView(this).apply { setText(R.string.bootstrap_review_locked) }, fieldParams(dp(12)))
-        confirm = Button(this).apply { setText(R.string.bootstrap_connect); setOnClickListener { checkConnection(ACTION_ENROLL) } }
+        confirm = materialButton(primary = true, icon = R.drawable.ic_v2_check).apply { setText(R.string.bootstrap_connect); setOnClickListener { checkConnection(ACTION_ENROLL) } }
         reviewPanel.addView(confirm, fieldParams(dp(16)))
-        reviewBack = Button(this).apply { setText(R.string.bootstrap_back); setOnClickListener { showReviewStep(false) } }
+        reviewBack = materialButton(primary = false, icon = R.drawable.ic_setup_arrow_back).apply { setText(R.string.bootstrap_back); setOnClickListener { showReviewStep(false) } }
         reviewPanel.addView(reviewBack, fieldParams(dp(8)))
         progress = ProgressBar(this).apply { visibility = View.GONE; isIndeterminate = true }
         column.addView(progress, fieldParams(dp(8)))
         message = TextView(this).apply {
             textSize = 14f
-            setTextColor(getColor(R.color.mdm_text))
+            setTextColor(colorFromAttr(MaterialR.attr.colorOnSurfaceVariant))
             accessibilityLiveRegion = TextView.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         column.addView(message, fieldParams(dp(12)))
-        retryNetwork = Button(this).apply {
+        retryNetwork = materialButton(primary = false, icon = R.drawable.ic_setup_refresh).apply {
             setText(R.string.bootstrap_network_retry)
             visibility = View.GONE
             setOnClickListener { session.pendingNetworkAction?.let(::checkConnection) }
         }
         column.addView(retryNetwork, fieldParams(dp(8)))
-        networkSettings = Button(this).apply {
+        networkSettings = materialButton(primary = false, icon = R.drawable.ic_setup_settings).apply {
             setText(R.string.bootstrap_network_settings)
             visibility = View.GONE
             setOnClickListener { openNetworkSettings() }
         }
         column.addView(networkSettings, fieldParams(dp(8)))
-        useCurrentNetwork = Button(this).apply {
+        useCurrentNetwork = materialButton(primary = false, icon = R.drawable.ic_setup_wifi).apply {
             setText(R.string.bootstrap_wifi_use_current)
             visibility = View.GONE
             setOnClickListener {
@@ -442,6 +445,38 @@ class BootstrapActivity : ComponentActivity() {
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.WRAP_CONTENT,
     ).apply { topMargin = top }
+
+    private fun stepCard(content: LinearLayout): MaterialCardView = MaterialCardView(this).apply {
+        setCardBackgroundColor(colorFromAttr(MaterialR.attr.colorSurfaceContainerLow))
+        strokeColor = colorFromAttr(MaterialR.attr.colorOutlineVariant)
+        strokeWidth = dp(1)
+        content.setPadding(dp(20), dp(20), dp(20), dp(20))
+        addView(content)
+    }
+
+    private fun materialButton(primary: Boolean, icon: Int): MaterialButton {
+        val style = if (primary) MaterialR.attr.materialButtonStyle else MaterialR.attr.materialButtonOutlinedStyle
+        return MaterialButton(this, null, style).apply {
+            isAllCaps = false
+            cornerRadius = dp(14)
+            insetTop = 0
+            insetBottom = 0
+            minHeight = dp(48)
+            setIconResource(icon)
+            iconSize = dp(18)
+            iconPadding = dp(8)
+            iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+            iconTint = textColors
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun colorFromAttr(attribute: Int): Int {
+        val value = android.util.TypedValue()
+        theme.resolveAttribute(attribute, value, true)
+        return if (value.resourceId != 0) getColor(value.resourceId) else value.data
+    }
 
     private fun saveAndEnroll() {
         if (isConfigurationLocked(applicationContext)) return

@@ -160,6 +160,8 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation(libs.androidx.appcompat)
+    // Bootstrap and user setup share Notify Rules' Material 3 Expressive components and dynamic colors.
+    implementation("com.google.android.material:material:1.14.0")
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.service)
