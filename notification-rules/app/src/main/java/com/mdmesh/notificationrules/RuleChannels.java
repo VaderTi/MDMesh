@@ -11,7 +11,15 @@ final class RuleChannels {
     private RuleChannels() { }
 
     static String id(JSONObject rule) {
-        return "rule_sound3_" + rule.optString("id") + "_" + rule.optInt("revision", 1);
+        return id(rule.optString("id"), rule.optInt("revision", 1));
+    }
+
+    static String id(Rule rule) {
+        return id(rule.id(), rule.revision());
+    }
+
+    private static String id(String ruleId, int revision) {
+        return "rule_sound3_" + ruleId + "_" + revision;
     }
 
     static NotificationChannel ensure(Context context, JSONObject rule) {
