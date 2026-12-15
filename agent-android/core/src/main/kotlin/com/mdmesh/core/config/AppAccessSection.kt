@@ -9,9 +9,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.app.role.RoleManager
-import android.os.Build
 import android.provider.Settings
+import android.telecom.TelecomManager
 import com.mdmesh.core.apps.EssentialPackages
 import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.policy.PackageSuspension
@@ -100,10 +99,8 @@ class AppAccessSection(
             context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD,
         )?.let { ComponentName.unflattenFromString(it)?.packageName }
         selectedInputMethod?.takeIf(candidates::contains)?.let(active::add)
-        val defaultDialer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            context.getSystemService(RoleManager::class.java)?.getRoleHolders(RoleManager.ROLE_DIALER).orEmpty()
-        } else emptyList()
-        active += defaultDialer.filter(candidates::contains)
+        val defaultDialer = context.getSystemService(TelecomManager::class.java)?.getDefaultDialerPackage()
+        defaultDialer?.takeIf(candidates::contains)?.let(active::add)
         // Always preserve the agent's own package even if EssentialPackages' package queries fail to resolve it.
         active += context.packageName.takeIf(candidates::contains).orEmpty()
         return active
