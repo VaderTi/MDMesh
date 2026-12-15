@@ -80,7 +80,7 @@ class AppInstallSourcePolicy internal constructor(
 
         override fun setBlocked(blocked: Boolean) {
             val key = UserRestrictions.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES
-            if (blocked) handle.dpm.addUserRestriction(handle.admin, key)
+            if (blocked) handle.dpm.addUserRestrictionGlobally(key)
             else handle.dpm.clearUserRestriction(handle.admin, key)
         }
 
