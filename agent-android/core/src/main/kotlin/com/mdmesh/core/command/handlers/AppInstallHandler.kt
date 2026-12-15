@@ -30,6 +30,7 @@ class AppInstallHandler(
     private val install: suspend (InstallRequest) -> InstallOutcome,
     private val launch: (packageName: String) -> Unit,
     private val afterInstall: suspend (packageName: String) -> Unit = {},
+    private val canInstallForOwner: () -> Boolean = { false },
 ) : CommandHandler {
 
     override val type: String = "app.install"
@@ -58,6 +59,10 @@ class AppInstallHandler(
         val p = runCatching {
             ProtocolJson.json.decodeFromJsonElement(Payload.serializer(), payload)
         }.getOrElse { return CommandResults.failed(command, "bad payload: ${it.message}") }
+
+        if (!canInstallForOwner()) {
+            return CommandResults.failed(command, "app.install is only allowed for the Device Owner in user 0")
+        }
 
         val outcome = install(
             InstallRequest(

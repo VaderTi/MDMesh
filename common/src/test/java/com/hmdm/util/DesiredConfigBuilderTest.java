@@ -362,6 +362,18 @@ public class DesiredConfigBuilderTest {
     }
 
     @Test
+    public void external_app_install_sources_are_optional_and_tri_state() {
+        Configuration unmanaged = policiesConfig();
+        assertFalse(build(unmanaged, Collections.emptyList()).getPolicies().containsKey("appInstallSources"));
+
+        Configuration blocked = policiesConfig(); blocked.setAllowExternalAppInstalls(false);
+        assertEquals(Boolean.FALSE, build(blocked, Collections.emptyList()).getPolicies().get("appInstallSources"));
+
+        Configuration allowed = policiesConfig(); allowed.setAllowExternalAppInstalls(true);
+        assertEquals(Boolean.TRUE, build(allowed, Collections.emptyList()).getPolicies().get("appInstallSources"));
+    }
+
+    @Test
     public void connectivity_is_sent_only_when_managed_and_null_keeps_the_revision() {
         // Existing configurations upgrade with a NULL column (protocol 1.5): no section, and no revision moves.
         DesiredConfig unmanaged = build(policiesConfig(), Collections.emptyList());

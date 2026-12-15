@@ -131,6 +131,8 @@ public class Configuration implements CustomerData, Serializable {
     private Boolean wifiRadio;
     @ApiModelProperty("Location services: null = not managed, true = turn on, false = turn off (sent as policies.locationServices)")
     private Boolean locationServices;
+    @ApiModelProperty("External app installation: null = not managed, true = allow, false = block user-controlled sources")
+    private Boolean allowExternalAppInstalls;
     /**
      * Console-only instruction for changing Location-services management. Not persisted: omitted saves keep the
      * stored policy so an older client cannot accidentally release it.
@@ -1041,6 +1043,14 @@ public class Configuration implements CustomerData, Serializable {
         this.locationServices = locationServices;
     }
 
+    public Boolean getAllowExternalAppInstalls() {
+        return allowExternalAppInstalls;
+    }
+
+    public void setAllowExternalAppInstalls(Boolean allowExternalAppInstalls) {
+        this.allowExternalAppInstalls = allowExternalAppInstalls;
+    }
+
     public String getLocationServicesAction() {
         return locationServicesAction;
     }
@@ -1162,6 +1172,7 @@ public class Configuration implements CustomerData, Serializable {
         copy.setKioskLockVolume(getKioskLockVolume());
         copy.setWifiRadio(getWifiRadio());
         copy.setLocationServices(getLocationServices());
+        copy.setAllowExternalAppInstalls(getAllowExternalAppInstalls());
         copy.setConnectivityMode(getConnectivityMode());
         copy.setExtensions(getExtensions() == null ? null : getExtensions().deepCopy());
 

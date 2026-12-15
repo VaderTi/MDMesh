@@ -39,6 +39,12 @@
   "apps.library.sha.invalid": {
     "defaultMessage": "Enter the 64-character hexadecimal checksum."
   },
+  "config.allowExternalAppInstalls.help": {
+    "defaultMessage": "Blocks app stores and sideloaded APKs across all users."
+  },
+  "config.allowExternalAppInstalls.label": {
+    "defaultMessage": "Install apps outside MDMesh"
+  },
   "configs.appPicker.blocked.noApp": {
     "defaultMessage": "Pick at least one app."
   },

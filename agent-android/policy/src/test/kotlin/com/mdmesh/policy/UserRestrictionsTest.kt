@@ -40,6 +40,10 @@ class UserRestrictionsTest {
         assertEquals("no_factory_reset", UserRestrictions.DISALLOW_FACTORY_RESET)
         assertEquals("no_safe_boot", UserRestrictions.DISALLOW_SAFE_BOOT)
         assertEquals("no_config_location", UserRestrictions.DISALLOW_CONFIG_LOCATION)
+        assertEquals(
+            "no_install_unknown_sources_including_registered_app_stores",
+            UserRestrictions.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES,
+        )
     }
 
     @Test

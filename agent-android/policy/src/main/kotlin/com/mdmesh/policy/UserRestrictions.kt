@@ -47,6 +47,8 @@ object UserRestrictions {
     const val DISALLOW_SAFE_BOOT = "no_safe_boot"
     const val DISALLOW_CONFIG_LOCATION = "no_config_location"
     const val DISALLOW_CONFIG_WIFI = "no_config_wifi"
+    const val DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES =
+        "no_install_unknown_sources_including_registered_app_stores"
 
     /** API 33. Used by the `wifiRadio` policy (not by [forKey]: it is added only on "off"). */
     const val DISALLOW_CHANGE_WIFI_STATE = "no_change_wifi_state"

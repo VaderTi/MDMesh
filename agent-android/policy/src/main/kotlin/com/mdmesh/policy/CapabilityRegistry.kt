@@ -1,6 +1,7 @@
 package com.mdmesh.policy
 
 import android.util.Log
+import com.mdmesh.policy.appinstall.AppInstallSourcePolicy
 import com.mdmesh.policy.camera.CameraPolicy
 import com.mdmesh.policy.camera.CameraPolicyFactory
 import com.mdmesh.policy.factoryreset.FactoryResetPolicy
@@ -73,6 +74,7 @@ class CapabilityRegistry(
             FactoryResetPolicy.CAPABILITY_KEY to { FactoryResetPolicyFactory.create(handle, wipeHold, kioskHold) },
             SafeBootPolicy.CAPABILITY_KEY to { SafeBootPolicyFactory.create(handle) },
             WifiRadioPolicy.CAPABILITY_KEY to { WifiRadioPolicyFactory.create(handle, wifiRadio, wifiRadioState) },
+            AppInstallSourcePolicy.CAPABILITY_KEY to { AppInstallSourcePolicy.create(handle) },
         ),
         onProbeError = probeLog::failed,
         onProbeOk = probeLog::recovered,

@@ -3,6 +3,7 @@ package com.mdmesh.core.command
 import com.mdmesh.core.command.handlers.AppInstallHandler
 import com.mdmesh.core.install.InstallOutcome
 import com.mdmesh.proto.CommandEnvelope
+import com.mdmesh.proto.CommandStatus
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -32,10 +33,11 @@ class AppInstallAfterStepsTest {
     @Test fun `the app is started only after its after-install steps, even when they fail`() = runTest {
         for (fails in listOf(false, true)) {
             val ran = mutableListOf<String>()
-            val handler = AppInstallHandler({ InstallOutcome.Success }, { ran += "launch:$it" }) {
-                ran += "after:$it"
-                if (fails) error("rules failed")
-            }
+            val handler = AppInstallHandler(
+                { InstallOutcome.Success }, { ran += "launch:$it" },
+                afterInstall = { ran += "after:$it"; if (fails) error("rules failed") },
+                canInstallForOwner = { true },
+            )
             handler.handle(install(run = true))
             assertEquals("$fails", listOf("after:com.new", "launch:com.new"), ran)
         }
@@ -43,8 +45,27 @@ class AppInstallAfterStepsTest {
 
     @Test fun `an install skipped, or not asked to run, starts nothing`() = runTest {
         val launched = mutableListOf<String>()
-        AppInstallHandler({ InstallOutcome.Skipped("same version") }, { launched += it }).handle(install(run = true))
-        AppInstallHandler({ InstallOutcome.Success }, { launched += it }).handle(install(run = false))
+        AppInstallHandler(
+            install = { InstallOutcome.Skipped("same version") },
+            launch = { launched += it },
+            canInstallForOwner = { true },
+        ).handle(install(run = true))
+        AppInstallHandler(
+            install = { InstallOutcome.Success },
+            launch = { launched += it },
+            canInstallForOwner = { true },
+        ).handle(install(run = false))
         assertEquals(emptyList<String>(), launched)
+    }
+
+    @Test fun `installation is rejected outside the owner user`() = runTest {
+        var installed = false
+        val result = AppInstallHandler(
+            install = { installed = true; InstallOutcome.Success },
+            launch = {},
+            canInstallForOwner = { false },
+        ).handle(install(run = false))
+        assertEquals(false, installed)
+        assertEquals(CommandStatus.FAILED, result.status)
     }
 }

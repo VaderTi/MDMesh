@@ -305,7 +305,7 @@ const LAYOUT: Record<'kiosk' | 'network' | 'security' | 'enrollment', Item[]> = 
     'iconSize',
   ],
   network: ['wifi', 'wifiRadio', 'bluetooth', 'locationServices', 'requestUpdates', 'connectivityMode'],
-  security: ['camera', 'usbStorage', 'disableScreenshots', 'disableFactoryReset', 'disableSafeBoot'],
+  security: ['camera', 'usbStorage', 'disableScreenshots', 'disableFactoryReset', 'disableSafeBoot', 'allowExternalAppInstalls'],
   enrollment: ['wifiSSID', 'wifiPassword', 'wifiSecurityType'],
 };
 for (const [sec, items] of Object.entries(LAYOUT) as Array<[keyof typeof LAYOUT, Item[]]>) {
@@ -669,14 +669,15 @@ function Editor({
     if (!def) return null;
     // A PIN that stops the save stays editable with kiosk off, so it can be fixed or cleared without turning kiosk on.
     const off = def.kioskOnly === true && !kioskOn && !(key === 'password' && pinProblem != null);
-    const help = HELP[key] ?? def.help;
+    const label = def.messages?.label ? intl.formatMessage(def.messages.label) : def.label;
+    const help = HELP[key] ?? (def.messages?.help ? intl.formatMessage(def.messages.help) : def.help);
     // The PIN callout asks for a new PIN, which a disabled row (kiosk off) cannot take; the nav still flags it.
     const showPinWarn = key === 'password' && pinWarn != null && (readOnly || !off);
     return (
       <FieldRow
         key={key}
         id={`${ids}-${key}`}
-        label={def.label}
+        label={label}
         help={<FieldHelp text={help} more={def.more} />}
         adornment={
           def.agent || (changed.has(key) && !readOnly) ? (

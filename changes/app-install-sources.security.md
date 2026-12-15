@@ -1,0 +1,1 @@
+Android 17 QPR2 devices can now block app installation from user controlled sources across all users while retaining explicitly trusted installers; the agent accepts managed installs only in Owner (User 0).

@@ -94,6 +94,7 @@ import com.mdmesh.oem.GenericOemAdapter
 import com.mdmesh.oem.KnoxAdapter
 import com.mdmesh.oem.OemAdapter
 import com.mdmesh.policy.CapabilityRegistry
+import com.mdmesh.policy.OwnerUser
 import com.mdmesh.policy.AppRuntimePermissions
 import com.mdmesh.policy.DeviceOwnerAppRuntimePermissions
 import com.mdmesh.policy.DpmRestrictionAccess
@@ -354,10 +355,15 @@ object AgentModule {
         applier: ConfigApplier,
         kiosk: KioskApplier,
         configStore: ConfigStateStore,
+        handle: DpmHandle,
     ): CommandHandler =
         AppInstallHandler(
             installManager::install, installManager::launch,
             AppInstallHandler.afterInstall(configStore, { pkg -> applier.applyAfterInstall(pkg) }, kiosk),
+            canInstallForOwner = {
+                OwnerUser.isCurrent(android.os.Process.myUid()) &&
+                    handle.dpm.isDeviceOwnerApp(handle.admin.packageName)
+            },
         )
 
     @Provides

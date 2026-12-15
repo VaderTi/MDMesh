@@ -145,6 +145,7 @@ public interface ConfigurationMapper {
             "disableSafeBoot=#{disableSafeBoot}, " +
             "wifiRadio=#{wifiRadio}, " +
             "locationServices=#{locationServices}, " +
+            "allowExternalAppInstalls=#{allowExternalAppInstalls}, " +
             "kioskLockVolume=#{kioskLockVolume}, " +
             "connectivityMode=#{connectivityMode}, " +
             "backgroundImageFileId=#{backgroundImageFileId}, " +

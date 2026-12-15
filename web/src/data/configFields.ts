@@ -1,3 +1,5 @@
+import { defineMessages } from 'react-intl';
+
 // Field schema for the configuration editor. The main editor shows what the MDMesh agent applies
 // (plus the provisioning Wi-Fi the enrollment QR reads); every other field sits in one collapsed
 // "Legacy launcher settings" section. Field keys are the exact Configuration JSON properties (see
@@ -61,6 +63,10 @@ export interface FieldDef {
   flagLabels?: [string, string];
   min?: number;
   max?: number;
+  messages?: {
+    label?: { id: string; defaultMessage: string };
+    help?: { id: string; defaultMessage: string };
+  };
 }
 
 /** Policy where true = allowed, false = blocked. */
@@ -81,6 +87,10 @@ const CONNECTIVITY_MORE = 'Older agents ignore it. Battery-saver holds the live 
 const NOT_MANAGED_LIFTS_MORE = 'On agent 0.7.0 or later, Not managed lifts a block this configuration set. A block an older agent left in place stays until you choose Allow.';
 const LOCATION_MORE = 'Do not track collects no location with agent 0.3.4 or later, and the server drops any location an older agent still reports. Last known (passive) reports the location the device already has at each check-in; GPS (fresh fix) asks for a new fix each time (more accurate, more battery).';
 const LOCATION_SERVICES_MORE = 'Needs an Android 11+ Device Owner device; older agents report it unsupported. While managed, the user cannot change the setting. Not managed restores the user setting control but leaves Location services in their current state. This is separate from Location reporting, which controls what MDMesh collects.';
+const APP_INSTALL_SOURCE_MESSAGES = defineMessages({
+  label: { id: 'config.allowExternalAppInstalls.label', defaultMessage: 'Install apps outside MDMesh' },
+  help: { id: 'config.allowExternalAppInstalls.help', defaultMessage: 'Blocks app stores and sideloaded APKs across all users.' },
+});
 
 export const GROUP_ORDER: FieldGroup[] = [
   'Identity', 'Apps', 'Kiosk', 'Kiosk appearance', 'Network', 'Restrictions', 'Enrollment',
@@ -147,6 +157,7 @@ export const CONFIG_FIELDS: FieldDef[] = [
 
   // ── Restrictions ──────────────────────────────────────────────────────────
   { key: 'disableSafeBoot', wire: 'safeBoot', label: 'Safe Mode', type: 'tri', group: 'Restrictions', enforced: true, segments: ALLOW_BLOCK_INVERTED, help: 'Block prevents rebooting into Safe Mode, which would bypass the kiosk.', more: 'Not managed blocks it on a configuration with kiosk on, and on any device in kiosk (agent 0.3.7 or later); otherwise it is allowed, and agent 0.3.7 lifts a block nothing asks for. Older agents keep a block until this is set to Allow. Allow permits it, even in kiosk.' },
+  { key: 'allowExternalAppInstalls', wire: 'appInstallSources', label: '', type: 'tri', group: 'Restrictions', enforced: true, segments: ALLOW_BLOCK, help: '', messages: APP_INSTALL_SOURCE_MESSAGES },
   { key: 'disableFactoryReset', wire: 'factoryReset', label: 'Factory reset', type: 'tri', group: 'Restrictions', enforced: true, segments: ALLOW_BLOCK_INVERTED, help: 'Block prevents a factory reset from Settings. A factory reset sent from the console lifts the block first.', more: `${NOT_MANAGED_LIFTS_MORE} A device in kiosk (agent 0.6.0 or later) stays blocked until kiosk ends; the result shown for Allow refreshes with the next configuration change. Agents before 0.5.1 wipe without lifting it, and some devices then stop in recovery. Before wiping one of those, set this to Allow and sync.` },
   { key: 'disableScreenshots', wire: 'screenshots', label: 'Screenshots', type: 'tri', group: 'Restrictions', enforced: true, segments: ALLOW_BLOCK_INVERTED, help: 'Block prevents screenshots and screen recording.', more: NOT_MANAGED_LIFTS_MORE },
   { key: 'usbStorage', label: 'USB storage', type: 'tri', group: 'Restrictions', enforced: true, segments: ALLOW_BLOCK, help: 'Block stops USB file transfer and mounting external storage.', more: NOT_MANAGED_LIFTS_MORE },

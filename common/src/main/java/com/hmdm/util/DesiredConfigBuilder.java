@@ -141,6 +141,7 @@ public final class DesiredConfigBuilder {
         putIfManaged(p, "wifi", cfg.getWifi());
         putIfManaged(p, "wifiRadio", cfg.getWifiRadio());
         putIfManaged(p, "locationServices", cfg.getLocationServices());
+        putIfManaged(p, "appInstallSources", cfg.getAllowExternalAppInstalls());
         putIfManaged(p, "bluetooth", cfg.getBluetooth());
         putIfManaged(p, "camera", cfg.getCamera());
         putIfManaged(p, "usbStorage", cfg.getUsbStorage());

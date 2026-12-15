@@ -3389,4 +3389,10 @@
         <rollback>ALTER TABLE device_state DROP COLUMN telemetryAt;</rollback>
     </changeSet>
 
+    <changeSet id="26.12.15-configurations-allowExternalAppInstalls" author="mdmesh" context="common">
+        <comment>Optional policy to block globally user-controlled app installation sources.</comment>
+        <sql>ALTER TABLE configurations ADD COLUMN allowExternalAppInstalls BOOLEAN;</sql>
+        <rollback>ALTER TABLE configurations DROP COLUMN allowExternalAppInstalls;</rollback>
+    </changeSet>
+
 </databaseChangeLog>
