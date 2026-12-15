@@ -21,6 +21,7 @@ import java.util.Set;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -154,5 +155,33 @@ public class ConfigReconcilerPermissionCapabilityTest {
         assertEquals(1, capable.getAppPermissions().size());
         assertNull(older.getAppPermissions());
         assertNotEquals(capable.getRevision(), older.getRevision());
+    }
+
+    @Test
+    public void appUseAllowlistIsSentOnlyToAgentsWithPerUserPackageSuspension() {
+        Configuration configuration = new Configuration();
+        configuration.setId(7);
+        configuration.setCustomerId(1);
+        configuration.setRestrictAppUseToAssigned(true);
+        Application app = new Application();
+        app.setId(4); app.setPkg("org.example.camera"); app.setAction(DesiredConfigBuilder.ACTION_INSTALL);
+        ConfigReconciler reconciler = new ConfigReconciler(
+                new FakeUnsecureDAO(configuration, Collections.singletonList(app), Collections.emptyList()),
+                null, Fakes.noExtensionPoints());
+        DesiredConfig full = reconciler.statusDocument(device());
+        Set<String> oldAgent = Collections.singleton(DesiredConfigBuilder.CAPABILITY);
+        Set<String> capable = new java.util.HashSet<String>(java.util.Arrays.asList(
+                DesiredConfigBuilder.CAPABILITY, DesiredConfigBuilder.APP_ACCESS_CAPABILITY));
+        String omittedRevision = reconciler.currentDocument(device(), oldAgent).getRevision();
+
+        assertNull(reconciler.currentDocument(device(), oldAgent).getAppAccess());
+        assertEquals("unsupported section reports the revision actually delivered", omittedRevision,
+                ConfigReconciler.statusRevision(full, oldAgent));
+        assertTrue(ConfigReconciler.appAccessUnsupported(full, oldAgent, omittedRevision));
+        assertFalse(ConfigReconciler.appAccessUnsupported(full, capable, omittedRevision));
+        assertEquals("capable agents receive the configured allowlist", "org.example.camera",
+                reconciler.currentDocument(device(), capable).getAppAccess().getAllowedPackages().get(0));
+        assertNotEquals(full.getRevision(), omittedRevision);
+        assertNotNull(full.getAppAccess());
     }
 }

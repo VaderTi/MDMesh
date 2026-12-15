@@ -374,6 +374,23 @@ public class DesiredConfigBuilderTest {
     }
 
     @Test
+    public void app_use_allowlist_is_optional_and_contains_distinct_install_packages() {
+        List<Application> apps = Arrays.asList(
+                app(1, 11, "org.example.allowed", DesiredConfigBuilder.ACTION_INSTALL),
+                app(2, 22, "org.example.allowed", DesiredConfigBuilder.ACTION_INSTALL),
+                app(3, 33, "org.example.removed", 2));
+        Configuration unmanaged = policiesConfig();
+        assertNull(build(unmanaged, apps).getAppAccess());
+
+        Configuration managed = policiesConfig();
+        managed.setRestrictAppUseToAssigned(true);
+        DesiredConfig desired = build(managed, apps);
+        assertTrue(desired.getAppAccess().isEnabled());
+        assertEquals(Arrays.asList("org.example.allowed"), desired.getAppAccess().getAllowedPackages());
+        assertEquals("stable sorted package list", desired.getRevision(), build(managed, apps).getRevision());
+    }
+
+    @Test
     public void connectivity_is_sent_only_when_managed_and_null_keeps_the_revision() {
         // Existing configurations upgrade with a NULL column (protocol 1.5): no section, and no revision moves.
         DesiredConfig unmanaged = build(policiesConfig(), Collections.emptyList());

@@ -39,6 +39,15 @@
           "permissions": { "type": "object", "additionalProperties": { "enum": ["grant", "deny"] } }
         }
       }
+    },
+    "appAccess": {
+      "type": "object",
+      "description": "1.15 optional per-user application-use policy. Present and enabled means apps in allowedPackages are exempt from MDMesh suspension; absent means unmanaged. Empty allowedPackages is valid input but agents must refuse to enforce it safely.",
+      "required": ["enabled", "allowedPackages"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "allowedPackages": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true }
+      }
     }
   }
 }

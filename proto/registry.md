@@ -54,6 +54,12 @@ with a protocol bump, a capability token and a per-section outcome, in the relea
 | `fdroidCatalog` | can pull from an F-Droid repo | Planned: not advertised yet. |
 | `runtimePermissions` | per-app runtime permission grant, denial, and release | 1.7. Device Owner and API 23+. The optional `config.apply.appPermissions` section is sent only to agents advertising `app.runtimePermissions`; omission is legacy/no management and an empty array releases MDMesh overrides. |
 
+### packageAccess
+
+| key | meaning | min SDK | notes |
+|-----|---------|----------|-------|
+| `suspendPackages` | suspend packages outside an application-use allowlist | 24 | Advertised by an agent running as Device Owner or Profile Owner. `config.apply.appAccess` is scoped to the current Android user; every managed profile must receive and apply its own document. The server omits this section for agents that do not advertise `packageAccess.suspendPackages`. |
+
 ### remoteControl
 Advertised as an object (`tier`, `screenCapture`, `inputInjection`, `transport`). See README. The agent
 advertises `tier: "none"` until the `:remote` module is implemented, so no `remote.*` token is emitted yet.

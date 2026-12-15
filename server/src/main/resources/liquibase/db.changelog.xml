@@ -3395,4 +3395,10 @@
         <rollback>ALTER TABLE configurations DROP COLUMN allowExternalAppInstalls;</rollback>
     </changeSet>
 
+    <changeSet id="26.12.15-configurations-restrictAppUseToAssigned" author="mdmesh" context="common">
+        <comment>Optional per-user app-use allowlist, derived from apps assigned to install</comment>
+        <sql>ALTER TABLE configurations ADD COLUMN restrictAppUseToAssigned BOOLEAN;</sql>
+        <rollback>ALTER TABLE configurations DROP COLUMN restrictAppUseToAssigned;</rollback>
+    </changeSet>
+
 </databaseChangeLog>

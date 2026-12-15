@@ -13,6 +13,8 @@ export interface ConfigStatus {
    * older servers). It stays out of sync, and sending the configuration again changes nothing.
    */
   appPermissionsUnsupported?: boolean;
+  /** Agent cannot suspend packages, so the configured app-use allowlist is not enforced (absent on older servers). */
+  appAccessUnsupported?: boolean;
   lastCommand?: { id: number; status: string; detail?: string | null; createdAt?: number; completedAt?: number } | null;
   /**
    * The kiosk background image the device's configuration specifies (absent without one, and on older servers). Not
@@ -111,6 +113,7 @@ export function summarizeStatus(s: ConfigStatus | null): { tone: 'ok' | 'warn' |
   if (!s || s.configurationId == null) return { tone: 'idle', label: 'No configuration' };
   if (!s.supported) return { tone: 'warn', label: 'Agent too old' };
   if (s.inSync) {
+    if (s.appAccessUnsupported) return { tone: 'warn', label: 'App allowlist unsupported' };
     const outcomes = parseOutcomes(s.lastCommand?.detail)?.outcomes ?? {};
     const deferred = Object.values(outcomes).some((o) => o.startsWith('deferred'));
     return deferred ? { tone: 'warn', label: SOME_DEFERRED_LABEL } : { tone: 'ok', label: 'In sync' };

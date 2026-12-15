@@ -21,6 +21,7 @@ import java.util.Set;
  * <ul>
  *     <li>each {@code capabilities.policy[]} entry &rarr; {@code policy.<key>}</li>
  *     <li>each {@code capabilities.appManagement[]} entry &rarr; {@code app.<key>}</li>
+ *     <li>each {@code capabilities.packageAccess[]} entry &rarr; {@code packageAccess.<key>}</li>
  *     <li>{@code capabilities.remoteControl.tier} (when not {@code none}) &rarr; {@code remote.<tier>}</li>
  *     <li>{@code capabilities.oem.knox == true} &rarr; {@code oem.knox}</li>
  * </ul>
@@ -114,6 +115,7 @@ public final class AgentCapabilityTokens {
 
         addArrayTokens(tokens, capabilities.get("policy"), "policy.");
         addArrayTokens(tokens, capabilities.get("appManagement"), "app.");
+        addArrayTokens(tokens, capabilities.get("packageAccess"), "packageAccess.");
         addArrayTokens(tokens, capabilities.get("device"), "device.");
 
         JsonNode remoteControl = capabilities.get("remoteControl");

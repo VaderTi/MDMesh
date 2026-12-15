@@ -133,6 +133,8 @@ public class Configuration implements CustomerData, Serializable {
     private Boolean locationServices;
     @ApiModelProperty("External app installation: null = not managed, true = allow, false = block user-controlled sources")
     private Boolean allowExternalAppInstalls;
+    @ApiModelProperty("Restrict app use to applications assigned for installation in this configuration")
+    private Boolean restrictAppUseToAssigned;
     /**
      * Console-only instruction for changing Location-services management. Not persisted: omitted saves keep the
      * stored policy so an older client cannot accidentally release it.
@@ -1049,6 +1051,12 @@ public class Configuration implements CustomerData, Serializable {
 
     public void setAllowExternalAppInstalls(Boolean allowExternalAppInstalls) {
         this.allowExternalAppInstalls = allowExternalAppInstalls;
+    }
+
+    public Boolean getRestrictAppUseToAssigned() { return restrictAppUseToAssigned; }
+
+    public void setRestrictAppUseToAssigned(Boolean restrictAppUseToAssigned) {
+        this.restrictAppUseToAssigned = restrictAppUseToAssigned;
     }
 
     public String getLocationServicesAction() {

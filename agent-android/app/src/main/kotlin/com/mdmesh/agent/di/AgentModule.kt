@@ -36,6 +36,7 @@ import com.mdmesh.core.command.handlers.DeviceWipeHandler
 import com.mdmesh.core.command.handlers.DpmWipeTarget
 import com.mdmesh.core.config.ConfigApplier
 import com.mdmesh.core.config.standardSections
+import com.mdmesh.core.config.AppAccessSection
 import com.mdmesh.core.location.LocationModeStore
 import com.mdmesh.core.power.PowerModeStore
 import com.mdmesh.core.command.handlers.KioskClearPinLockoutHandler
@@ -95,6 +96,7 @@ import com.mdmesh.oem.GenericOemAdapter
 import com.mdmesh.oem.KnoxAdapter
 import com.mdmesh.oem.OemAdapter
 import com.mdmesh.policy.CapabilityRegistry
+import com.mdmesh.policy.PackageSuspension
 import com.mdmesh.policy.OwnerUser
 import com.mdmesh.policy.AppRuntimePermissions
 import com.mdmesh.policy.DeviceOwnerAppRuntimePermissions
@@ -261,6 +263,10 @@ object AgentModule {
             // Silent install needs Device Owner — advertise app.silentInstall only when we have it, so
             // the server's capability gate won't queue an app.install we can't perform.
             deviceOwnerAppManagementKeys = AppManagement.DEVICE_OWNER_KEYS,
+            perUserPackageAccessKeys = {
+                if (handle.dpm.isDeviceOwnerApp(context.packageName) ||
+                    handle.dpm.isProfileOwnerApp(context.packageName)) listOf(PackageSuspension.CAPABILITY) else emptyList()
+            },
             deviceActionKeys = DeviceAction.ADVERTISED_KEYS,
         )
     }
@@ -537,6 +543,7 @@ object AgentModule {
     @Singleton
     @Suppress("LongParameterList") // Hilt's explicit configuration-section bindings make this wiring auditable.
     fun provideConfigApplier(
+        @ApplicationContext context: Context,
         registry: CapabilityRegistry,
         kiosk: KioskApplier,
         location: LocationModeStore,
@@ -546,8 +553,10 @@ object AgentModule {
         grantLock: PermissionGrantLock,
         userSetup: AndroidUserSetup,
         installs: PendingInstalls,
+        packageSuspension: PackageSuspension,
     ): ConfigApplier = ConfigApplier(registry::togglePolicies, kiosk, store,
-        standardSections(location::set, power::set, store, appPermissions, grantLock, installs), userSetup)
+        standardSections(location::set, power::set, store, appPermissions, grantLock, installs,
+            AppAccessSection(context, store, packageSuspension)), userSetup)
 
     /** The one lock for both writers of per-app grant states: the configuration's rules and the kiosk guard. */
     @Provides
@@ -558,6 +567,10 @@ object AgentModule {
     @Singleton
     fun provideAppRuntimePermissions(@ApplicationContext context: Context, handle: DpmHandle): AppRuntimePermissions =
         DeviceOwnerAppRuntimePermissions(context, handle)
+
+    @Provides
+    @Singleton
+    fun providePackageSuspension(handle: DpmHandle): PackageSuspension = PackageSuspension.create(handle)
 
     @Provides
     @IntoSet

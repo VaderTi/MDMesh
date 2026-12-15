@@ -551,7 +551,7 @@ public class AgentAdminResource {
     // =================================================================================================================
     @ApiOperation(value = "Device configuration status", notes = "Desired-state revision vs the revision the agent "
             + "last applied. appPermissionsUnsupported: the device applied all of it but the app permission rules, "
-            + "which its agent can't apply.")
+            + "which its agent can't apply. appAccessUnsupported: its agent can't enforce the app-use allowlist.")
     @GET
     @Path("/devices/{deviceId}/configStatus")
     @Produces(MediaType.APPLICATION_JSON)
@@ -575,6 +575,8 @@ public class AgentAdminResource {
         v.setInSync(v.getCurrentRevision() != null && v.getCurrentRevision().equals(v.getAppliedRevision()));
         v.setAppPermissionsUnsupported(supported
                 && ConfigReconciler.appPermissionsUnsupported(doc, tokens, v.getAppliedRevision()));
+        v.setAppAccessUnsupported(supported
+                && ConfigReconciler.appAccessUnsupported(doc, tokens, v.getAppliedRevision()));
         v.setLastCommand(ConfigStatusView.LastCommand.from(commandDAO.findLatestOfType(deviceId, DesiredConfigBuilder.COMMAND_TYPE)));
         return Response.OK(v);
     }
@@ -728,7 +730,8 @@ public class AgentAdminResource {
             + "without the hour the server otherwise waits after a failed attempt, and wakes the device. Answers "
             + "{result, connected}: result is queued, alreadyQueued (one is on its way: the device is woken for it), "
             + "inSync, appPermissionsUnsupported (the device applied all but the app permission rules, which its "
-            + "agent can't apply), unsupported (the agent can't apply configurations), noConfiguration or "
+            + "agent can't apply), appAccessUnsupported (the agent can't enforce the app-use allowlist), unsupported "
+            + "(the agent can't apply configurations), noConfiguration or "
             + "buildFailed (the configuration can't be built: see the server log); connected is false when the device has no live "
             + "connection, so it gets the configuration at its next check-in.")
     @POST
@@ -769,7 +772,8 @@ public class AgentAdminResource {
     }
 
     /**
-     * The API's name for a retry result: queued, alreadyQueued, inSync, appPermissionsUnsupported, unsupported,
+     * The API's name for a retry result: queued, alreadyQueued, inSync, appPermissionsUnsupported,
+     * appAccessUnsupported, unsupported,
      * noConfiguration, buildFailed.
      */
     static String retryResultName(ConfigReconciler.Retry result) {
@@ -778,6 +782,7 @@ public class AgentAdminResource {
             case ALREADY_QUEUED: return "alreadyQueued";
             case IN_SYNC: return "inSync";
             case APP_PERMISSIONS_UNSUPPORTED: return "appPermissionsUnsupported";
+            case APP_ACCESS_UNSUPPORTED: return "appAccessUnsupported";
             case UNSUPPORTED: return "unsupported";
             case BUILD_FAILED: return "buildFailed";
             default: return "noConfiguration";

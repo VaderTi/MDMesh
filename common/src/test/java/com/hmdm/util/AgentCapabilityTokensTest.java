@@ -32,6 +32,13 @@ public class AgentCapabilityTokensTest {
     }
 
     @Test
+    public void testFlattenProfilePackageAccessIndependentlyOfAppManagement() {
+        Set<String> tokens = AgentCapabilityTokens.flatten(
+                "{\"packageAccess\":[\"suspendPackages\"],\"appManagement\":[]}");
+        Assert.assertEquals(Collections.singleton("packageAccess.suspendPackages"), tokens);
+    }
+
+    @Test
     public void testFlattenRemoteTierEmittedWhenNotNone() {
         Set<String> view = AgentCapabilityTokens.flatten("{\"remoteControl\":{\"tier\":\"view\"}}");
         Assert.assertTrue(view.contains("remote.view"));

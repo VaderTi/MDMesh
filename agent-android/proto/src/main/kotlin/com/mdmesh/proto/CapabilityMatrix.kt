@@ -49,6 +49,8 @@ data class Capabilities(
     val policy: List<String> = emptyList(),
     /** App-management keys, e.g. `silentInstall`, `splitApk`. */
     val appManagement: List<String> = emptyList(),
+    /** Per-user package access policy keys, independent from device-wide app management. */
+    val packageAccess: List<String> = emptyList(),
     /** Device-action keys this agent supports, e.g. `lock`, `wipe`. Flattened server-side to `device.<key>`. */
     val device: List<String> = emptyList(),
     val remoteControl: RemoteControlCapability = RemoteControlCapability(),

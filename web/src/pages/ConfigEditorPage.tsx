@@ -26,6 +26,7 @@ import {
   GROUP_ORDER,
   LEGACY_FIELDS,
   PRIMARY_FIELDS,
+  APP_USE_ALLOWLIST_EMPTY_MESSAGE,
   type FieldDef,
 } from '../data/configFields';
 import {
@@ -305,7 +306,7 @@ const LAYOUT: Record<'kiosk' | 'network' | 'security' | 'enrollment', Item[]> = 
     'iconSize',
   ],
   network: ['wifi', 'wifiRadio', 'bluetooth', 'locationServices', 'requestUpdates', 'connectivityMode'],
-  security: ['camera', 'usbStorage', 'disableScreenshots', 'disableFactoryReset', 'disableSafeBoot', 'allowExternalAppInstalls'],
+  security: ['camera', 'usbStorage', 'disableScreenshots', 'disableFactoryReset', 'disableSafeBoot', 'allowExternalAppInstalls', 'restrictAppUseToAssigned'],
   enrollment: ['wifiSSID', 'wifiPassword', 'wifiSecurityType'],
 };
 for (const [sec, items] of Object.entries(LAYOUT) as Array<[keyof typeof LAYOUT, Item[]]>) {
@@ -474,6 +475,8 @@ function Editor({
 
   const kioskOn = draft.kioskMode === true;
   const allowed: ConfigApp[] = draft.applications ?? [];
+  const hasAssignedInstallApp = allowed.some((app) => (app.action ?? 1) === 1 && app.remove !== true);
+  const invalidAppUseAllowlist = draft.restrictAppUseToAssigned === true && !hasAssignedInstallApp;
   const allowedIds = useMemo(() => new Set(allowed.map((a) => a.id)), [allowed]);
   // Only an installed app that is shown in kiosk can be the main app.
   const mainAppChoices = apps.filter((a) =>
@@ -593,6 +596,11 @@ function Editor({
       toast.push('err', 'Still loading', 'The assigned apps are still loading — try again in a moment.');
       return;
     }
+    if (invalidAppUseAllowlist) {
+      toast.push('err', 'Assign an allowed app', 'Add an app for installation or switch off “Allow only assigned apps to run”.');
+      focusSection('security');
+      return;
+    }
     if (pinProblem) {
       toast.push('err', 'Check the exit PIN', pinProblem);
       focusSection('kiosk');
@@ -614,7 +622,7 @@ function Editor({
   }
 
   async function doSave() {
-    if (backgroundUploading) return;
+    if (backgroundUploading || !appsReady || invalidAppUseAllowlist) return;
     setBusy(true);
     try {
       // The whole configuration goes back (the server replaces every column and list), with the name as validated.
@@ -670,7 +678,11 @@ function Editor({
     // A PIN that stops the save stays editable with kiosk off, so it can be fixed or cleared without turning kiosk on.
     const off = def.kioskOnly === true && !kioskOn && !(key === 'password' && pinProblem != null);
     const label = def.messages?.label ? intl.formatMessage(def.messages.label) : def.label;
-    const help = HELP[key] ?? (def.messages?.help ? intl.formatMessage(def.messages.help) : def.help);
+    const noAllowlistApps = key === 'restrictAppUseToAssigned' && !hasAssignedInstallApp;
+    const help = noAllowlistApps
+      ? intl.formatMessage(APP_USE_ALLOWLIST_EMPTY_MESSAGE)
+      : HELP[key] ?? (def.messages?.help ? intl.formatMessage(def.messages.help) : def.help);
+    const fieldDisabled = off || (noAllowlistApps && draft[key] !== true);
     // The PIN callout asks for a new PIN, which a disabled row (kiosk off) cannot take; the nav still flags it.
     const showPinWarn = key === 'password' && pinWarn != null && (readOnly || !off);
     return (
@@ -687,7 +699,7 @@ function Editor({
             </>
           ) : undefined
         }
-        disabled={off}
+        disabled={fieldDisabled}
         divider={opts.divider}
         className={def.type === 'textarea' ? 'v2-cfged-row--wide' : undefined}
         below={
@@ -914,6 +926,8 @@ function Editor({
     <FormattedMessage id="configs.editor.blocked.uploading" defaultMessage="The background image is still uploading." />
   ) : !appsReady ? (
     <FormattedMessage id="configs.editor.blocked.appsLoading" defaultMessage="The assigned apps haven’t loaded." />
+  ) : invalidAppUseAllowlist ? (
+    <FormattedMessage id="configs.editor.blocked.appUseAllowlist" defaultMessage="Assign at least one app for installation or switch off this policy." />
   ) : undefined;
 
   // Duplicate = the server copy (PUT /configurations/copy), the same path as the list's Duplicate: it copies every
@@ -923,7 +937,7 @@ function Editor({
       size="lg"
       variant="primary"
       onClick={requestSave}
-      disabled={!appsReady || backgroundUploading}
+      disabled={!appsReady || backgroundUploading || invalidAppUseAllowlist}
       disabledReason={saveBlocked}
       pending={busy}
       pendingLabel="Creating…"
@@ -1186,7 +1200,7 @@ function Editor({
             saveLabel={isNew ? 'Create configuration' : 'Save and apply'}
             busy={busy}
             busyLabel={isNew ? 'Creating…' : 'Saving…'}
-            saveDisabled={!appsReady || backgroundUploading}
+            saveDisabled={!appsReady || backgroundUploading || invalidAppUseAllowlist}
             saveDisabledReason={saveBlocked}
           />
         )}
@@ -1202,7 +1216,7 @@ function Editor({
       <KioskConfirmModal
         keys={confirmKeys}
         count={deviceCount}
-        saveDisabled={backgroundUploading}
+        saveDisabled={backgroundUploading || invalidAppUseAllowlist}
         saveDisabledReason={saveBlocked}
         onCancel={() => setConfirmKeys(null)}
         onConfirm={() => {

@@ -8,6 +8,7 @@ import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.Configuration;
 import com.hmdm.persistence.domain.Device;
 import com.hmdm.rest.json.agent.DesiredAppPermissions;
+import com.hmdm.rest.json.agent.DesiredAppAccess;
 import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.util.AgentCapabilityTokens;
 import com.hmdm.util.ConfigReconcileDecision;
@@ -132,9 +133,8 @@ public class ConfigReconciler {
     }
 
     /**
-     * The document as this device receives it. An agent without {@code app.runtimePermissions} gets it without the
-     * appPermissions section, under the revision of what it gets: it can't apply the rules, and must not be sent the
-     * same document again and again for reporting a revision it never had.
+     * The document as this device receives it. Optional sections are removed when the agent does not advertise their
+     * capability, and the revision is rebuilt to match what it receives.
      */
     DesiredConfig currentDocument(Device device, Set<String> deviceTokens) {
         return forAgent(currentDocument(device), deviceTokens);
@@ -142,11 +142,28 @@ public class ConfigReconciler {
 
     /** {@code doc} as an agent with {@code deviceTokens} receives it ({@link #currentDocument(Device, Set)}). */
     private static DesiredConfig forAgent(DesiredConfig doc, Set<String> deviceTokens) {
-        if (doc != null && doc.getAppPermissions() != null && !managesAppPermissions(deviceTokens)) {
-            doc.setAppPermissions(null);
+        if (doc != null && ((doc.getAppPermissions() != null && !managesAppPermissions(deviceTokens))
+                || (doc.getAppAccess() != null && !managesAppAccess(deviceTokens)))) {
+            if (!managesAppPermissions(deviceTokens)) doc.setAppPermissions(null);
+            if (!managesAppAccess(deviceTokens)) doc.setAppAccess(null);
             doc.setRevision(DesiredConfigBuilder.revision(doc));
         }
         return doc;
+    }
+
+    /** An agent without package suspension cannot apply this section. */
+    public static boolean appAccessUnsupported(DesiredConfig doc, Set<String> deviceTokens,
+                                               String appliedRevision) {
+        if (doc == null || appliedRevision == null || !hasAppAccessItCantApply(doc, deviceTokens)) return false;
+        return appliedRevision.equals(revisionForAgent(doc, deviceTokens));
+    }
+
+    private static boolean hasAppAccessItCantApply(DesiredConfig doc, Set<String> deviceTokens) {
+        return doc.getAppAccess() != null && doc.getAppAccess().isEnabled() && !managesAppAccess(deviceTokens);
+    }
+
+    private static boolean managesAppAccess(Set<String> deviceTokens) {
+        return AgentCapabilityTokens.isAllowed(DesiredConfigBuilder.APP_ACCESS_CAPABILITY, deviceTokens);
     }
 
     /**
@@ -160,23 +177,12 @@ public class ConfigReconciler {
     public static boolean appPermissionsUnsupported(DesiredConfig doc, Set<String> deviceTokens,
                                                     String appliedRevision) {
         if (doc == null || appliedRevision == null || !hasRulesItCantApply(doc, deviceTokens)) return false;
-        return appliedRevision.equals(revisionWithout(doc));
+        return appliedRevision.equals(revisionForAgent(doc, deviceTokens));
     }
 
     private static boolean hasRulesItCantApply(DesiredConfig doc, Set<String> deviceTokens) {
         return doc.getAppPermissions() != null && !doc.getAppPermissions().isEmpty()
                 && !managesAppPermissions(deviceTokens);
-    }
-
-    /** The revision of {@code doc} without its app permission section; {@code doc} is left as it was. */
-    private static String revisionWithout(DesiredConfig doc) {
-        List<DesiredAppPermissions> rules = doc.getAppPermissions();
-        doc.setAppPermissions(null);
-        try {
-            return DesiredConfigBuilder.revision(doc);
-        } finally {
-            doc.setAppPermissions(rules);
-        }
     }
 
     private static boolean managesAppPermissions(Set<String> deviceTokens) {
@@ -194,8 +200,34 @@ public class ConfigReconciler {
     public static String statusRevision(DesiredConfig doc, Set<String> deviceTokens) {
         if (doc == null) return null;
         List<DesiredAppPermissions> rules = doc.getAppPermissions();
-        if (rules == null || !rules.isEmpty() || managesAppPermissions(deviceTokens)) return doc.getRevision();
-        return revisionWithout(doc);
+        boolean stripPermissions = rules != null && rules.isEmpty() && !managesAppPermissions(deviceTokens);
+        // A disabled section is still stripped for agents without this capability, so the status revision must
+        // describe the same document they were actually sent. Only an enabled section is an unsupported policy.
+        boolean stripAccess = doc.getAppAccess() != null && !managesAppAccess(deviceTokens);
+        if (!stripPermissions && !stripAccess) return doc.getRevision();
+        return revisionWithout(doc, stripPermissions, stripAccess);
+    }
+
+    /** Revision of the document after removing only sections this agent cannot apply. */
+    private static String revisionForAgent(DesiredConfig doc, Set<String> deviceTokens) {
+        List<DesiredAppPermissions> permissions = doc.getAppPermissions();
+        DesiredAppAccess access = doc.getAppAccess();
+        boolean stripPermissions = permissions != null && !managesAppPermissions(deviceTokens);
+        boolean stripAccess = hasAppAccessItCantApply(doc, deviceTokens);
+        return revisionWithout(doc, stripPermissions, stripAccess);
+    }
+
+    private static String revisionWithout(DesiredConfig doc, boolean stripPermissions, boolean stripAccess) {
+        List<DesiredAppPermissions> permissions = doc.getAppPermissions();
+        DesiredAppAccess access = doc.getAppAccess();
+        if (stripPermissions) doc.setAppPermissions(null);
+        if (stripAccess) doc.setAppAccess(null);
+        try {
+            return DesiredConfigBuilder.revision(doc);
+        } finally {
+            doc.setAppPermissions(permissions);
+            doc.setAppAccess(access);
+        }
     }
 
     /**
@@ -305,6 +337,8 @@ public class ConfigReconciler {
          * ({@link #appPermissionsUnsupported}): sending it again changes nothing.
          */
         APP_PERMISSIONS_UNSUPPORTED,
+        /** The device applied all but its application-use allowlist, which its agent cannot enforce. */
+        APP_ACCESS_UNSUPPORTED,
         /** The device's agent can't apply configurations. */
         UNSUPPORTED,
         /** The device has no configuration. */
@@ -334,6 +368,7 @@ public class ConfigReconciler {
         com.hmdm.persistence.domain.DeviceState state = commandDAO.getState(number);
         String applied = state == null ? null : state.getAppliedConfigRevision();
         boolean rulesUnsupported = appPermissionsUnsupported(full, tokens, applied);
+        boolean appAccessNotSupported = appAccessUnsupported(full, tokens, applied);
         DesiredConfig doc = forAgent(full, tokens);
         String agentVersion = state == null ? null : state.getAgentVersion();
         boolean agentChanged = state != null
@@ -342,7 +377,8 @@ public class ConfigReconciler {
         boolean open = commandDAO.hasOpenOfType(number, DesiredConfigBuilder.COMMAND_TYPE);
         if (ConfigReconcileDecision.decideRetry(tokens, doc.getRevision(), applied, open, agentChanged)
                 != ConfigReconcileDecision.Action.ENQUEUE) {
-            return open ? Retry.ALREADY_QUEUED : rulesUnsupported ? Retry.APP_PERMISSIONS_UNSUPPORTED : Retry.IN_SYNC;
+            return open ? Retry.ALREADY_QUEUED : rulesUnsupported ? Retry.APP_PERMISSIONS_UNSUPPORTED
+                    : appAccessNotSupported ? Retry.APP_ACCESS_UNSUPPORTED : Retry.IN_SYNC;
         }
         if (!enqueue(number, doc, agentVersion, now)) return Retry.ALREADY_QUEUED;
         logger.info("config.apply queued for {} by Retry apply (revision {} -> {})", number, applied, doc.getRevision());

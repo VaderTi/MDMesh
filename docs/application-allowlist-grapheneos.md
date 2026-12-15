@@ -1,6 +1,6 @@
 # Application allowlist on GrapheneOS: investigation notes
 
-Status: implementation in progress. This records findings, device observations, and the current delivery boundary.
+Status: implementation in progress; device QA is still required. This records findings, implementation boundaries, and verification steps.
 
 ## Product requirement under consideration
 
@@ -16,33 +16,29 @@ The original request was to prevent app installation outside kiosk mode, includi
 
 - `DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY` is device-wide but does not block registered app stores.
 - Android 17 QPR2 / minor SDK 37.2 adds `DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES`. It blocks registered app stores and their installations, but the API reference still allows privileged installers explicitly trusted by the system. It selects sources, not package names.
-- `DevicePolicyManager.addUserRestrictionGlobally()` is the API for setting a restriction across users. The actual acceptance and enforcement of the 37.2 key by the target GrapheneOS build must be verified. Do not report global success unless both users show the effective restriction.
+- The Device Owner applies the restriction through its admin-scoped `DevicePolicyManager.addUserRestriction()` API. Android's Device Owner policy determines whether this key is global. The actual acceptance and enforcement of the 37.2 key by the target GrapheneOS build must be verified. Do not report global success unless both users show the effective restriction.
 - `DISALLOW_INSTALL_APPS` is the broad restriction, but Android documents that it also prevents Device Owners and Profile Owners from installing apps. This conflicts with MDMesh `app.install` and agent/app updates while enabled.
 - Temporarily clearing `DISALLOW_INSTALL_APPS` for MDMesh installation creates a window in which other installers are also allowed. It is not a per-installer exception.
 
 ### Restricting app use
 
-- `DevicePolicyManager.setPackagesSuspended()` prevents a package from starting activities and hides its notifications. Some critical packages, including the active launcher and required package installer/verifier, cannot be suspended.
+- `DevicePolicyManager.setPackagesSuspended()` (API 24+) prevents a package from starting activities and hides its notifications. Some critical packages, including the active launcher and required package installer/verifier, cannot be suspended.
 - The API is scoped to the user making the call. A Device Owner in User 0 must not be assumed to suspend packages for other users. The target device has an MDMesh Profile Owner in User 10, which may permit separately managed operations there.
-- This device's actual topology offers a possible non-OS-fork design: use the DO instance for Owner and a Profile Owner instance in each secondary user to reconcile that user's own app allowlist. This works only if every managed user is provisioned with the agent as a PO and receives the right policy. The current server/device identity and capability model must be checked before assuming multiple per-user agents can share one physical-device configuration; current capability collection explicitly gates app management on `isDeviceOwner`.
+- Each Android user needs its own agent enrollment/device record and a copy of the configuration. The DO in User 0 and PO in a secondary user each reconcile packages only in their own user. The enrollment token selects a configuration; issue one token per managed user with the same configuration. This is per-user enforcement, not one global suspension command.
 - `setApplicationHidden()` makes an app unavailable while keeping its package/data, but it is also a post-install action and must be checked per user.
 - PackageInstaller session callbacks may observe sessions, but a caller cannot abandon a session owned by another installer. `ACTION_PACKAGE_ADDED` arrives after installation, so package-event handling is remediation, not pre-install enforcement.
 - GrapheneOS's “User-installed apps can be disabled” feature prevents a disabled installed app from running while preserving its data; it does not prevent installation. GrapheneOS also has a separate Owner control for disabling app installation by secondary users.
 
-## Current MDMesh implementation
+### App-use allowlist implementation
 
-- The Android agent is currently configured with `compileSdk = 36`, `targetSdk = 36`, `minSdk = 28`. The restriction is sent by its stable string key; runtime support is gated by major/minor SDK version. Target SDK need not be raised solely for `addUserRestrictionGlobally()` because current target 36 is already above API 34.
-- `agent-android/app/src/main/kotlin/com/mdmesh/agent/service/PackageEventReceiver.kt` currently records package add/remove telemetry; it does not enforce an allowlist.
-- `agent-android/core/src/main/kotlin/com/mdmesh/core/install/InstallManager.kt` installs MDMesh-delivered APKs through `PackageInstaller` sessions.
-- Current config app reconciliation manages desired installations, but that does not by itself make the list an execution allowlist.
-
-## Current implementation change
-
-- Configuration policy `appInstallSources` is being added. `false` requests the Android 17 QPR2 global restriction that blocks user-controlled stores and sideloading; `true` clears MDMesh's restriction; an omitted value leaves the policy unmanaged.
-- The restriction is advertised only by a Device Owner agent in User 0 on Android SDK 37.2 or newer.
-- The agent's `app.install` handler now checks that it is running as Device Owner in User 0 before invoking PackageInstaller.
-- These controls govern installation sources and install target. They do **not** yet suspend previously installed applications outside the app allowlist. Full runtime allowlist enforcement, especially in secondary users, remains separate work.
-- It is still unverified whether this GrapheneOS build permits MDMesh PackageInstaller sessions while the source restriction is active. Do not enable this configuration on the working phone until that device test is performed.
+- A configuration can opt into restricting app use to packages assigned to that configuration with the `Install` action.
+- Protocol 1.15 carries the optional `appAccess` section (`enabled`, `allowedPackages`). The server derives allowed packages from configuration applications whose action is `Install`; the list is distinct from kiosk's launcher allowlist.
+- Agents advertise `packageAccess.suspendPackages` independently of device-wide app-management capabilities. The server strips `appAccess` for agents without this capability and exposes an `appAccessUnsupported` status.
+- The section is per-user. Each managed Owner/Profile Owner agent instance must receive the configuration to enforce the same package policy in its own user. This does not make the Device Owner's suspension global.
+- Empty enabled lists are rejected without changing package state; the console must also prevent saving that configuration. Turning the setting off releases packages MDMesh previously suspended.
+- The agent suspends non-system installed apps outside the allowlist, then reconciles again on package add/remove events and config re-apply after boot. System apps and packages the OS refuses to suspend remain available; the feature does not promise that every visible package can be blocked.
+- Suspension happens after installation. It does not cancel another installer's session or close the brief gap before the package-added event is handled. The `appInstallSources` restriction is a separate install-source control.
+- Local state tracks packages MDMesh suspended so disabling the option only requests release of that set. Partial Android failures are reported on the `appAccess` outcome and retried by config reconciliation.
 
 ## Target-device baseline
 
@@ -61,14 +57,15 @@ Using the Android shell package manager, `com.mdmesh.notificationrules` was temp
 
 This confirms that the OS package state is per-user and that suspension is reversible. It does not prove Device Owner/Profile Owner API authorization, because the test command ran as ADB shell rather than through the MDMesh DPC.
 
-## Next device checks
+## Device QA checklist
 
-1. Through the MDMesh DO in User 0, set and clear the 37.2 restriction with the explicit global DPM API; read effective state in Owner and User 10.
-2. Repeat through the Profile Owner in User 10 only if the policy/API design needs profile-local control; capture ownership and policy results separately.
-3. Through the actual DPC API, suspend and unsuspend one noncritical test package in each user; verify that one user's operation leaves the other unchanged and that critical packages are rejected/reported.
-4. Verify how each PO/DO agent instance enrolls and reports capabilities, and how the server maps per-user policies to the physical device.
-5. Try a harmless test APK from Files/browser, Play, GrapheneOS App Store, Aurora/F-Droid, ADB, and MDMesh `app.install` with each restriction mode. Record whether install, update, and launch are blocked separately.
-6. Test new package detection, app launch race, reboot/reconciliation, Owner and secondary user switch, and GrapheneOS “Install available apps”.
+1. Issue separate enrollment tokens for Owner and User 10, selecting the same configuration. Confirm two device rows with separate capabilities and config results.
+2. Turn on the setting with one harmless user app assigned. Confirm only unassigned user apps suspend in each enrolled user and approved apps remain launchable.
+3. Confirm system apps, the active launcher, Settings, package installer, and the MDMesh agent remain available, as designed.
+4. Install a harmless unassigned test APK in each user. Verify it is suspended after package-added reconciliation; test whether a launch can race ahead of the receiver.
+5. Assign the test app and sync: it should resume. Remove it from the allowlist and sync: it should suspend again. Turn the setting off: only MDMesh-managed suspensions should be released.
+6. Reboot, switch users, repeat enrollment/capability/status checks, and test GrapheneOS “Install available apps”.
+7. Test app installation sources separately (Files/browser, Play, Aurora/F-Droid, ADB, MDMesh `app.install`); record install, update, and launch results independently.
 
 ## References
 

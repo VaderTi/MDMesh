@@ -48,6 +48,11 @@
           "items": { "type": "string" },
           "description": "e.g. silentInstall, silentUninstall, splitApk, fdroidCatalog"
         },
+        "packageAccess": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Per-user package access policy abilities, e.g. suspendPackages. Separate from appManagement so a Profile Owner can advertise local app suspension without claiming device-wide install management."
+        },
         "device": {
           "type": "array",
           "items": { "type": "string" },

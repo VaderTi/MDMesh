@@ -118,11 +118,12 @@ fun standardSections(
     appPermissions: AppRuntimePermissions,
     grantLock: PermissionGrantLock,
     installs: PendingInstalls,
+    appAccess: AppAccessSection? = null,
 ): List<ConfigSection> = listOf(
     LocationSection(setLocationMode),
     ConnectivitySection(setPowerMode),
     AppPermissionsSection(store, appPermissions, grantLock, installs),
-)
+) + listOfNotNull(appAccess)
 
 /**
  * Runs one section of the document. One that throws (a storage error in the kiosk state, a policy's own bug) is

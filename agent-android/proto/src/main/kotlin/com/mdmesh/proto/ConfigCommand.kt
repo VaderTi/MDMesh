@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
  *
  * @property revision sha256 of the canonical document; reported back as `appliedConfigRevision` once applied.
  * @property policies only the keys the configuration manages (true = allowed/enabled).
+ * @property appAccess optional (1.15) per-user app execution allowlist; disabled releases MDMesh suspensions.
  * @property kiosk present = ensure kiosk with this payload; absent = the configuration does not assert kiosk
  *   (exit only if the previously applied configuration did — see ConfigApplier).
  * @property location capture cadence (`passive`, `active`, or `off` since 1.4), see [DeviceAction.LOCATION_MODE].
@@ -24,6 +25,14 @@ data class ConfigApplyPayload(
     val connectivity: ConfigConnectivity? = null,
     /** Null = server does not manage app permissions; empty = deliberately release all earlier overrides. */
     val appPermissions: List<ConfigAppPermissions>? = null,
+    /** Optional per-user execution allowlist. Null leaves prior state alone; disabled releases MDMesh suspensions. */
+    val appAccess: ConfigAppAccess? = null,
+)
+
+@Serializable
+data class ConfigAppAccess(
+    val enabled: Boolean = false,
+    val allowedPackages: List<String> = emptyList(),
 )
 
 @Serializable
@@ -43,7 +52,7 @@ data class ConfigAppPermissions(
 @Serializable
 data class ConfigApplyResult(
     val revision: String,
-    /** keys: `policies.<key>`, `kiosk`, `location`, `connectivity` → [ConfigOutcome] strings. */
+    /** keys: `policies.<key>`, `kiosk`, `location`, `connectivity`, `appAccess` → [ConfigOutcome] strings. */
     val outcomes: Map<String, String>,
 )
 

@@ -14,6 +14,7 @@ import com.hmdm.rest.json.agent.DesiredKioskFeatures;
 import com.hmdm.rest.json.agent.DesiredKioskTheme;
 import com.hmdm.rest.json.agent.DesiredLocation;
 import com.hmdm.rest.json.agent.DesiredAppPermissions;
+import com.hmdm.rest.json.agent.DesiredAppAccess;
 import com.hmdm.persistence.domain.ManagedAppPermission;
 
 import java.nio.charset.StandardCharsets;
@@ -44,6 +45,8 @@ public final class DesiredConfigBuilder {
     public static final String CAPABILITY = "device.configApply";
     /** Agent support token for the optional per-app runtime permission document section. */
     public static final String APP_PERMISSIONS_CAPABILITY = "app.runtimePermissions";
+    /** Agent support token for per-user app suspension and allowlist reconciliation. */
+    public static final String APP_ACCESS_CAPABILITY = "packageAccess.suspendPackages";
     public static final String POLICY_PREFIX = "policies.";
     public static final String KEY_KIOSK = "kiosk";
     public static final String KEY_LOCATION = "location";
@@ -83,10 +86,24 @@ public final class DesiredConfigBuilder {
             d.setConnectivity(c);
         }
         d.setAppPermissions(appPermissions(cfg, appList));
+        d.setAppAccess(appAccess(cfg, appList));
         // Last, once core's sections are built from cfg, so a contributor can't change them.
         contribute(policies, cfg, Collections.unmodifiableList(appList), contributors);
         d.setRevision(revision(d));
         return d;
+    }
+
+    private static DesiredAppAccess appAccess(Configuration cfg, List<Application> apps) {
+        if (cfg.getRestrictAppUseToAssigned() == null) return null;
+        Set<String> packages = new TreeSet<String>();
+        for (Application app : apps) {
+            if (app != null && app.getAction() == ACTION_INSTALL && app.getPkg() != null
+                    && !app.getPkg().trim().isEmpty()) packages.add(app.getPkg().trim());
+        }
+        DesiredAppAccess access = new DesiredAppAccess();
+        access.setEnabled(Boolean.TRUE.equals(cfg.getRestrictAppUseToAssigned()));
+        access.setAllowedPackages(cfg.getRestrictAppUseToAssigned() ? new ArrayList<String>(packages) : Collections.emptyList());
+        return access;
     }
 
     private static List<DesiredAppPermissions> appPermissions(Configuration cfg, List<Application> apps) {

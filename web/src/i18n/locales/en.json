@@ -45,6 +45,21 @@
   "config.allowExternalAppInstalls.label": {
     "defaultMessage": "Install apps outside MDMesh"
   },
+  "config.restrictAppUseToAssigned.help": {
+    "defaultMessage": "Suspends installed user apps not assigned to this configuration. Add allowed apps in Apps; system apps and essential Android components remain available. Each Android user needs its own enrolled agent device record."
+  },
+  "config.restrictAppUseToAssigned.empty": {
+    "defaultMessage": "Assign at least one app for installation in Apps before enabling this policy."
+  },
+  "config.restrictAppUseToAssigned.label": {
+    "defaultMessage": "Allow only assigned apps to run"
+  },
+  "device.config.appAccessUnsupported.text": {
+    "defaultMessage": "The device applied <b>{name}</b> except its app-use allowlist. This agent cannot suspend apps that are not assigned to the configuration. Update the agent (<updates>Settings → Updates</updates>) to enforce it."
+  },
+  "device.config.appAccessUnsupported.title": {
+    "defaultMessage": "App allowlist not enforced"
+  },
   "configs.appPicker.blocked.noApp": {
     "defaultMessage": "Pick at least one app."
   },
@@ -53,6 +68,9 @@
   },
   "configs.editor.blocked.appsLoading": {
     "defaultMessage": "The assigned apps haven’t loaded."
+  },
+  "configs.editor.blocked.appUseAllowlist": {
+    "defaultMessage": "Assign at least one app for installation or switch off this policy."
   },
   "configs.editor.blocked.uploading": {
     "defaultMessage": "The background image is still uploading."
@@ -110,6 +128,9 @@
   },
   "device.retryApply.appPermissionsUnsupported": {
     "defaultMessage": "The device applied all but the app permission rules, which its agent can’t apply. Sending it again changes nothing."
+  },
+  "device.retryApply.appAccessUnsupported": {
+    "defaultMessage": "The device agent cannot suspend apps outside the allowlist. Sending the configuration again changes nothing; update the agent."
   },
   "device.retryApply.buildFailed": {
     "defaultMessage": "The configuration can’t be built. See the server log.",

@@ -146,6 +146,7 @@ public interface ConfigurationMapper {
             "wifiRadio=#{wifiRadio}, " +
             "locationServices=#{locationServices}, " +
             "allowExternalAppInstalls=#{allowExternalAppInstalls}, " +
+            "restrictAppUseToAssigned=#{restrictAppUseToAssigned}, " +
             "kioskLockVolume=#{kioskLockVolume}, " +
             "connectivityMode=#{connectivityMode}, " +
             "backgroundImageFileId=#{backgroundImageFileId}, " +
