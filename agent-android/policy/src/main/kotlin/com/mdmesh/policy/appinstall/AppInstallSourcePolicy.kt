@@ -18,6 +18,7 @@ package com.mdmesh.policy.appinstall
 
 import android.os.Build
 import android.os.Process
+import android.os.UserManager
 import com.mdmesh.policy.PolicyOutcome
 import com.mdmesh.policy.ReleasablePolicy
 import com.mdmesh.policy.TogglePolicy
@@ -33,28 +34,42 @@ class AppInstallSourcePolicy internal constructor(
 
     override fun isSupported() = access.isDeviceOwnerInOwnerUser() && access.supportsRestriction()
 
-    /** enabled=true allows external sources; false blocks them globally. */
-    override fun setEnabled(enabled: Boolean): PolicyOutcome = runCatching {
-        access.setBlocked(!enabled)
-        when {
-            access.isBlockedForCurrentUser() == !enabled -> PolicyOutcome.Applied
-            else -> PolicyOutcome.Deferred("Android did not confirm the app-install restriction for this user")
+    /** enabled=true allows external sources; false requests both install-source restrictions. */
+    override fun setEnabled(enabled: Boolean): PolicyOutcome {
+        val failures = mutableListOf<String>()
+        val unconfirmed = mutableListOf<String>()
+        for (key in RESTRICTIONS) {
+            runCatching {
+                access.setBlocked(key, !enabled)
+                if (access.isBlockedForCurrentUser(key) != !enabled) unconfirmed.add(key)
+            }.onFailure { failures.add("$key: ${it.message ?: it.javaClass.simpleName}") }
         }
-    }.getOrElse { PolicyOutcome.Failed(it.message ?: "appInstallSources policy failed") }
+        return when {
+            failures.isNotEmpty() -> PolicyOutcome.Failed(failures.joinToString("; "))
+            unconfirmed.isNotEmpty() -> PolicyOutcome.Deferred(
+                "Android did not confirm the app-install restriction for this user: ${unconfirmed.joinToString()}",
+            )
+            else -> PolicyOutcome.Applied
+        }
+    }
 
     override fun release(): PolicyOutcome = setEnabled(true)
 
     interface Access {
         fun isDeviceOwnerInOwnerUser(): Boolean
         fun supportsRestriction(): Boolean
-        fun setBlocked(blocked: Boolean)
-        fun isBlockedForCurrentUser(): Boolean
+        fun setBlocked(key: String, blocked: Boolean)
+        fun isBlockedForCurrentUser(key: String): Boolean
     }
 
     companion object {
         const val CAPABILITY_KEY = "appInstallSources"
         const val MIN_ANDROID_MAJOR = 37
         const val MIN_MINOR_SDK = 2
+        internal val RESTRICTIONS = listOf(
+            UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES,
+            UserRestrictions.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES,
+        )
 
         fun create(handle: DpmHandle): AppInstallSourcePolicy? {
             val access = DpmAccess(handle)
@@ -78,13 +93,8 @@ class AppInstallSourcePolicy internal constructor(
             },
         )
 
-        override fun setBlocked(blocked: Boolean) {
-            val key = UserRestrictions.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES
-            handle.writes.restriction(key, blocked)
-        }
+        override fun setBlocked(key: String, blocked: Boolean) = handle.writes.restriction(key, blocked)
 
-        override fun isBlockedForCurrentUser(): Boolean = handle.users.userRestrictions.getBoolean(
-            UserRestrictions.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES,
-        )
+        override fun isBlockedForCurrentUser(key: String): Boolean = handle.users.userRestrictions.getBoolean(key)
     }
 }
