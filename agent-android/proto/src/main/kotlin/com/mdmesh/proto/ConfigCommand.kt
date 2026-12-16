@@ -27,6 +27,8 @@ data class ConfigApplyPayload(
     val appPermissions: List<ConfigAppPermissions>? = null,
     /** Optional per-user execution allowlist. Null leaves prior state alone; disabled releases MDMesh suspensions. */
     val appAccess: ConfigAppAccess? = null,
+    /** Packages that should be absent from this user's device configuration. */
+    val appUninstallPackages: List<String> = emptyList(),
 )
 
 @Serializable

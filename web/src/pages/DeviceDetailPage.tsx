@@ -250,6 +250,10 @@ const retryMessages = defineMessages({
     id: 'device.retryApply.appAccessUnsupported',
     defaultMessage: 'The device agent cannot suspend apps outside the allowlist. Sending the configuration again changes nothing; update the agent.',
   },
+  appUninstallUnsupported: {
+    id: 'device.retryApply.appUninstallUnsupported',
+    defaultMessage: 'The device agent cannot enforce app uninstall rules. Update the agent before applying this configuration.',
+  },
 });
 
 const configAppsMessages = defineMessages<{ someNotQueued: NoMessageValues; notQueued: { failed: number } }>({
@@ -703,6 +707,8 @@ export function DeviceDetailPage() {
         toast.push('warn', intl.formatMessage(retryMessages.notSent), intl.formatMessage(retryMessages.appPermissionsUnsupported));
       else if (result === 'appAccessUnsupported')
         toast.push('warn', intl.formatMessage(retryMessages.notSent), intl.formatMessage(retryMessages.appAccessUnsupported));
+      else if (result === 'appUninstallUnsupported')
+        toast.push('warn', intl.formatMessage(retryMessages.notSent), intl.formatMessage(retryMessages.appUninstallUnsupported));
       else if (result === 'buildFailed')
         toast.push('err', intl.formatMessage(retryMessages.notSent), intl.formatMessage(retryMessages.buildFailed));
       else if (connected === false) toast.push('warn', ...notConnected(intl, number, 'command', powerMode));

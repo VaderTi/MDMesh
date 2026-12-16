@@ -158,6 +158,41 @@ public class ConfigReconcilerPermissionCapabilityTest {
     }
 
     @Test
+    public void uninstallIsOnlySentToAgentsAdvertisingCapability() {
+        Configuration configuration = new Configuration();
+        configuration.setId(7); configuration.setCustomerId(1);
+        Application app = new Application();
+        app.setId(4); app.setPkg("org.example.remove"); app.setAction(DesiredConfigBuilder.ACTION_UNINSTALL);
+        ConfigReconciler reconciler = new ConfigReconciler(
+                new FakeUnsecureDAO(configuration, Collections.singletonList(app), Collections.emptyList()),
+                null, Fakes.noExtensionPoints());
+        DesiredConfig full = reconciler.statusDocument(device());
+        Set<String> oldAgent = Collections.singleton(DesiredConfigBuilder.CAPABILITY);
+        Set<String> capable = new java.util.HashSet<String>(java.util.Arrays.asList(
+                DesiredConfigBuilder.CAPABILITY, DesiredConfigBuilder.APP_UNINSTALL_CAPABILITY));
+        DesiredConfig oldDocument = reconciler.currentDocument(device(), oldAgent);
+        assertNull(oldDocument.getAppUninstallPackages());
+        assertNotEquals(ConfigReconciler.statusRevision(full, oldAgent), oldDocument.getRevision());
+        assertTrue(ConfigReconciler.appUninstallUnsupported(full, oldAgent, oldDocument.getRevision()));
+        assertEquals(Collections.singletonList("org.example.remove"),
+                reconciler.currentDocument(device(), capable).getAppUninstallPackages());
+    }
+
+    @Test
+    public void oldAgentWithNoUninstallRulesCanStillBeInSync() {
+        Configuration configuration = new Configuration();
+        configuration.setId(7); configuration.setCustomerId(1);
+        ConfigReconciler reconciler = new ConfigReconciler(
+                new FakeUnsecureDAO(configuration, Collections.emptyList(), Collections.emptyList()),
+                null, Fakes.noExtensionPoints());
+        DesiredConfig full = reconciler.statusDocument(device());
+        Set<String> oldAgent = Collections.singleton(DesiredConfigBuilder.CAPABILITY);
+        String applied = reconciler.currentDocument(device(), oldAgent).getRevision();
+        assertEquals(applied, ConfigReconciler.statusRevision(full, oldAgent));
+        assertFalse(ConfigReconciler.appUninstallUnsupported(full, oldAgent, applied));
+    }
+
+    @Test
     public void appUseAllowlistIsSentOnlyToAgentsWithPerUserPackageSuspension() {
         Configuration configuration = new Configuration();
         configuration.setId(7);

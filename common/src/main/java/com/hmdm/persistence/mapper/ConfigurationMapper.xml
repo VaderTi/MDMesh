@@ -122,10 +122,10 @@
                configurationApplications.longTap AS longTap,
                cap.skipVersionCheck AS skipVersion
         FROM applications
-        INNER JOIN applicationVersions AS latestAppVersion ON latestAppVersion.applicationId = applications.id AND latestAppVersion.id=applications.latestversion
+        LEFT JOIN applicationVersions AS latestAppVersion ON latestAppVersion.applicationId = applications.id AND latestAppVersion.id=applications.latestversion
         INNER JOIN customers ON customers.id = applications.customerId
-        INNER JOIN applicationVersions ON applicationVersions.applicationId = applications.id
-        LEFT JOIN ${tempTable} configurationApplications ON applicationVersions.id = configurationApplications.applicationVersionId AND configurationApplications.configurationId = #{id}
+        LEFT JOIN applicationVersions ON applicationVersions.applicationId = applications.id
+        LEFT JOIN ${tempTable} configurationApplications ON configurationApplications.applicationId = applications.id AND (applicationVersions.id = configurationApplications.applicationVersionId OR (configurationApplications.applicationVersionId IS NULL AND (applicationVersions.id = COALESCE(applications.latestVersion, (SELECT MIN(v.id) FROM applicationVersions v WHERE v.applicationId = applications.id)) OR applicationVersions.id IS NULL))) AND configurationApplications.configurationId = #{id}
         LEFT JOIN configurationApplicationParameters cap ON applications.id = cap.applicationId AND cap.configurationId = #{id}
         WHERE (applications.customerId=#{customerId}
            OR customers.master
@@ -138,6 +138,8 @@
                       AND apps2.pkg = applications.pkg
                       AND ver2.version = applicationVersions.version
                 ))
+          AND (latestAppVersion.id IS NOT NULL OR configurationApplications.action = 4)
+          AND (applicationVersions.id IS NOT NULL OR configurationApplications.action = 4)
           AND (configurationApplications.id IS NULL AND applicationversions.id=applications.latestversion OR NOT configurationApplications.id IS NULL)
     </select>
 
@@ -166,14 +168,16 @@
                    ELSE NULL
                END AS skipVersion
         FROM applications
-        INNER JOIN applicationVersions AS latestAppVersion ON latestAppVersion.applicationId = applications.id AND latestAppVersion.id=applications.latestversion
+        LEFT JOIN applicationVersions AS latestAppVersion ON latestAppVersion.applicationId = applications.id AND latestAppVersion.id=applications.latestversion
         INNER JOIN customers ON customers.id = applications.customerId
-        INNER JOIN applicationVersions ON applicationVersions.applicationId = applications.id
-        JOIN ${caTableName} ON applicationVersions.id = ${caTableName}.applicationVersionId AND ${caTableName}.configurationId = #{id}
+        JOIN ${caTableName} ON ${caTableName}.applicationId = applications.id AND ${caTableName}.configurationId = #{id}
+        LEFT JOIN applicationVersions ON applicationVersions.id = ${caTableName}.applicationVersionId AND applicationVersions.applicationId = applications.id
         LEFT JOIN configurationapplicationparameters cap ON cap.applicationId = applications.id AND cap.configurationId = #{id}
         LEFT JOIN icons ON icons.id = applications.iconId
         LEFT JOIN uploadedFiles ON uploadedFiles.id = icons.fileId
-        WHERE applications.customerId=#{customerId}
+        WHERE (latestAppVersion.id IS NOT NULL OR ${caTableName}.action = 4)
+          AND (applicationVersions.id IS NOT NULL OR ${caTableName}.action = 4)
+          AND (applications.customerId=#{customerId}
            OR customers.master
             AND NOT EXISTS
                 (
@@ -183,7 +187,7 @@
                     WHERE apps2.customerid = #{customerId}
                       AND apps2.pkg = applications.pkg
                       AND ver2.version = applicationVersions.version
-                )
+                ))
     </select>
 
     <select id="getPlainConfigurationAppsOptimized" resultType="Application">
@@ -206,9 +210,12 @@
                    WHEN cap.skipVersionCheck IS TRUE THEN TRUE
                    ELSE NULL
                    END AS skipVersion
-        FROM applications
-                 INNER JOIN applicationVersions ON applicationVersions.applicationId = applications.id
-                 JOIN configurationApplications ON applicationVersions.id = configurationApplications.applicationVersionId AND configurationApplications.configurationId = #{id}
+        FROM configurationApplications
+                 JOIN applications ON applications.id = configurationApplications.applicationId
+                 LEFT JOIN applicationVersions ON applicationVersions.id = configurationApplications.applicationVersionId
+                     AND applicationVersions.applicationId = applications.id
                  LEFT JOIN configurationapplicationparameters cap ON cap.applicationId = applications.id AND cap.configurationId = #{id}
+        WHERE configurationApplications.configurationId = #{id}
+          AND (applicationVersions.id IS NOT NULL OR configurationApplications.action = 4)
     </select>
 </mapper>

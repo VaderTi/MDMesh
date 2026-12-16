@@ -596,6 +596,12 @@ function Editor({
       toast.push('err', 'Still loading', 'The assigned apps are still loading — try again in a moment.');
       return;
     }
+    const installs = new Set(allowed.filter((app) => app.action === 1 || app.action == null).map((app) => app.pkg?.trim()).filter(Boolean));
+    const conflict = allowed.find((app) => app.action === 4 && app.pkg?.trim() && installs.has(app.pkg.trim()));
+    if (conflict) {
+      toast.push('err', intl.formatMessage({ id: 'configuration.apps.conflict.title', defaultMessage: 'Conflicting app actions' }), intl.formatMessage({ id: 'configuration.apps.conflict.text', defaultMessage: '{pkg} is marked for both installation and uninstall. Choose one action.' }, { pkg: conflict.pkg }));
+      return;
+    }
     if (invalidAppUseAllowlist) {
       toast.push('err', 'Assign an allowed app', 'Add an app for installation or switch off “Allow only assigned apps to run”.');
       focusSection('security');
@@ -613,6 +619,9 @@ function Editor({
       focusSection(invalid.anchor);
       return;
     }
+    const newlyUninstalled = allowed.filter((app) => app.action === 4 &&
+      !(baseline.applications ?? []).some((previous) => previous.id === app.id && previous.action === 4));
+    if (newlyUninstalled.length && !window.confirm(intl.formatMessage({ id: 'configuration.apps.uninstall.confirm', defaultMessage: 'Uninstall {apps}? These apps and their data will be removed from every device using this configuration.' }, { apps: newlyUninstalled.map((app) => app.name ?? app.pkg ?? String(app.id)).join(', ') }))) return;
     // deviceCount null = unknown -> confirm anyway (fail closed); 0 = no device will re-apply.
     if (kioskKeys.length > 0 && deviceCount !== 0) {
       setConfirmKeys(kioskKeys);
@@ -967,10 +976,10 @@ function Editor({
     message = `Kiosk settings change on ${plural(deviceCount, 'device')}. ${deviceCount === 1 ? 'It re-applies' : 'They re-apply'} kiosk at the next check-in.`;
   else if (kioskKeys.length > 0 && deviceCount == null)
     message = 'Kiosk settings change on the devices that use this configuration, at their next check-in.';
-  else if (isNew) message = 'This configuration is not saved yet.';
+  else if (isNew) message = intl.formatMessage({ id: 'configuration.notSaved', defaultMessage: 'This configuration is not saved yet.' });
   else if (syncRow && syncRow.total > 0) message = syncMessage(syncRow);
   else if (wipedOnly(syncRow) > 0) message = `${wipedOnlyLine(syncRow)}.`;
-  else if (syncKnown) message = 'No device uses this configuration yet.';
+  else if (syncKnown) message = intl.formatMessage({ id: 'configuration.noDevices', defaultMessage: 'No device uses this configuration yet.' });
 
   // ---- sections ----
   // Core's cards, which its contributions render among the extensions' sections (ext/core/config.tsx).
@@ -1106,6 +1115,7 @@ function Editor({
           <p>
             “Do not install” keeps an app listed without installing it. “Remove” takes the app out of this
             configuration; it is not uninstalled from devices yet.
+            <FormattedMessage id="configuration.apps.uninstall.note" defaultMessage="“Uninstall” removes the app and its data from every device using this configuration, and removes it again if it is installed later." />
             {kioskOn ? ' “Show in kiosk” sets whether an installed app appears in the kiosk launcher.' : ''}
           </p>
         </details>

@@ -4,6 +4,7 @@
  * https://h-mdm.com
  *
  * Copyright (C) 2019 Headwind Solutions LLC (http://h-sms.com)
+ * Modified by the MDMesh contributors.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -99,7 +100,7 @@ public class ApplicationView implements Serializable {
     // 0 - do not install and hide if installed
     // 1 - install
     // 2 - do not install and remove if installed
-    @ApiModelProperty(value = "The action required to be performed by mobile device", allowableValues = "0,1,2")
+    @ApiModelProperty(value = "The action required to be performed by mobile device", allowableValues = "0,1,2,4")
     public int getAction() {
         return this.application.getAction();
     }

@@ -60,6 +60,18 @@ public class ConfigurationSnapshotPgTest {
     }
 
     @Test
+    public void uninstallWithoutAnApkVersionIsIncludedInDesiredState() throws Exception {
+        int app = DB.scalar("INSERT INTO applications (pkg, name, customerId) VALUES ('com.example.remove', 'remove', "
+                + customer + ") RETURNING id");
+        DB.sql("INSERT INTO configurationApplications (configurationId, applicationId, applicationVersionId, action) VALUES ("
+                + configuration + ", " + app + ", NULL, 4)");
+        List<Application> apps = DB.get(UnsecureDAO.class).getPlainConfigurationAppsOptimized(configuration);
+        assertEquals(1, apps.size());
+        assertEquals("com.example.remove", apps.get(0).getPkg());
+        assertEquals(4, apps.get(0).getAction());
+    }
+
+    @Test
     public void onlyAPendingCommandIsBroughtUpToDate() throws Exception {
         AgentCommandDAO dao = DB.get(AgentCommandDAO.class);
         DB.sql("INSERT INTO devices (number, customerId, configurationId, lastUpdate) VALUES ('d1', " + customer + ", "

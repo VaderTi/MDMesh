@@ -33,6 +33,7 @@ import javax.ws.rs.PUT;
 import javax.ws.rs.Path;
 import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
+import javax.ws.rs.BadRequestException;
 import javax.ws.rs.core.MediaType;
 
 import javax.inject.Named;
@@ -46,6 +47,7 @@ import com.hmdm.rest.json.*;
 import com.hmdm.security.SecurityContext;
 import com.hmdm.security.SecurityException;
 import com.hmdm.util.FileUtil;
+import com.hmdm.util.DesiredConfigBuilder;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import io.swagger.annotations.ApiParam;
@@ -569,6 +571,7 @@ public class ApplicationResource {
                        (!application.isCommon() && application.getCustomerId() != user.getCustomerId()) ||
                        configuration.getCustomerId() != user.getCustomerId();
             });
+            validateUninstallActions(request);
             logger.info("Application configurations updated by user " + SecurityContext.get().getCurrentUserName());
             Set<Integer> changed = this.applicationDAO.updateApplicationConfigurations(request);
 
@@ -580,10 +583,44 @@ public class ApplicationResource {
             configurationsUpdated(changed);
 
             return Response.OK();
+        } catch (BadRequestException e) {
+            throw e;
         } catch (Exception e) {
             logger.error("Unexpected error when updating application configurations", e);
             return Response.INTERNAL_ERROR();
         }
+    }
+
+    /** Refuse an Uninstall action when another app row for the package remains assigned to install. */
+    private void validateUninstallActions(LinkConfigurationsToAppRequest request) {
+        if (request == null || request.getConfigurations() == null) return;
+        List<ApplicationConfigurationLink> uninstall = request.getConfigurations().stream()
+                .filter(link -> link.getAction() == DesiredConfigBuilder.ACTION_UNINSTALL)
+                .collect(java.util.stream.Collectors.toList());
+        if (uninstall.isEmpty()) return;
+        Application application = applicationDAO.findById(request.getApplicationId());
+        if (application == null || application.getPkg() == null || application.getPkg().trim().isEmpty()) return;
+        String pkg = application.getPkg().trim();
+        for (ApplicationConfigurationLink link : uninstall) {
+            validateUninstallAgainstAssignments(pkg, application.getId(),
+                    configurationDAO.getConfigurationApplications(link.getConfigurationId()));
+        }
+    }
+
+    static void validateUninstallAgainstAssignments(String pkg, Integer applicationId, List<Application> assigned) {
+        if (pkg == null || pkg.trim().isEmpty() || assigned == null) return;
+        String normalized = pkg.trim();
+        boolean installRemains = assigned.stream().anyMatch(app -> app != null
+                && app.getAction() == DesiredConfigBuilder.ACTION_INSTALL
+                && !java.util.Objects.equals(applicationId, app.getId())
+                && normalized.equals(app.getPkg() == null ? null : app.getPkg().trim()));
+        if (installRemains) throw badRequest("A package cannot be assigned to both Install and Uninstall: " + normalized);
+    }
+
+    /** A 400 with the API's ERROR envelope for invalid app configuration actions. */
+    private static BadRequestException badRequest(String message) {
+        return new BadRequestException(javax.ws.rs.core.Response.status(javax.ws.rs.core.Response.Status.BAD_REQUEST)
+                .type(MediaType.APPLICATION_JSON).entity(Response.ERROR(message)).build());
     }
 
     // =================================================================================================================

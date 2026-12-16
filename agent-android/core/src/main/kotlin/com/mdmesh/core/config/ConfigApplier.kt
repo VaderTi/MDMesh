@@ -49,6 +49,7 @@ class ConfigApplier(
     private val store: ConfigStateStore,
     private val sections: List<ConfigSection>,
     private val userSetup: UserSetup = UserSetup.Complete,
+    private val uninstall: suspend (String) -> String = { ConfigOutcome.UNSUPPORTED },
 ) {
     private val mutex = Mutex()
 
@@ -139,14 +140,15 @@ class ConfigApplier(
      * saved (and reported in sync) when nothing else fails. The saved one gets only this app's rules again; if one
      * fails, the revision is marked stale so the server re-sends the document. Null when no rule names the app.
      */
-    suspend fun applyAfterInstall(packageName: String): ConfigApplyResult? = locked {
+    suspend fun applyAfterInstall(packageName: String, allowUninstall: Boolean = true): ConfigApplyResult? = locked {
         val doc = store.delivered ?: store.load() ?: return@locked null
         val naming = sections.filter { it.names(doc, packageName) }
-        if (naming.isEmpty()) return@locked null
+        if (naming.isEmpty() && (!allowUninstall || packageName !in doc.appUninstallPackages)) return@locked null
         // Against the saved document, not revision(): a stale mark (a wipe, storage recovery, the Wi-Fi self-heal) must
         // not cut an unsaved newer document down to this app's rules.
-        if (doc.revision != store.load()?.revision) return@locked applyDeliveredLocked(doc)
-        val outcomes = naming.flatMap { it.applyPackage(doc, packageName).toList() }.toMap()
+        if (doc.revision != store.load()?.revision && allowUninstall) return@locked applyDeliveredLocked(doc)
+        val outcomes = naming.flatMap { it.applyPackage(doc, packageName).toList() }.toMap().toMutableMap()
+        if (allowUninstall && packageName in doc.appUninstallPackages) outcomes["appUninstall.$packageName"] = safeUninstall(packageName)
         if (outcomes.values.any(ConfigOutcome::isFailed)) store.markStale()
         ConfigApplyResult(doc.revision, outcomes)
     }
@@ -219,6 +221,7 @@ class ConfigApplier(
         val run = SectionRun(doc, previous, unreleased, outcomes)
         // One that throws outside its keys (its record) fails on its name; the keys it reported stay.
         sections.forEach { s -> section<String?>(s.name) { s.apply(run); null }?.let { outcomes[s.name] = it } }
+        for (pkg in doc.appUninstallPackages.distinct()) outcomes["appUninstall.$pkg"] = safeUninstall(pkg)
         // The guard settled while the released rules still held: again, so MDMesh's app is granted now (best effort).
         if (run.released.any { it.startsWith("${AppPermissionsSection.NAME}.") }) {
             section(KIOSK_GUARD) { kiosk.reconcileGuard(); null }
@@ -228,6 +231,14 @@ class ConfigApplier(
         // Rules waiting for their app, at boot too: stale until applied again (AppPermissionsSection.INSTALL_PENDING).
         if (outcomes.containsValue(AppPermissionsSection.INSTALL_PENDING)) store.markStale()
         return result
+    }
+
+    private suspend fun safeUninstall(pkg: String): String = try {
+        uninstall(pkg)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        ConfigOutcome.failed(e.message ?: "Could not uninstall $pkg")
     }
 
     /**

@@ -80,6 +80,17 @@ async function save() {
 }
 
 describe('assigned apps: search, filter and sort', () => {
+  it('refuses to save conflicting install and uninstall actions for the same package', async () => {
+    const apps = assigned(TEN.slice(0, 2));
+    apps[1].pkg = apps[0].pkg;
+    const { puts } = open(apps);
+    await loaded();
+    chooseOption(actionOf('Zebra DataWedge'), { value: '4' });
+    await save();
+    expect(await screen.findByText('Conflicting app actions')).toBeTruthy();
+    expect(puts).toHaveLength(0);
+  });
+
   it('keeps an app permission disclosure inside that app’s table row', async () => {
     const chrome = assigned(TEN.slice(0, 1));
     chrome[0].requestedPermissions = 'android.permission.CAMERA';
@@ -171,7 +182,7 @@ describe('assigned apps: search, filter and sort', () => {
     open();
     await loaded();
     const radios = within(filter()).getAllByRole('radio').map((r) => r.textContent);
-    expect(radios).toEqual(['All 10', 'Install 6', 'Do not install 2', 'Remove 2']);
+    expect(radios).toEqual(['All 10', 'Install 6', 'Do not install 2', 'Remove 2', 'Uninstall 0']);
     pick(/^Remove/);
     expect(names()).toEqual(['Barcode Reader', 'Wallet']);
     expect(live().textContent).toBe('Showing 2 of 10 apps');
@@ -206,7 +217,7 @@ describe('assigned apps: search, filter and sort', () => {
     // Still there, with its new state; the counts follow the edit.
     expect(names()).toContain('Chrome');
     expect(selectValue(actionOf('Chrome'))).toBe('2');
-    expect(within(filter()).getAllByRole('radio').map((r) => r.textContent)).toEqual(['All 10', 'Install 5', 'Do not install 2', 'Remove 3']);
+    expect(within(filter()).getAllByRole('radio').map((r) => r.textContent)).toEqual(['All 10', 'Install 5', 'Do not install 2', 'Remove 3', 'Uninstall 0']);
     expect(saveBar()?.textContent).toContain('1 unsaved change');
     // A new view files it by its new state.
     pick(/^Remove/);

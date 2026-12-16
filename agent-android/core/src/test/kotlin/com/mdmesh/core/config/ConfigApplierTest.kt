@@ -45,6 +45,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConfigApplierTest {
+    @Test fun `package removal never retries uninstall from unsaved delivered config`() = runTest {
+        val store = InMemoryConfigStateStore()
+        var calls = 0
+        val a = ConfigApplier(fixedToggles(), kiosk(FakeController()), store, emptyList(),
+            uninstall = { calls++; ConfigOutcome.failed("blocked") })
+        a.apply(ConfigApplyPayload(revision = "rev", appUninstallPackages = listOf("example.app")))
+        assertNull(store.load())
+        a.applyAfterInstall("example.app", allowUninstall = false)
+        assertEquals(1, calls)
+    }
+    @Test fun `uninstall policy is reapplied after install and survives restart`() = runTest {
+        val store = InMemoryConfigStateStore()
+        val calls = mutableListOf<String>()
+        fun instance() = ConfigApplier(fixedToggles(), kiosk(FakeController()), store, emptyList(),
+            uninstall = { calls += it; ConfigOutcome.APPLIED })
+        val doc = ConfigApplyPayload(revision = "rev", appUninstallPackages = listOf("example.app"))
+        assertEquals(ConfigOutcome.APPLIED, instance().apply(doc).outcomes["appUninstall.example.app"])
+        assertEquals(ConfigOutcome.APPLIED, instance().reapplyPersisted()!!.outcomes["appUninstall.example.app"])
+        assertEquals(ConfigOutcome.APPLIED, instance().applyAfterInstall("example.app")!!.outcomes["appUninstall.example.app"])
+        instance().applyAfterInstall("example.app", allowUninstall = false)
+        assertEquals(listOf("example.app", "example.app", "example.app"), calls)
+    }
+
+    @Test fun `uninstall failure is reported and prevents configuration from being saved`() = runTest {
+        val store = InMemoryConfigStateStore()
+        val a = ConfigApplier(fixedToggles(), kiosk(FakeController()), store, emptyList(),
+            uninstall = { ConfigOutcome.failed("blocked") })
+        val result = a.apply(ConfigApplyPayload(revision = "rev", appUninstallPackages = listOf("example.app")))
+        assertEquals("failed: blocked", result.outcomes["appUninstall.example.app"])
+        assertNull(store.load())
+    }
     private class FakeToggle(override val capabilityKey: String, private val outcome: PolicyOutcome) : TogglePolicy {
         var last: Boolean? = null
         override fun isSupported() = true

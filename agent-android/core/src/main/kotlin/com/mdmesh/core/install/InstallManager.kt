@@ -254,7 +254,7 @@ class InstallManager @Inject constructor(
         return try {
             resultBus.expect(sessionId)
             packageInstaller.uninstall(packageName, resultSender(sessionId).intentSender)
-            resultBus.await(sessionId, RESULT_TIMEOUT_MS)?.let(::mapResult)
+            resultBus.await(sessionId, UNINSTALL_TIMEOUT_MS)?.let(::mapResult)
                 ?: InstallOutcome.Failure(null, "uninstall result timed out")
         } catch (e: CancellationException) {
             throw e
@@ -435,6 +435,7 @@ class InstallManager @Inject constructor(
     private companion object {
         /** How long a committed session may take to report back before the install counts as failed. */
         const val RESULT_TIMEOUT_MS = 10 * 60_000L
+        const val UNINSTALL_TIMEOUT_MS = 30_000L
         const val TAG = "InstallManager"
     }
 }

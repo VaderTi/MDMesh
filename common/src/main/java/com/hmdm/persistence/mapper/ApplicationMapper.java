@@ -377,7 +377,7 @@ public interface ApplicationMapper {
     @Update("UPDATE configurationApplications " +
             "SET applicationVersionId = #{newId} " +
             "WHERE applicationId = #{appId} " +
-            "AND action <> 2 " +
+            "AND action NOT IN (2, 4) " +
             "AND EXISTS (SELECT 1 " +
             "            FROM configurations " +
             "            WHERE configurations.id = configurationApplications.configurationId " +
@@ -519,7 +519,7 @@ public interface ApplicationMapper {
     @Delete("DELETE FROM configurationApplications " +
             "WHERE configurationId = #{configurationId} " +
             "AND configurationId IN (SELECT id FROM configurations WHERE customerId = #{customerId}) " +
-            "AND action <> 2 " +
+            "AND action NOT IN (2, 4) " +
             "AND applicationId = (SELECT applicationVersions.applicationId " +
             "                     FROM applicationVersions " +
             "                     WHERE applicationVersions.id = #{versionId})")

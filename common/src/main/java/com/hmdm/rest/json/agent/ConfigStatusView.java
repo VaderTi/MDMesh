@@ -30,6 +30,7 @@ public class ConfigStatusView {
     private boolean appPermissionsUnsupported;
     /** The device's agent cannot enforce the configured application-use allowlist. */
     private boolean appAccessUnsupported;
+    private boolean appUninstallUnsupported;
     private LastCommand lastCommand;
     /**
      * The kiosk background image the device's configuration specifies ({@code kiosk.theme.backgroundImage} of the

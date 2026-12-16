@@ -27,6 +27,23 @@ import static org.junit.Assert.*;
 
 public class DesiredConfigBuilderTest {
 
+    @Test public void uninstall_requires_new_explicit_action() {
+        DesiredConfig d = build(kioskConfig(), Arrays.asList(
+                app(1, 1, "example.old", 2), app(2, 2, "example.remove", 4), app(5, 5, "example.legacy", 3)));
+        assertEquals(Collections.singletonList("example.remove"), d.getAppUninstallPackages());
+        assertNull(build(kioskConfig(), Collections.emptyList()).getAppUninstallPackages());
+    }
+
+    @Test public void conflicting_package_cannot_build_a_configuration() {
+        try {
+            build(kioskConfig(), Arrays.asList(app(3, 3, "example.conflict", 4),
+                    app(4, 4, "example.conflict", 1)));
+            fail("conflicting actions must be reported");
+        } catch (IllegalStateException expected) {
+            assertTrue(expected.getMessage().contains("example.conflict"));
+        }
+    }
+
     /** Application ids and version ids are deliberately distinct: mainAppId is an applicationVersions.id. */
     private static Application app(int id, int versionId, String pkg, int action) {
         Application a = new Application(); a.setId(id); a.setUsedVersionId(versionId); a.setPkg(pkg); a.setAction(action); a.setShowIcon(true); return a;

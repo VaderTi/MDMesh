@@ -143,12 +143,24 @@ public class ConfigReconciler {
     /** {@code doc} as an agent with {@code deviceTokens} receives it ({@link #currentDocument(Device, Set)}). */
     private static DesiredConfig forAgent(DesiredConfig doc, Set<String> deviceTokens) {
         if (doc != null && ((doc.getAppPermissions() != null && !managesAppPermissions(deviceTokens))
-                || (doc.getAppAccess() != null && !managesAppAccess(deviceTokens)))) {
+                || (doc.getAppAccess() != null && !managesAppAccess(deviceTokens))
+                || (doc.getAppUninstallPackages() != null && !managesAppUninstall(deviceTokens)))) {
             if (!managesAppPermissions(deviceTokens)) doc.setAppPermissions(null);
             if (!managesAppAccess(deviceTokens)) doc.setAppAccess(null);
+            if (!managesAppUninstall(deviceTokens)) doc.setAppUninstallPackages(null);
             doc.setRevision(DesiredConfigBuilder.revision(doc));
         }
         return doc;
+    }
+
+    private static boolean managesAppUninstall(Set<String> tokens) {
+        return AgentCapabilityTokens.isAllowed(DesiredConfigBuilder.APP_UNINSTALL_CAPABILITY, tokens);
+    }
+
+    public static boolean appUninstallUnsupported(DesiredConfig doc, Set<String> tokens, String appliedRevision) {
+        return doc != null && appliedRevision != null && doc.getAppUninstallPackages() != null
+                && !doc.getAppUninstallPackages().isEmpty() && !managesAppUninstall(tokens)
+                && appliedRevision.equals(revisionForAgent(doc, tokens));
     }
 
     /** An agent without package suspension cannot apply this section. */
@@ -204,8 +216,10 @@ public class ConfigReconciler {
         // A disabled section is still stripped for agents without this capability, so the status revision must
         // describe the same document they were actually sent. Only an enabled section is an unsupported policy.
         boolean stripAccess = doc.getAppAccess() != null && !managesAppAccess(deviceTokens);
-        if (!stripPermissions && !stripAccess) return doc.getRevision();
-        return revisionWithout(doc, stripPermissions, stripAccess);
+        boolean stripUninstall = doc.getAppUninstallPackages() != null && doc.getAppUninstallPackages().isEmpty()
+                && !managesAppUninstall(deviceTokens);
+        if (!stripPermissions && !stripAccess && !stripUninstall) return doc.getRevision();
+        return revisionWithout(doc, stripPermissions, stripAccess, stripUninstall);
     }
 
     /** Revision of the document after removing only sections this agent cannot apply. */
@@ -213,20 +227,24 @@ public class ConfigReconciler {
         List<DesiredAppPermissions> permissions = doc.getAppPermissions();
         DesiredAppAccess access = doc.getAppAccess();
         boolean stripPermissions = permissions != null && !managesAppPermissions(deviceTokens);
-        boolean stripAccess = hasAppAccessItCantApply(doc, deviceTokens);
-        return revisionWithout(doc, stripPermissions, stripAccess);
+        boolean stripAccess = access != null && !managesAppAccess(deviceTokens);
+        return revisionWithout(doc, stripPermissions, stripAccess,
+                doc.getAppUninstallPackages() != null && !managesAppUninstall(deviceTokens));
     }
 
-    private static String revisionWithout(DesiredConfig doc, boolean stripPermissions, boolean stripAccess) {
+    private static String revisionWithout(DesiredConfig doc, boolean stripPermissions, boolean stripAccess, boolean stripUninstall) {
         List<DesiredAppPermissions> permissions = doc.getAppPermissions();
         DesiredAppAccess access = doc.getAppAccess();
+        List<String> uninstall = doc.getAppUninstallPackages();
         if (stripPermissions) doc.setAppPermissions(null);
         if (stripAccess) doc.setAppAccess(null);
+        if (stripUninstall) doc.setAppUninstallPackages(null);
         try {
             return DesiredConfigBuilder.revision(doc);
         } finally {
             doc.setAppPermissions(permissions);
             doc.setAppAccess(access);
+            doc.setAppUninstallPackages(uninstall);
         }
     }
 
@@ -339,6 +357,7 @@ public class ConfigReconciler {
         APP_PERMISSIONS_UNSUPPORTED,
         /** The device applied all but its application-use allowlist, which its agent cannot enforce. */
         APP_ACCESS_UNSUPPORTED,
+        APP_UNINSTALL_UNSUPPORTED,
         /** The device's agent can't apply configurations. */
         UNSUPPORTED,
         /** The device has no configuration. */
@@ -369,6 +388,7 @@ public class ConfigReconciler {
         String applied = state == null ? null : state.getAppliedConfigRevision();
         boolean rulesUnsupported = appPermissionsUnsupported(full, tokens, applied);
         boolean appAccessNotSupported = appAccessUnsupported(full, tokens, applied);
+        boolean appUninstallNotSupported = appUninstallUnsupported(full, tokens, applied);
         DesiredConfig doc = forAgent(full, tokens);
         String agentVersion = state == null ? null : state.getAgentVersion();
         boolean agentChanged = state != null
@@ -378,7 +398,8 @@ public class ConfigReconciler {
         if (ConfigReconcileDecision.decideRetry(tokens, doc.getRevision(), applied, open, agentChanged)
                 != ConfigReconcileDecision.Action.ENQUEUE) {
             return open ? Retry.ALREADY_QUEUED : rulesUnsupported ? Retry.APP_PERMISSIONS_UNSUPPORTED
-                    : appAccessNotSupported ? Retry.APP_ACCESS_UNSUPPORTED : Retry.IN_SYNC;
+                    : appAccessNotSupported ? Retry.APP_ACCESS_UNSUPPORTED
+                    : appUninstallNotSupported ? Retry.APP_UNINSTALL_UNSUPPORTED : Retry.IN_SYNC;
         }
         if (!enqueue(number, doc, agentVersion, now)) return Retry.ALREADY_QUEUED;
         logger.info("config.apply queued for {} by Retry apply (revision {} -> {})", number, applied, doc.getRevision());

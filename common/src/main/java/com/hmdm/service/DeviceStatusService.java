@@ -4,6 +4,7 @@
  * https://h-mdm.com
  *
  * Copyright (C) 2019 Headwind Solutions LLC (http://h-sms.com)
+ * Modified by the MDMesh contributors.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -102,7 +103,7 @@ public class DeviceStatusService {
 
         configApplications.forEach(configApp -> {
             // Do not test apps without URL (they are mostly system apps) as well as web pages
-            if ((configApp.getUrl() == null && configApp.getUrlArm64() == null && configApp.getUrlArmeabi() == null)
+            if ((configApp.getAction() != 4 && configApp.getUrl() == null && configApp.getUrlArm64() == null && configApp.getUrlArmeabi() == null)
                     || configApp.getType() != ApplicationType.app) {
                 return;
             }
@@ -114,7 +115,9 @@ public class DeviceStatusService {
                 if (deviceApp.getPkg().equals(configApp.getPkg())) {
                     foundOnDevice = true;
 
-                    if (configApp.getAction() == 2) {
+                    if (configApp.getAction() == 4) {
+                        notRemovedCount.incrementAndGet();
+                    } else if (configApp.getAction() == 2) {
                         if (configApp.getVersion().equals(deviceApp.getVersion())) {
                             // Needs to be removed but not removed
                             notRemovedCount.incrementAndGet();

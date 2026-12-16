@@ -735,6 +735,7 @@ export function ChangeConfigurationModal({
   onClose: () => void;
   onDone: () => void | Promise<void>;
 }) {
+  const intl = useIntl();
   const toast = useToast();
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
@@ -744,6 +745,9 @@ export function ChangeConfigurationModal({
     if (!target) return;
     setBusy(true);
     try {
+      const apps = await getConfigurationApps(Number(target));
+      const removed = apps.filter((app) => app.action === 4);
+      if (removed.length && !window.confirm(intl.formatMessage({ id: 'devices.configuration.uninstall.confirm', defaultMessage: 'This configuration uninstalls {apps} and removes their data from {devices}. Continue?' }, { apps: removed.map((app) => app.name ?? app.pkg ?? String(app.id)).join(', '), devices: plural(n) }))) return;
       await bulkSetConfiguration(ids, Number(target));
       const name = configurations.find((c) => c.id === Number(target))?.name ?? 'configuration';
       toast.push('ok', 'Configuration changed', `${plural(n)} → ${name}.`);

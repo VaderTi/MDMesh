@@ -45,7 +45,7 @@ export interface ApplicationVersion {
 }
 
 // ApplicationConfigurationLink — the app↔configuration matrix.
-// action: 0 = hide, 1 = install, 2 = remove.
+// action: 0 = hide, 1 = install, 2 = remove, 4 = uninstall from devices.
 export interface AppConfigLink {
   id?: number;
   configurationId: number;

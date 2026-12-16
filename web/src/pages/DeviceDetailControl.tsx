@@ -108,6 +108,8 @@ const configPanelMessages = defineMessages<{
   appPermissionsUnsupported: { name: string; b: MessageTag; updates: MessageTag };
   appAccessUnsupportedTitle: NoMessageValues;
   appAccessUnsupported: { name: string; b: MessageTag; updates: MessageTag };
+  appUninstallUnsupportedTitle: NoMessageValues;
+  appUninstallUnsupported: { name: string; b: MessageTag; updates: MessageTag };
 }>({
   appPermissionsUnsupportedTitle: {
     id: 'device.config.appPermissionsUnsupported.title',
@@ -126,6 +128,13 @@ const configPanelMessages = defineMessages<{
     id: 'device.config.appAccessUnsupported.text',
     defaultMessage:
       'The device applied <b>{name}</b> except its app-use allowlist. This agent cannot suspend apps that are not assigned to the configuration. Update the agent (<updates>Settings → Updates</updates>) to enforce it.',
+  },
+  appUninstallUnsupportedTitle: {
+    id: 'device.config.appUninstallUnsupported.title', defaultMessage: 'App uninstall not enforced',
+  },
+  appUninstallUnsupported: {
+    id: 'device.config.appUninstallUnsupported.text',
+    defaultMessage: 'The agent cannot enforce the app uninstall policy in <b>{name}</b>. Update the agent (<updates>Settings → Updates</updates>) to enforce it.',
   },
 });
 
@@ -255,6 +264,7 @@ export function ConfigPanel({
   // Applied all but the app permission rules, which the agent can't apply: the next check-in changes nothing.
   const rulesGap = status.appPermissionsUnsupported === true && verdict.label === 'Out of sync' && failed === 0;
   const accessGap = status.appAccessUnsupported === true && failed === 0;
+  const uninstallGap = status.appUninstallUnsupported === true && failed === 0;
   let tone: PanelTone = 'warn';
   let title = 'Configuration out of sync';
   let text: ReactNode = (
@@ -282,6 +292,12 @@ export function ConfigPanel({
         {strongName} failed to apply{status.lastCommand?.detail ? `: ${status.lastCommand.detail}` : '.'}
       </>
     );
+  } else if (uninstallGap) {
+    title = intl.formatMessage(configPanelMessages.appUninstallUnsupportedTitle);
+    text = intl.formatMessage(configPanelMessages.appUninstallUnsupported, {
+      name, b: (chunks) => <strong>{chunks}</strong>,
+      updates: (chunks) => <Link to={`${paths.settings}#updates`}>{chunks}</Link>,
+    });
   } else if (rulesGap) {
     title = intl.formatMessage(configPanelMessages.appPermissionsUnsupportedTitle);
     text = intl.formatMessage(configPanelMessages.appPermissionsUnsupported, {
@@ -336,7 +352,7 @@ export function ConfigPanel({
   }
 
   const retryable =
-    status.supported && !status.inSync && !rulesGap && !accessGap && (verdict.label === 'Apply failed' || verdict.label === 'Out of sync');
+    status.supported && !status.inSync && !rulesGap && !accessGap && !uninstallGap && (verdict.label === 'Apply failed' || verdict.label === 'Out of sync');
   const icon = tone === 'idle' ? <IconDashSmall size={14} /> : <IconWarning size={17} />;
 
   return (

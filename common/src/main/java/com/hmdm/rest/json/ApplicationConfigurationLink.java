@@ -4,6 +4,7 @@
  * https://h-mdm.com
  *
  * Copyright (C) 2019 Headwind Solutions LLC (http://h-sms.com)
+ * Modified by the MDMesh contributors.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -47,10 +48,10 @@ public class ApplicationConfigurationLink implements CustomerData {
     // in regard to application installation
     // 0 - do not install and hide if installed
     // 1 - install
-    // 2 - do not install and remove if installed
+    // 2 - do not install and remove if installed; 4 - uninstall and remove again if reinstalled
     @ApiModelProperty(
             value = "An action required to be performed by mobile device in regard to application installation",
-            allowableValues = "0,1,2"
+            allowableValues = "0,1,2,4"
     )
     private int action;
     @ApiModelProperty("A flag indicating if icon is to be shown on mobile device")

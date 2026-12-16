@@ -2,6 +2,7 @@
 // long. The controls only choose which rows show and in what order: every edit goes to the editor's draft by app id,
 // so what is saved, the changed count and the leave guard never depend on them.
 import { useRef, useState, type ReactNode } from 'react';
+import { FormattedMessage, useIntl } from 'react-intl';
 import type { ConfigApp } from '../../api/configurations';
 import {
   AppTile,
@@ -23,13 +24,13 @@ import {
 /** Lists this long or shorter show no search, filter or sort, and keep their stored order. */
 export const APP_CONTROLS_THRESHOLD = 8;
 
-type StateFilter = 'all' | 'install' | 'skip' | 'remove';
+type StateFilter = 'all' | 'install' | 'skip' | 'remove' | 'uninstall';
 type SortKey = 'name' | 'pkg' | 'state';
 
-/** The `action` values (On devices): 1 Install, 0 Do not install, 2 Remove. */
-const ACTION: Record<Exclude<StateFilter, 'all'>, number> = { install: 1, skip: 0, remove: 2 };
+/** The `action` values (On devices): 1 Install, 0 Do not install, 2 Remove, 4 Uninstall. */
+const ACTION: Record<Exclude<StateFilter, 'all'>, number> = { install: 1, skip: 0, remove: 2, uninstall: 4 };
 /** Sort by state in the filter's order: Install, Do not install, Remove, then anything else. */
-const STATE_RANK: Record<number, number> = { 1: 0, 0: 1, 2: 2 };
+const STATE_RANK: Record<number, number> = { 1: 0, 0: 1, 2: 2, 4: 3 };
 
 const SORT_LABEL: Record<SortKey, string> = { name: 'Name', pkg: 'Package', state: 'On devices' };
 
@@ -67,6 +68,7 @@ export function AssignedApps({
   renderAppDetails,
   resetKey,
 }: AssignedAppsProps) {
+  const intl = useIntl();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<StateFilter>('all');
   const [sort, setSort] = useState<SortKey>('name');
@@ -177,6 +179,7 @@ export function AssignedApps({
               { value: 'install', label: 'Install', count: count('install') },
               { value: 'skip', label: 'Do not install', count: count('skip') },
               { value: 'remove', label: 'Remove', count: count('remove') },
+              { value: 'uninstall', label: intl.formatMessage({ id: 'configuration.apps.uninstall', defaultMessage: 'Uninstall' }), count: count('uninstall') },
             ]}
           />
           <LabelledSelect label="Sort" value={sort} onChange={(e) => view(setSort, sort)(e.target.value as SortKey)}>
@@ -258,6 +261,7 @@ function ActionCell({ app: a, readOnly, onAction }: { app: ConfigApp } & EditPro
     >
       <option value={1}>Install</option>
       <option value={2}>Remove</option>
+      <option value={4}><FormattedMessage id="configuration.apps.uninstall" defaultMessage="Uninstall" /></option>
       <option value={0}>Do not install</option>
     </Select>
   );
@@ -268,7 +272,7 @@ function KioskCell({ app: a, readOnly, onKioskVisibility }: { app: ConfigApp } &
   const name = nameOf(a);
   const action = actionOf(a);
   const shown = a.showIcon !== false;
-  const kioskText = action !== 1 ? (action === 2 ? 'Removed' : 'Not installed') : shown ? 'Shown' : 'Hidden';
+  const kioskText = action !== 1 ? (action === 2 || action === 4 ? 'Removed' : 'Not installed') : shown ? 'Shown' : 'Hidden';
   return (
     <Checkbox
       className={`v2-cfged-app__kiosk is-${action !== 1 ? 'off' : shown ? 'on' : 'hidden'}`}

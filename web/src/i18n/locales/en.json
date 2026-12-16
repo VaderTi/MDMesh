@@ -45,20 +45,14 @@
   "config.allowExternalAppInstalls.label": {
     "defaultMessage": "Install apps outside MDMesh"
   },
-  "config.restrictAppUseToAssigned.help": {
-    "defaultMessage": "Suspends installed user apps not assigned to this configuration. Add allowed apps in Apps; system apps and essential Android components remain available. Each Android user needs its own enrolled agent device record."
-  },
   "config.restrictAppUseToAssigned.empty": {
     "defaultMessage": "Assign at least one app for installation in Apps before enabling this policy."
   },
+  "config.restrictAppUseToAssigned.help": {
+    "defaultMessage": "Suspends installed user apps not assigned to this configuration. Add allowed apps in Apps; system apps and essential Android components remain available. Each Android user needs its own enrolled agent device record."
+  },
   "config.restrictAppUseToAssigned.label": {
     "defaultMessage": "Allow only assigned apps to run"
-  },
-  "device.config.appAccessUnsupported.text": {
-    "defaultMessage": "The device applied <b>{name}</b> except its app-use allowlist. This agent cannot suspend apps that are not assigned to the configuration. Update the agent (<updates>Settings → Updates</updates>) to enforce it."
-  },
-  "device.config.appAccessUnsupported.title": {
-    "defaultMessage": "App allowlist not enforced"
   },
   "configs.appPicker.blocked.noApp": {
     "defaultMessage": "Pick at least one app."
@@ -66,14 +60,35 @@
   "configs.duplicate.blocked.name": {
     "defaultMessage": "Enter a name."
   },
-  "configs.editor.blocked.appsLoading": {
-    "defaultMessage": "The assigned apps haven’t loaded."
-  },
   "configs.editor.blocked.appUseAllowlist": {
     "defaultMessage": "Assign at least one app for installation or switch off this policy."
   },
+  "configs.editor.blocked.appsLoading": {
+    "defaultMessage": "The assigned apps haven’t loaded."
+  },
   "configs.editor.blocked.uploading": {
     "defaultMessage": "The background image is still uploading."
+  },
+  "configuration.apps.conflict.text": {
+    "defaultMessage": "{pkg} is marked for both installation and uninstall. Choose one action."
+  },
+  "configuration.apps.conflict.title": {
+    "defaultMessage": "Conflicting app actions"
+  },
+  "configuration.apps.uninstall": {
+    "defaultMessage": "Uninstall"
+  },
+  "configuration.apps.uninstall.confirm": {
+    "defaultMessage": "Uninstall {apps}? These apps and their data will be removed from every device using this configuration."
+  },
+  "configuration.apps.uninstall.note": {
+    "defaultMessage": "“Uninstall” removes the app and its data from every device using this configuration, and removes it again if it is installed later."
+  },
+  "configuration.noDevices": {
+    "defaultMessage": "No device uses this configuration yet."
+  },
+  "configuration.notSaved": {
+    "defaultMessage": "This configuration is not saved yet."
   },
   "configurations.name.duplicate": {
     "defaultMessage": "Another configuration has this name. Names must differ in more than upper and lower case or spaces at either end."
@@ -104,11 +119,32 @@
   "device.commands.by.user": {
     "defaultMessage": "by a user"
   },
+  "device.config.appAccessUnsupported.text": {
+    "defaultMessage": "The device applied <b>{name}</b> except its app-use allowlist. This agent cannot suspend apps that are not assigned to the configuration. Update the agent (<updates>Settings → Updates</updates>) to enforce it."
+  },
+  "device.config.appAccessUnsupported.title": {
+    "defaultMessage": "App allowlist not enforced"
+  },
   "device.config.appPermissionsUnsupported.text": {
     "defaultMessage": "The device applied <b>{name}</b> except its app permission rules, which its agent can’t apply: they need agent 0.5.0 or later (<updates>Settings → Updates</updates>), running as the device owner. It stays out of sync until then."
   },
   "device.config.appPermissionsUnsupported.title": {
     "defaultMessage": "App permission rules not applied"
+  },
+  "device.config.appUninstallUnsupported.text": {
+    "defaultMessage": "The agent cannot enforce the app uninstall policy in <b>{name}</b>. Update the agent (<updates>Settings → Updates</updates>) to enforce it."
+  },
+  "device.config.appUninstallUnsupported.title": {
+    "defaultMessage": "App uninstall not enforced"
+  },
+  "device.config.outcome.appAccess": {
+    "defaultMessage": "App access allowlist"
+  },
+  "device.config.status.appAccessUnsupported": {
+    "defaultMessage": "App allowlist unsupported"
+  },
+  "device.config.status.outOfSync": {
+    "defaultMessage": "Out of sync"
   },
   "device.configApps.notQueued": {
     "defaultMessage": "{failed, plural, one {# app wasn’t queued} other {# apps weren’t queued}}: the device’s Activity tab or the server log says why.",
@@ -141,11 +177,14 @@
   "device.kiosk.setupWait.waiting": {
     "defaultMessage": "Waiting for setup to finish"
   },
+  "device.retryApply.appAccessUnsupported": {
+    "defaultMessage": "The device agent cannot suspend apps outside the allowlist. Sending the configuration again changes nothing; update the agent."
+  },
   "device.retryApply.appPermissionsUnsupported": {
     "defaultMessage": "The device applied all but the app permission rules, which its agent can’t apply. Sending it again changes nothing."
   },
-  "device.retryApply.appAccessUnsupported": {
-    "defaultMessage": "The device agent cannot suspend apps outside the allowlist. Sending the configuration again changes nothing; update the agent."
+  "device.retryApply.appUninstallUnsupported": {
+    "defaultMessage": "The device agent cannot enforce app uninstall rules. Update the agent before applying this configuration."
   },
   "device.retryApply.buildFailed": {
     "defaultMessage": "The configuration can’t be built. See the server log.",
@@ -182,6 +221,9 @@
   },
   "devices.bulk.returnKiosk": {
     "defaultMessage": "Return to configured kiosk"
+  },
+  "devices.configuration.uninstall.confirm": {
+    "defaultMessage": "This configuration uninstalls {apps} and removes their data from {devices}. Continue?"
   },
   "devices.event.appsNotHidden": {
     "defaultMessage": "Apps not hidden at enrollment"

@@ -356,6 +356,7 @@ export type RetryConfigResult =
   | 'inSync'
   | 'appPermissionsUnsupported'
   | 'appAccessUnsupported'
+  | 'appUninstallUnsupported'
   | 'unsupported'
   | 'noConfiguration'
   | 'buildFailed';
@@ -372,7 +373,7 @@ export async function retryConfigApply(
     {},
   );
   const known: RetryConfigResult[] = [
-    'queued', 'alreadyQueued', 'inSync', 'appPermissionsUnsupported', 'appAccessUnsupported', 'unsupported', 'noConfiguration', 'buildFailed',
+    'queued', 'alreadyQueued', 'inSync', 'appPermissionsUnsupported', 'appAccessUnsupported', 'appUninstallUnsupported', 'unsupported', 'noConfiguration', 'buildFailed',
   ];
   return {
     result: known.includes(res?.result as RetryConfigResult) ? (res?.result as RetryConfigResult) : undefined,

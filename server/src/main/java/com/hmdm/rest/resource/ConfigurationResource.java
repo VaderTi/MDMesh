@@ -265,6 +265,7 @@ public class ConfigurationResource {
             throw badRequest("connectivityMode must be adaptive, alwaysOn or null");
         }
         validateManagedAppPermissions(configuration);
+        validateApplicationActions(configuration);
         validateBackgroundImageFit(configuration);
         // A cleaned copy of the background image this save hosted: taken back if the save then fails.
         KioskBackgroundImageAssets.Applied imageApplied = null;
@@ -391,6 +392,23 @@ public class ConfigurationResource {
                         + "grant or deny, at most " + MAX_RULES_PER_APP + " per app");
             }
         }
+    }
+
+    /** Refuse a package that is simultaneously selected for installation and removal. */
+    static void validateApplicationActions(Configuration configuration) {
+        List<Application> applications = configuration.getApplications();
+        if (applications == null) return;
+        Set<String> install = new HashSet<String>();
+        Set<String> uninstall = new HashSet<String>();
+        for (Application app : applications) {
+            if (app == null || app.getPkg() == null) continue;
+            String pkg = app.getPkg().trim();
+            if (pkg.isEmpty()) continue;
+            if (app.getAction() == DesiredConfigBuilder.ACTION_INSTALL) install.add(pkg);
+            if (app.getAction() == DesiredConfigBuilder.ACTION_UNINSTALL) uninstall.add(pkg);
+        }
+        install.retainAll(uninstall);
+        if (!install.isEmpty()) throw badRequest("A package cannot be assigned to both Install and Uninstall: " + install);
     }
 
     private void undo(KioskBackgroundImageAssets.Applied applied) {

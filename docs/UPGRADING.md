@@ -451,6 +451,10 @@ exited or credentials cleared while the older agent ran.
 
 ### Unreleased
 
+- **Configured app removal requires an updated Android agent.** The new Uninstall action removes the selected app and
+  its data on devices using the configuration. Update agents before relying on it, and review affected devices and
+  their app data before saving. Existing Remove actions retain their previous meaning. Before rolling back the server,
+  remove Uninstall actions from configurations: earlier servers do not understand the new action.
 - **Updates move the supervisor too.** From 0.7.0, a one-click update ends with the release's supervisor running, with
   no command on the host. The update from 0.6.x to 0.7.0 is applied by the 0.6.x supervisor, which can't do that:
   afterwards, start the new one once ([Updating from 0.6.x](#updating-from-06x)).

@@ -47,6 +47,7 @@ public final class DesiredConfigBuilder {
     public static final String APP_PERMISSIONS_CAPABILITY = "app.runtimePermissions";
     /** Agent support token for per-user app suspension and allowlist reconciliation. */
     public static final String APP_ACCESS_CAPABILITY = "packageAccess.suspendPackages";
+    public static final String APP_UNINSTALL_CAPABILITY = "app.silentUninstall";
     public static final String POLICY_PREFIX = "policies.";
     public static final String KEY_KIOSK = "kiosk";
     public static final String KEY_LOCATION = "location";
@@ -54,6 +55,7 @@ public final class DesiredConfigBuilder {
     public static final String CONNECTIVITY_ALWAYS_ON = "alwaysOn";
     /** {@code configurationApplications.action} meaning "install this app". */
     public static final int ACTION_INSTALL = 1;
+    public static final int ACTION_UNINSTALL = 4;
 
     /** A server plugin's policy keys: {@code x.<pluginId>.<key>} ({@link DesiredConfigContributor}). */
     public static final String CONTRIBUTED_PREFIX = "x.";
@@ -87,10 +89,28 @@ public final class DesiredConfigBuilder {
         }
         d.setAppPermissions(appPermissions(cfg, appList));
         d.setAppAccess(appAccess(cfg, appList));
+        d.setAppUninstallPackages(appUninstallPackages(appList));
         // Last, once core's sections are built from cfg, so a contributor can't change them.
         contribute(policies, cfg, Collections.unmodifiableList(appList), contributors);
         d.setRevision(revision(d));
         return d;
+    }
+
+    private static List<String> appUninstallPackages(List<Application> apps) {
+        Set<String> removed = new TreeSet<String>();
+        Set<String> installed = new TreeSet<String>();
+        for (Application app : apps) {
+            if (app == null || app.getPkg() == null || app.getPkg().trim().isEmpty()) continue;
+            String pkg = app.getPkg().trim();
+            if (app.getAction() == ACTION_INSTALL) installed.add(pkg);
+            if (app.getAction() == ACTION_UNINSTALL) removed.add(pkg);
+        }
+        Set<String> conflicts = new TreeSet<String>(removed);
+        conflicts.retainAll(installed);
+        if (!conflicts.isEmpty()) {
+            throw new IllegalStateException("Packages assigned for both install and uninstall: " + conflicts);
+        }
+        return removed.isEmpty() ? null : new ArrayList<String>(removed);
     }
 
     private static DesiredAppAccess appAccess(Configuration cfg, List<Application> apps) {

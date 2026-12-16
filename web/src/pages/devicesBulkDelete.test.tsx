@@ -20,7 +20,7 @@ const DEVICES = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'].map((name, i) => 
 type Envelope = { status: string; message: string | null; data: unknown };
 
 /** The API, with bulk delete answering `deleteAnswer`; records each bulk delete's ids. */
-function stub(deleteAnswer: Envelope) {
+function stub(deleteAnswer: Envelope, configurationApps: unknown[] = []) {
   const deletes: number[][] = [];
   vi.stubGlobal(
     'fetch',
@@ -34,6 +34,8 @@ function stub(deleteAnswer: Envelope) {
         };
       } else if (p === '/configurations/search' || p === '/configurations/list') {
         body.data = [{ id: 3, name: 'Warehouse' }];
+      } else if (p === '/configurations/applications/3') {
+        body.data = configurationApps;
       } else if (p === '/devices' && init?.method === 'PUT') {
         // A bulk Change configuration: answered OK.
       } else if (p === '/devices/deleteBulk') {
@@ -129,6 +131,25 @@ describe('a bulk action that clears the selection', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), LOAD);
     await waitFor(() => expect(checked()).toEqual([]));
     await waitFor(() => expect(document.activeElement?.id).toBe('v2-main'));
+  });
+
+  it('asks before moving devices to a configuration that uninstalls apps', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    stub(OK, [{ id: 88, name: 'Managed app', pkg: 'org.example.managed', action: 4, selected: true }]);
+    renderInConsole(<AppRoutes />, { path: '/devices' });
+    await main().findByText('Charlie', {}, LOAD);
+    fireEvent.click(box(1));
+    const opener = await screen.findByRole('button', { name: 'Change configuration' });
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole('dialog', { name: 'Change configuration' });
+    chooseOption(within(dialog).getByRole('combobox', { name: 'Configuration' }), 'Warehouse');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move' }));
+
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining('This configuration uninstalls Managed app and removes their data'),
+    ));
+    expect(screen.getByRole('dialog', { name: 'Change configuration' })).toBe(dialog);
+    confirm.mockRestore();
   });
 
   it('Delete leaves focus on the page', async () => {

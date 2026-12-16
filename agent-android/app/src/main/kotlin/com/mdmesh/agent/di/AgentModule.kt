@@ -554,9 +554,12 @@ object AgentModule {
         userSetup: AndroidUserSetup,
         installs: PendingInstalls,
         packageSuspension: PackageSuspension,
+        installManager: InstallManager,
     ): ConfigApplier = ConfigApplier(registry::togglePolicies, kiosk, store,
         standardSections(location::set, power::set, store, appPermissions, grantLock, installs,
-            AppAccessSection(context, store, packageSuspension)), userSetup)
+            AppAccessSection(context, store, packageSuspension)), userSetup, { pkg ->
+            com.mdmesh.core.config.ConfigAppUninstaller(context, installManager, kiosk::protectsApp).apply(pkg)
+        })
 
     /** The one lock for both writers of per-app grant states: the configuration's rules and the kiosk guard. */
     @Provides

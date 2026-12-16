@@ -600,6 +600,8 @@ public class AgentAdminResource {
                 && ConfigReconciler.appPermissionsUnsupported(doc, tokens, v.getAppliedRevision()));
         v.setAppAccessUnsupported(supported
                 && ConfigReconciler.appAccessUnsupported(doc, tokens, v.getAppliedRevision()));
+        v.setAppUninstallUnsupported(supported
+                && ConfigReconciler.appUninstallUnsupported(doc, tokens, v.getAppliedRevision()));
         v.setLastCommand(ConfigStatusView.LastCommand.from(commandDAO.findLatestOfType(deviceId, DesiredConfigBuilder.COMMAND_TYPE)));
         return Response.OK(v);
     }
@@ -807,6 +809,7 @@ public class AgentAdminResource {
             case IN_SYNC: return "inSync";
             case APP_PERMISSIONS_UNSUPPORTED: return "appPermissionsUnsupported";
             case APP_ACCESS_UNSUPPORTED: return "appAccessUnsupported";
+            case APP_UNINSTALL_UNSUPPORTED: return "appUninstallUnsupported";
             case UNSUPPORTED: return "unsupported";
             case BUILD_FAILED: return "buildFailed";
             default: return "noConfiguration";

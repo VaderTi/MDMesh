@@ -1132,6 +1132,7 @@ public class Configuration implements CustomerData, Serializable {
         copy.setGps(getGps());
         copy.setBluetooth(getBluetooth());
         copy.setCamera(getCamera());
+        copy.setRestrictAppUseToAssigned(getRestrictAppUseToAssigned());
         copy.setWifi(getWifi());
         copy.setMobileData(getMobileData());
         copy.setUsbStorage(getUsbStorage());

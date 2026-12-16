@@ -140,6 +140,7 @@ export interface ConfigStatus {
     supported: boolean;
     appPermissionsUnsupported?: boolean;
     appAccessUnsupported?: boolean;
+    appUninstallUnsupported?: boolean;
     lastCommand?: {
         id: number;
         status: string;

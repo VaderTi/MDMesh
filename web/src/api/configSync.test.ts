@@ -24,6 +24,11 @@ describe('a configuration out of date on the device', () => {
     expect(summarizeStatus(status)).toEqual({ tone: 'warn', label: 'Out of date on the device' });
   });
 
+  it('warns when the agent cannot enforce app uninstallation even if the revision is in sync', () => {
+    expect(summarizeStatus({ ...status, inSync: true, appUninstallUnsupported: true }))
+      .toEqual({ tone: 'warn', label: 'Out of sync' });
+  });
+
   // When the device first reported the configuration out of date (server time).
   const appliedAt = 10_000_000;
 

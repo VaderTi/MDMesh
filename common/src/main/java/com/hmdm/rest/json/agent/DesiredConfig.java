@@ -39,4 +39,6 @@ public class DesiredConfig {
     private List<DesiredAppPermissions> appPermissions;
     /** Absent = app-use allowlist is unmanaged; present = suspend apps outside assigned install packages. */
     private DesiredAppAccess appAccess;
+    /** Packages that should be absent; omitted or empty stops enforcing previous removal policies. */
+    private List<String> appUninstallPackages;
 }

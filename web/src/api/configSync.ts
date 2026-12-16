@@ -1,5 +1,9 @@
 import { apiClient } from './client';
 import type { DeviceEvent } from './events';
+import { defineMessage } from 'react-intl';
+
+const outOfSync = defineMessage({ id: 'device.config.status.outOfSync', defaultMessage: 'Out of sync' }).defaultMessage;
+const appAccessUnsupported = defineMessage({ id: 'device.config.status.appAccessUnsupported', defaultMessage: 'App allowlist unsupported' }).defaultMessage;
 
 export interface ConfigStatus {
   configurationId?: number | null;
@@ -15,6 +19,8 @@ export interface ConfigStatus {
   appPermissionsUnsupported?: boolean;
   /** Agent cannot suspend packages, so the configured app-use allowlist is not enforced (absent on older servers). */
   appAccessUnsupported?: boolean;
+  /** Agent cannot enforce the configured app uninstall policy. */
+  appUninstallUnsupported?: boolean;
   lastCommand?: { id: number; status: string; detail?: string | null; createdAt?: number; completedAt?: number } | null;
   /**
    * The kiosk background image the device's configuration specifies (absent without one, and on older servers). Not
@@ -112,8 +118,9 @@ export const SOME_DEFERRED_LABEL = 'In sync (some settings deferred)';
 export function summarizeStatus(s: ConfigStatus | null): { tone: 'ok' | 'warn' | 'alert' | 'idle'; label: string } {
   if (!s || s.configurationId == null) return { tone: 'idle', label: 'No configuration' };
   if (!s.supported) return { tone: 'warn', label: 'Agent too old' };
+  if (s.appUninstallUnsupported) return { tone: 'warn', label: outOfSync };
   if (s.inSync) {
-    if (s.appAccessUnsupported) return { tone: 'warn', label: 'App allowlist unsupported' };
+    if (s.appAccessUnsupported) return { tone: 'warn', label: appAccessUnsupported };
     const outcomes = parseOutcomes(s.lastCommand?.detail)?.outcomes ?? {};
     const deferred = Object.values(outcomes).some((o) => o.startsWith('deferred'));
     return deferred ? { tone: 'warn', label: SOME_DEFERRED_LABEL } : { tone: 'ok', label: 'In sync' };

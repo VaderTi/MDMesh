@@ -1,6 +1,7 @@
 // config.apply outcomes (the agent's per-key result in a command's `detail`): labels, classification and the one-line
 // summary. Shared by the device page's configuration panel and the command history wording (deviceActivity.ts).
 import { CONFIG_FIELDS } from './configFields';
+import { defineMessage } from 'react-intl';
 
 /** A field's label by the key its outcome carries. */
 const FIELD_LABEL = new Map(CONFIG_FIELDS.map((f) => [f.wire ?? f.key, f.label]));
@@ -48,7 +49,7 @@ export function outcomeKeyLabel(key: string): string {
   }
   const k = key.startsWith('policies.') ? key.slice('policies.'.length) : key;
   if (k === 'kiosk.guard') return 'Kiosk protection';
-  if (k === 'appAccess') return 'App access allowlist';
+  if (k === 'appAccess') return defineMessage({ id: 'device.config.outcome.appAccess', defaultMessage: 'App access allowlist' }).defaultMessage;
   if (k === 'apps' || k === 'applications') return 'Apps';
   const plugin = key.startsWith('policies.') ? PLUGIN_KEY.exec(k) : null;
   if (plugin) return `${plugin[1]}: ${words(plugin[2])}`;
