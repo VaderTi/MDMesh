@@ -1,0 +1,1 @@
+The Android agent applies the Android 17 app-install source restriction through the Device Owner's admin-scoped policy API. Android rejects the global restriction API when called by a Device Owner, so the agent now reads back the restriction from the Owner user's effective restrictions.

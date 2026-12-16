@@ -14,7 +14,7 @@ class AppInstallSourcePolicyTest {
         assertTrue(AppInstallSourcePolicy.supported(38, 0))
     }
 
-    @Test fun `block and allow are read back from the global restriction`() {
+    @Test fun `block and allow are read back from the current user restriction`() {
         val access = FakeAccess()
         val policy = AppInstallSourcePolicy(access)
         assertEquals(PolicyOutcome.Applied, policy.setEnabled(false))
@@ -34,6 +34,6 @@ class AppInstallSourcePolicyTest {
         override fun isDeviceOwnerInOwnerUser() = true
         override fun supportsRestriction() = true
         override fun setBlocked(blocked: Boolean) { if (stick) currentlyBlocked = blocked }
-        override fun isBlockedGlobally() = currentlyBlocked
+        override fun isBlockedForCurrentUser() = currentlyBlocked
     }
 }

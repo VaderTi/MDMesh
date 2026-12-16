@@ -25,7 +25,7 @@ import com.mdmesh.policy.UserRestrictions
 import com.mdmesh.policy.OwnerUser
 import com.mdmesh.policy.wifi.DpmHandle
 
-/** Controls the Android 17 QPR2 restriction globally; it blocks stores and sideloading, not MDMesh's own trust. */
+/** Controls the Android 17 QPR2 app-install source restriction through the Device Owner admin policy. */
 class AppInstallSourcePolicy internal constructor(
     private val access: Access,
 ) : TogglePolicy, ReleasablePolicy {
@@ -37,8 +37,8 @@ class AppInstallSourcePolicy internal constructor(
     override fun setEnabled(enabled: Boolean): PolicyOutcome = runCatching {
         access.setBlocked(!enabled)
         when {
-            access.isBlockedGlobally() == !enabled -> PolicyOutcome.Applied
-            else -> PolicyOutcome.Deferred("Android did not confirm the global app-install restriction")
+            access.isBlockedForCurrentUser() == !enabled -> PolicyOutcome.Applied
+            else -> PolicyOutcome.Deferred("Android did not confirm the app-install restriction for this user")
         }
     }.getOrElse { PolicyOutcome.Failed(it.message ?: "appInstallSources policy failed") }
 
@@ -48,7 +48,7 @@ class AppInstallSourcePolicy internal constructor(
         fun isDeviceOwnerInOwnerUser(): Boolean
         fun supportsRestriction(): Boolean
         fun setBlocked(blocked: Boolean)
-        fun isBlockedGlobally(): Boolean
+        fun isBlockedForCurrentUser(): Boolean
     }
 
     companion object {
@@ -80,11 +80,10 @@ class AppInstallSourcePolicy internal constructor(
 
         override fun setBlocked(blocked: Boolean) {
             val key = UserRestrictions.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES
-            if (blocked) handle.dpm.addUserRestrictionGlobally(key)
-            else handle.dpm.clearUserRestriction(handle.admin, key)
+            handle.writes.restriction(key, blocked)
         }
 
-        override fun isBlockedGlobally(): Boolean = handle.dpm.getUserRestrictionsGlobally().getBoolean(
+        override fun isBlockedForCurrentUser(): Boolean = handle.users.userRestrictions.getBoolean(
             UserRestrictions.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES,
         )
     }

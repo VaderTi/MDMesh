@@ -28,8 +28,7 @@ class PhonePermissionAccess @Inject constructor(
                 DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED
         },
         grant = {
-            handle.dpm.setPermissionGrantState(handle.admin, context.packageName, it,
-                DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
+            handle.writes.grantState(context.packageName, it, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
         },
     )
     private val retry = Throttle(15 * 60_000L) { SystemClock.elapsedRealtime() }
