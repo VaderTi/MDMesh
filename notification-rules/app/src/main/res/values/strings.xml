@@ -33,7 +33,11 @@
     <string name="no_rule_actions">No actions</string>
     <string name="diagnostics_title">Diagnostics</string>
     <string name="save_recent_notifications">Save the last 50 notifications</string>
-    <string name="diagnostics_privacy">When enabled, diagnostics saves up to 50 recent notifications, including their full text and source app and channel. These samples stay on this device. Turning diagnostics off deletes the samples; trigger history remains until cleared separately.</string>
+    <string name="diagnostics_privacy">Up to 50 notifications stay on this device with their source, channel and potentially private text. Long samples are shortened (32 fields, 512 characters each, 4096 total). Turning this off deletes the samples. Clear trigger history separately.</string>
+    <string name="diagnostics_off">Saving is off. Turn it on above to collect new notifications.</string>
+    <string name="diagnostics_no_access">Notify Rules needs notification access to save new samples.</string>
+    <string name="diagnostics_disconnected">The listener is disconnected. Wait a moment, then tap Refresh.</string>
+    <string name="diagnostics_waiting">Waiting for notifications. When a new one arrives, tap Refresh.</string>
     <string name="refresh">Refresh</string>
     <string name="clear">Clear</string>
     <string name="clear_events_title">Clear saved notifications?</string>
@@ -77,14 +81,14 @@
     <string name="trigger_title">Trigger</string>
     <string name="sample_notification">Notification sample</string>
     <string name="search_method">Search method</string>
-    <string name="search_text_hint">Text to search for (case-insensitive)</string>
+    <string name="search_text_hint">Search text</string>
     <string name="search_text_too_long">Character limit: %1$d</string>
     <string name="character_count">Characters: %1$d/%2$d</string>
     <string name="input_limit_reached">Character limit: %1$d</string>
-    <string name="search_fields_help">The title, text, and other available notification fields are searched separately.</string>
+    <string name="search_fields_help">Search ignores case and checks the title, text and other notification fields separately.</string>
     <string name="when_to_trigger">When to trigger</string>
     <string name="same_text_updates_help">Repeated updates with unchanged text trigger only in “On every event” mode.</string>
-    <string name="cooldown_hint">Minimum interval between triggers, seconds</string>
+    <string name="cooldown_hint">Interval (s)</string>
     <string name="done">Done</string>
     <string name="cooldown_zero_help">0 means no delay between triggers. Values change in 5-second steps; maximum 120 seconds.</string>
     <string name="cooldown_no_delay">No delay (0 s)</string>
@@ -102,11 +106,11 @@
     <string name="notification_text_too_long">Character limit: %1$d</string>
     <string name="default_match_message">A match was detected</string>
     <string name="choose_sound">Choose sound</string>
-    <string name="duration_hint">Sound and vibration duration, seconds (1–120)</string>
+    <string name="duration_hint">Duration (s)</string>
     <string name="test_vibration">Test vibration</string>
     <string name="test_notification">Test notification</string>
     <string name="test_duration_invalid">Enter a duration from 1 to 120 seconds</string>
-    <string name="signal_duration_help">Sound and vibration repeat for the selected duration. Volume follows the system notification volume.</string>
+    <string name="signal_duration_help">Sound and vibration repeat for the selected duration (1–120 seconds). Volume follows the system notification volume.</string>
     <string name="test_sound">Test sound</string>
     <string name="sound_settings_check">Check sound mode, notification volume, and Do Not Disturb</string>
     <string name="stop_sound">Stop sound</string>
@@ -166,6 +170,11 @@
     <string name="source_app_all">All apps</string>
     <string name="source_app_android">Android system (android)</string>
     <string name="source_app_help">Apps with a launcher icon are listed, plus Android system.</string>
-    <string name="source_app_unavailable">Not in app list: %1$s</string>
+    <string name="source_app_unavailable">Not in app list</string>
     <string name="rule_source_app_summary">Source: %1$s</string>
+    <string name="keep_section_changes">Keep these changes in the draft? Save the rule to apply them.</string>
+    <string name="invalid_section_changes">Some values are invalid. Continue editing or discard the changes to this section.</string>
+    <string name="discard_section">Discard</string>
+    <string name="apply_section">Keep in draft</string>
+    <string name="import_blocked_custom">Import is unavailable while you have custom rules. You can still export all rules.</string>
 </resources>

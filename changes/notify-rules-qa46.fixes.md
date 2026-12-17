@@ -1,0 +1,1 @@
+Notify Rules asks before discarding edits to triggers or actions, flags duplicate search text while typing, and explains unavailable imports and empty diagnostics. The editor wraps long app names and keeps field limits readable at larger font sizes.

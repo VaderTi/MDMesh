@@ -1,9 +1,21 @@
 package com.mdmesh.notificationrules;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.function.Predicate;
 
 final class DuplicateRuleText {
+    static Predicate<String> forEditor(List<Rule> rules, Rule original) {
+        Set<String> occupied = new HashSet<>();
+        for (Rule rule : rules) {
+            if (original == null || !rule.id().equals(original.id()))
+                occupied.add(normalize(rule.keyword()));
+        }
+        return text -> occupied.contains(normalize(text));
+    }
+
     static boolean exists(List<String> keywords, String candidate, int editingIndex) {
         String normalized = normalize(candidate);
         if (normalized.isEmpty()) return false;

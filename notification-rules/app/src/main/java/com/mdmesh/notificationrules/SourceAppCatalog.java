@@ -10,7 +10,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /** Discovers and labels source packages for the trigger editor. */
@@ -59,18 +58,17 @@ final class SourceAppCatalog {
         }
         if (!selectedPackageFound)
             options.add(new Option(selectedPackage,
-                    context.getString(R.string.source_app_unavailable, selectedPackage)));
+                    context.getString(R.string.source_app_unavailable)));
         return options;
     }
 
     static String[] labels(List<Option> options) {
-        Map<String, Integer> counts = new HashMap<>();
-        for (Option app : options) counts.merge(app.label.toLowerCase(Locale.ROOT), 1, Integer::sum);
         String[] labels = new String[options.size()];
         for (int i = 0; i < options.size(); i++) {
             Option app = options.get(i);
-            labels[i] = !app.packageName.isEmpty() && counts.get(app.label.toLowerCase(Locale.ROOT)) > 1
-                    ? app.label + " (" + app.packageName + ")" : app.label;
+            boolean showPackage = !app.packageName.isEmpty() && !app.packageName.equals("android")
+                    && !app.label.equals(app.packageName);
+            labels[i] = showPackage ? app.label + " (" + app.packageName + ")" : app.label;
         }
         return labels;
     }

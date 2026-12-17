@@ -57,8 +57,8 @@ public final class MainActivity extends AppCompatActivity {
     private int ruleIndex = -1;
     private EditText draftName;
     private java.util.function.Consumer<Bundle> saveForm;
+    private MaterialButton sectionDone;
     private Bundle restoredForm;
-    private boolean duplicateKeywordError;
     private LinearLayout rootContainer;
     private ScrollView pageScroll;
 
@@ -78,8 +78,7 @@ public final class MainActivity extends AppCompatActivity {
         store.addMessengerDefaultsOnce();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
-                if (screen == Screen.TRIGGER) showRuleEditor();
-                else if (screen == Screen.ACTIONS) cancelActionsEditor();
+                if (screen == Screen.TRIGGER || screen == Screen.ACTIONS) leaveSection();
                 else if (screen == Screen.EDIT) discardEditor();
                 else if (screen != Screen.HOME) showHome();
                 else finish();
@@ -183,12 +182,17 @@ public final class MainActivity extends AppCompatActivity {
         } catch (Exception e) { draft = null; return false; }
     }
     @Override protected void onStop() { previewPlayer.stop(); super.onStop(); }
-    @Override protected void onResume() { super.onResume(); if (page != null && homeVisible) showHome(); }
+    @Override protected void onResume() {
+        super.onResume();
+        if (page != null && homeVisible) showHome();
+        else if (screen == Screen.EVENTS) showEvents();
+    }
     private boolean homeVisible;
     private int dp(float value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private int colorFromAttr(int attr) { TypedValue value = new TypedValue(); getTheme().resolveAttribute(attr, value, true); return value.data; }
     private void layout(String title, boolean home) {
         saveForm = null;
+        sectionDone = null;
         homeVisible = home;
         if (home) screen = Screen.HOME;
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BACKGROUND);
@@ -292,17 +296,19 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(0, dp(2), 0, dp(4)); page.addView(b, p); b.setOnClickListener(v -> action.run());
         return b;
     }
-    private void buttonRow(String firstTitle, Runnable firstAction, String secondTitle, Runnable secondAction) {
+    private void backupButtons(boolean canImport) {
         LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2); rowParams.setMargins(0, dp(4), 0, dp(6));
         page.addView(row, rowParams);
-        String[] titles = {firstTitle, secondTitle}; Runnable[] actions = {firstAction, secondAction};
+        String[] titles = {getString(R.string.export_rules), getString(R.string.import_rules)};
+        Runnable[] actions = {this::exportRules, this::importRules};
         for (int i = 0; i < titles.length; i++) {
             MaterialButton b = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
             b.setText(titles[i]); b.setAllCaps(false); b.setTextSize(14); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             b.setGravity(Gravity.CENTER); b.setMinHeight(dp(48)); b.setCornerRadius(dp(14));
             b.setPadding(dp(6), dp(4), dp(6), dp(4));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1); if (i == 0) p.setMarginEnd(dp(8));
+            b.setEnabled(i == 0 || canImport);
             row.addView(b, p); final Runnable action = actions[i]; b.setOnClickListener(v -> action.run());
         }
     }
@@ -320,12 +326,11 @@ public final class MainActivity extends AppCompatActivity {
         return tag instanceof com.google.android.material.textfield.TextInputLayout
                 && ((com.google.android.material.textfield.TextInputLayout) tag).getError() != null;
     }
-    private boolean isTriggerFormValid(EditText keyword, TextView duplicateError) {
+    private boolean isTriggerFormValid(EditText keyword) {
         String value = keyword.getText().toString().trim();
         return !value.isEmpty()
                 && value.codePointCount(0, value.length()) <= RuleLimits.MAX_KEYWORD_LENGTH
-                && !hasInputError(keyword)
-                && duplicateError.getVisibility() != View.VISIBLE;
+                && !hasInputError(keyword);
     }
     private boolean isActionsFormValid(MaterialSwitch sound, MaterialSwitch vibration,
                                        MaterialSwitch notification, EditText message, EditText duration) {
@@ -417,6 +422,17 @@ public final class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void openListenerSettings() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS);
+            intent.putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    new ComponentName(this, NotificationMonitor.class).flattenToString());
+            try { startActivity(intent); return; }
+            catch (android.content.ActivityNotFoundException | SecurityException ignored) { }
+        }
+        openSettings(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+    }
+
     private void showHome() {
         layout(getString(R.string.app_name), true);
         NotificationManager manager = getSystemService(NotificationManager.class);
@@ -456,16 +472,7 @@ public final class MainActivity extends AppCompatActivity {
         home.showListenerHelp = !granted;
         home.version = getString(R.string.version_label, BuildConfig.VERSION_NAME);
         HomeScreenRenderer.render(this, page, INK, MUTED, home, new HomeScreenRenderer.Actions() {
-            @Override public void onGrantListenerAccess() {
-                if (Build.VERSION.SDK_INT >= 30) {
-                    Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS);
-                    intent.putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-                            new ComponentName(MainActivity.this, NotificationMonitor.class).flattenToString());
-                    try { startActivity(intent); return; }
-                    catch (android.content.ActivityNotFoundException | SecurityException ignored) { }
-                }
-                openSettings(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-            }
+            @Override public void onGrantListenerAccess() { openListenerSettings(); }
             @Override public void onGrantAppNotifications() {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                     requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
@@ -493,8 +500,9 @@ public final class MainActivity extends AppCompatActivity {
         backNavigation(this::showHome);
         if (!store.rulesReadable()) { text(getString(R.string.rules_unreadable)); return; }
         button(getString(R.string.add_rule), () -> editRule(null, -1, null), android.R.drawable.ic_input_add);
-        buttonRow(getString(R.string.export_rules), this::exportRules, getString(R.string.import_rules), this::importRules);
-        text(getString(R.string.import_rules_help));
+        boolean canImport = store.canImportRules();
+        backupButtons(canImport);
+        text(getString(canImport ? R.string.import_rules_help : R.string.import_blocked_custom));
         List<Rule> rules = store.readRules();
         for (int i = 0; i < rules.size(); i++) {
             try { RuleChannels.syncExisting(this, rules.get(i).toJson()); }
@@ -516,13 +524,21 @@ public final class MainActivity extends AppCompatActivity {
     private void showEvents() {
         screen = Screen.EVENTS;
         layout(getString(R.string.diagnostics_title), false);
-        backNavigation(this::showHome, () -> confirmClear(R.string.clear_events_title, R.string.clear_events_message, () -> { store.write("events", new JSONArray()); showEvents(); }));
-        MaterialCheckBox enabled = check(page, getString(R.string.save_recent_notifications), store.diagnostic());
+        boolean recording = store.diagnostic();
+        JSONArray events = store.read("events");
+        backNavigation(this::showHome, events.length() == 0 ? null : () ->
+                confirmClear(R.string.clear_events_title, R.string.clear_events_message,
+                        () -> { store.write("events", new JSONArray()); showEvents(); }));
+        MaterialCheckBox enabled = check(page, getString(R.string.save_recent_notifications), recording);
         enabled.setOnCheckedChangeListener((v, checked) -> { store.diagnostic(checked); showEvents(); });
         text(getString(R.string.diagnostics_privacy));
-        button(getString(R.string.refresh), this::showEvents, android.R.drawable.ic_popup_sync);
+        if (recording) button(getString(R.string.refresh), this::showEvents, android.R.drawable.ic_popup_sync);
         beginIndependentListScroll();
-        DiagnosticsListRenderer.render(this, page, store.read("events"), INK, MUTED, item -> {
+        boolean granted = RestoreListenerReceiver.hasListenerAccess(this, new ComponentName(this, NotificationMonitor.class));
+        int hint = DiagnosticsListRenderer.statusMessage(recording, granted, NotificationMonitor.connected, events.length());
+        if (hint != 0) text(getString(hint));
+        if (recording && !granted) button(getString(R.string.grant_listener_access), this::openListenerSettings);
+        DiagnosticsListRenderer.render(this, page, events, INK, MUTED, item -> {
             String details = getString(R.string.package_label, item.optString("package")) + "\n"
                     + getString(R.string.channel_label, item.optString("channelName")) + "\n"
                     + getString(R.string.channel_id_label, item.optString("channel")) + "\n\n"
@@ -562,7 +578,6 @@ public final class MainActivity extends AppCompatActivity {
         if (!store.rulesReadable()) { toast(getString(R.string.rules_unreadable)); return; }
         try {
             originalRule = existing;
-            duplicateKeywordError = false;
             draft = existing == null ? RuleDraft.fromSample(sample) : RuleDraft.fromRule(existing);
             sampleEvent = sample;
             ruleIndex = index;
@@ -629,7 +644,6 @@ public final class MainActivity extends AppCompatActivity {
                     showRules(); toast(getString(R.string.rule_not_found)); return;
                 }
                 if (result.status == RuleSaveCoordinator.Status.DUPLICATE_KEYWORD) {
-                    duplicateKeywordError = true;
                     showTriggerEditor();
                     return;
                 }
@@ -656,7 +670,7 @@ public final class MainActivity extends AppCompatActivity {
     private void showTriggerEditor() {
         screen = Screen.TRIGGER;
         layout(getString(R.string.trigger_title), false);
-        backNavigation(this::showRuleEditor);
+        backNavigation(this::leaveSection);
         String selectedSourcePackage = restoredForm == null ? draft.sourcePackage
                 : restoredForm.getString("sourcePackage", draft.sourcePackage);
         List<SourceAppCatalog.Option> sourceApps = SourceAppCatalog.load(this, selectedSourcePackage);
@@ -689,8 +703,6 @@ public final class MainActivity extends AppCompatActivity {
         formModel.keyword = draft.keyword;
         formModel.keywordLimit = RuleLimits.MAX_KEYWORD_LENGTH;
         formModel.keywordLimitError = R.string.search_text_too_long;
-        formModel.duplicateError = duplicateKeywordError;
-        formModel.duplicateMessage = getString(R.string.duplicate_rule_text);
         formModel.searchHelp = getString(R.string.search_fields_help);
         formModel.modePrompt = getString(R.string.when_to_trigger);
         formModel.modeLabels = labels;
@@ -711,11 +723,11 @@ public final class MainActivity extends AppCompatActivity {
                         true, errorResource, true);
             }
             @Override public TextView addText(String value) { return text(value); }
-        }, () -> duplicateKeywordError = false);
+        });
         MaterialAutoCompleteTextView sourceApp = controls.sourceApp;
         MaterialAutoCompleteTextView matchType = controls.matchType;
         EditText keyword = controls.keyword;
-        TextView duplicateError = controls.duplicateError;
+        java.util.function.Predicate<String> duplicate = DuplicateRuleText.forEditor(store.readRules(), originalRule);
         MaterialAutoCompleteTextView mode = controls.mode;
         MaterialAutoCompleteTextView cooldown = controls.cooldown;
         if (restoredForm != null) {
@@ -732,7 +744,7 @@ public final class MainActivity extends AppCompatActivity {
         };
         MaterialButton done = button(getString(R.string.done), () -> {
             String value = keyword.getText().toString().trim();
-            if (!isTriggerFormValid(keyword, duplicateError)) return;
+            if (!isTriggerFormValid(keyword)) return;
             int seconds = cooldownValues[EditorFields.selectedIndex(cooldown, cooldownOptions)];
             draft.sourcePackage = (String) sourceApp.getTag();
             draft.keyword = value;
@@ -741,8 +753,11 @@ public final class MainActivity extends AppCompatActivity {
             draft.cooldown = seconds;
             showRuleEditor();
         }, R.drawable.ic_done);
-        Runnable updateTriggerDone = () -> done.setEnabled(isTriggerFormValid(keyword, duplicateError)
-                && !sourceApps.isEmpty());
+        Runnable updateTriggerDone = () -> {
+            if (!hasInputError(keyword) && duplicate.test(keyword.getText().toString()))
+                EditorFields.setInputError(keyword, getString(R.string.duplicate_rule_text));
+            done.setEnabled(isTriggerFormValid(keyword) && !sourceApps.isEmpty());
+        };
         EditorFields.setValidationChangedListener(keyword, updateTriggerDone);
         keyword.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -753,8 +768,25 @@ public final class MainActivity extends AppCompatActivity {
             sourceApp.setTag(sourceApps.get(position).packageName);
             updateTriggerDone.run();
         });
+        sectionDone = done;
         updateTriggerDone.run();
         button(getString(R.string.cancel), this::showRuleEditor);
+    }
+
+    private void leaveSection() {
+        Runnable discard = screen == Screen.ACTIONS ? this::cancelActionsEditor : this::showRuleEditor;
+        if (!hasPendingEditorFormChanges()) {
+            discard.run();
+            return;
+        }
+        MaterialButton done = sectionDone;
+        boolean valid = done.isEnabled();
+        new MaterialAlertDialogBuilder(this)
+                .setMessage(valid ? R.string.keep_section_changes : R.string.invalid_section_changes)
+                .setNegativeButton(R.string.discard_section, (dialog, which) -> discard.run())
+                .setPositiveButton(valid ? R.string.apply_section : R.string.continue_editing,
+                        (dialog, which) -> { if (valid && done.isEnabled()) done.callOnClick(); })
+                .show();
     }
 
     private void cancelActionsEditor() {
@@ -765,7 +797,7 @@ public final class MainActivity extends AppCompatActivity {
     private void showActionsEditor() {
         screen = Screen.ACTIONS;
         layout(getString(R.string.actions_title), false);
-        backNavigation(this::cancelActionsEditor);
+        backNavigation(this::leaveSection);
         ActionsEditorForm.Model formModel = new ActionsEditorForm.Model();
         formModel.settingsHeading = getString(R.string.actions_settings_section);
         formModel.soundSwitchLabel = getString(R.string.play_sound);
@@ -889,6 +921,7 @@ public final class MainActivity extends AppCompatActivity {
         sound.setOnCheckedChangeListener(actionWatcher);
         vibration.setOnCheckedChangeListener(actionWatcher);
         show.setOnCheckedChangeListener(actionWatcher);
+        sectionDone = done;
         updateActionsDone.run();
         button(getString(R.string.cancel), this::cancelActionsEditor);
     }

@@ -1,7 +1,5 @@
 package com.mdmesh.notificationrules;
 
-import android.text.TextWatcher;
-import android.view.View;
 import android.widget.EditText;
 import android.widget.TextView;
 
@@ -30,8 +28,6 @@ final class TriggerEditorForm {
         String keyword;
         int keywordLimit;
         int keywordLimitError;
-        boolean duplicateError;
-        String duplicateMessage;
         String searchHelp;
         String modePrompt;
         String[] modeLabels;
@@ -47,17 +43,15 @@ final class TriggerEditorForm {
         final MaterialAutoCompleteTextView sourceApp;
         final MaterialAutoCompleteTextView matchType;
         final EditText keyword;
-        final TextView duplicateError;
         final MaterialAutoCompleteTextView mode;
         final MaterialAutoCompleteTextView cooldown;
 
         Controls(MaterialAutoCompleteTextView sourceApp, MaterialAutoCompleteTextView matchType,
-                 EditText keyword, TextView duplicateError, MaterialAutoCompleteTextView mode,
+                 EditText keyword, MaterialAutoCompleteTextView mode,
                  MaterialAutoCompleteTextView cooldown) {
             this.sourceApp = sourceApp;
             this.matchType = matchType;
             this.keyword = keyword;
-            this.duplicateError = duplicateError;
             this.mode = mode;
             this.cooldown = cooldown;
         }
@@ -65,7 +59,7 @@ final class TriggerEditorForm {
 
     private TriggerEditorForm() { }
 
-    static Controls render(Model model, Fields fields, Runnable onDuplicateEdited) {
+    static Controls render(Model model, Fields fields) {
         if (model.sampleText != null) fields.addSample(model.sampleTitle, model.sampleText);
         MaterialAutoCompleteTextView sourceApp = fields.addDropdown(model.sourceHint, model.sourceLabels);
         select(sourceApp, model.sourceLabels, model.selectedSourceIndex);
@@ -74,27 +68,14 @@ final class TriggerEditorForm {
         select(matchType, model.matchLabels, model.selectedMatchIndex);
         EditText keyword = fields.addInput(model.keywordHint, model.keyword,
                 model.keywordLimit, model.keywordLimitError);
-        TextView duplicateError = fields.addText(model.duplicateError ? model.duplicateMessage : "");
-        duplicateError.setVisibility(model.duplicateError ? View.VISIBLE : View.GONE);
-        keyword.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                if (duplicateError.getVisibility() == View.VISIBLE) {
-                    duplicateError.setVisibility(View.GONE);
-                    onDuplicateEdited.run();
-                }
-            }
-            @Override public void afterTextChanged(android.text.Editable s) { }
-        });
         fields.addText(model.searchHelp);
-        fields.addText(model.modePrompt);
         MaterialAutoCompleteTextView mode = fields.addDropdown(model.modePrompt, model.modeLabels);
         select(mode, model.modeLabels, model.selectedModeIndex);
         fields.addText(model.modeHelp);
         MaterialAutoCompleteTextView cooldown = fields.addDropdown(model.cooldownHint, model.cooldownLabels);
         select(cooldown, model.cooldownLabels, model.selectedCooldownIndex);
         fields.addText(model.cooldownHelp);
-        return new Controls(sourceApp, matchType, keyword, duplicateError, mode, cooldown);
+        return new Controls(sourceApp, matchType, keyword, mode, cooldown);
     }
 
     private static void select(MaterialAutoCompleteTextView menu, String[] options, int index) {

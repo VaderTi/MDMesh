@@ -5,6 +5,7 @@ import android.text.InputFilter;
 import android.text.InputType;
 import android.text.method.DigitsKeyListener;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 
@@ -76,8 +77,11 @@ final class EditorFields {
                 com.google.android.material.R.attr.textInputOutlinedExposedDropdownMenuStyle);
         container.setHint(hint);
         container.setEndIconMode(TextInputLayout.END_ICON_DROPDOWN_MENU);
-        MaterialAutoCompleteTextView menu = new MaterialAutoCompleteTextView(container.getContext());
+        MaterialAutoCompleteTextView menu = (MaterialAutoCompleteTextView) LayoutInflater
+                .from(container.getContext()).inflate(R.layout.rule_dropdown, container, false);
         menu.setInputType(InputType.TYPE_NULL);
+        menu.setSingleLine(false);
+        menu.setEllipsize(null);
         menu.setSimpleItems(options);
         if (options.length > 0) menu.setText(options[0], false);
         container.addView(menu, new TextInputLayout.LayoutParams(-1, -2));

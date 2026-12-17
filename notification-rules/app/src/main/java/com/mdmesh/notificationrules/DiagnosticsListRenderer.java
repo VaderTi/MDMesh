@@ -17,6 +17,13 @@ final class DiagnosticsListRenderer {
 
     private DiagnosticsListRenderer() { }
 
+    static int statusMessage(boolean recording, boolean granted, boolean connected, int count) {
+        if (!recording) return R.string.diagnostics_off;
+        if (!granted) return R.string.diagnostics_no_access;
+        if (!connected) return R.string.diagnostics_disconnected;
+        return count == 0 ? R.string.diagnostics_waiting : 0;
+    }
+
     static void render(Context context, LinearLayout parent, JSONArray events,
                        int ink, int muted, Listener listener) {
         DateFormat dateFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT);
