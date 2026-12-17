@@ -2,6 +2,30 @@
 
 <sub>[← README](README.md) · [Deploy](DEPLOY.md) · [Upgrading](docs/UPGRADING.md) · [Operations](docs/OPERATIONS.md) · [Structure](STRUCTURE.md) · [Contributing](CONTRIBUTING.md) · **Releasing**</sub>
 
+## VaderTi/MDMesh release checklist
+
+Pull requests and pushes to `main` run the existing path-filtered checks. Run **Actions → t0-fast → Run workflow**
+for a full build. The matching jobs upload `launcher-war`, `console-dist`, `agent-debug` and `notify-debug`.
+The APKs are for testing only. A push to `main` does not publish a release or update a server.
+
+Before tagging the fork for the first time:
+
+1. Protect the GitHub environment `release` with a reviewer and a tag rule for `v*`. Keep the signing credentials
+   in that environment. Use the deployed agent's keystore for `MDM_RELEASE_STORE_B64`, `MDM_RELEASE_STORE_PASSWORD`,
+   `MDM_RELEASE_KEY_ALIAS` and `MDM_RELEASE_KEY_PASSWORD`. Set `MINISIGN_SECRET_KEY` and `MINISIGN_PASSWORD` for
+   the fork's manifest signer. Never commit private keys.
+2. Check `release/apk-checksum.sh --recorded` against `release/apk-checksum.sh path/to/deployed-agent.apk`.
+   Review the fork's public pins in `release/agent-signature-checksum`, `release/minisign.pub` and
+   `quickstart.sh` together. Existing installations need the fork's public verification key before switching
+   release sources. Stop if the signing identity or trust migration is uncertain.
+3. Check `release/version.sh X.Y.Z VaderTi/MDMesh` against the highest versionCode already installed.
+   A tagged build uses slot 00, reserving 01–99 for local custom builds. For example, 0.7.0 uses 70000.
+   Choose a newer series if a local build of that version is already deployed.
+4. Follow the release preparation and annotated tag instructions below. Check CI on the exact commit before
+   pushing the tag. Review the release job, verify the public GHCR packages and test the signed download
+   on a staging installation before updating production. Of the two Android apps, only the agent goes into the release.
+   Notify Rules has its own signing identity and distribution process.
+
 ## Release cycle
 
 - **Feature releases (0.x.0) every three weeks.** Everything merged to `main` since the last one ships together.

@@ -53,7 +53,7 @@ jobs:
           n='(0|[1-9][0-9]*)'
           [[ "$REF_NAME" =~ ^v$n\.$n\.$n(-rc\.$n)?$ ]] || die "Tag must be vMAJOR.MINOR.PATCH or vMAJOR.MINOR.0-rc.N (got '$REF_NAME')"
           line="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"; patch="${BASH_REMATCH[3]}"; maint="maint/$line"
-          code=$(release/version.sh "${REF_NAME#v}") || die "$REF_NAME has no versionCode (details above)"; echo "versionCode $code"
+          code=$(release/version.sh "${REF_NAME#v}" "$GITHUB_REPOSITORY") || die "$REF_NAME has no versionCode (details above)"; echo "versionCode $code"
           commit=$(git rev-parse 'HEAD^{commit}')
           # on BRANCH SHA. First-parent: a commit the branch itself pointed at (a merge result or a direct commit), not
           # one from inside a merged branch.
@@ -308,7 +308,7 @@ jobs:
         run: |
           V="${REF_NAME#v}"
           echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' || { echo "Tag must be vMAJOR.MINOR.PATCH or vMAJOR.MINOR.0-rc.N (got '$REF_NAME')"; exit 1; }
-          code=$(release/version.sh "$V")
+          code=$(release/version.sh "$V" "$GITHUB_REPOSITORY")
           {
             echo "version=$V"
             echo "code=$code"
@@ -337,7 +337,10 @@ jobs:
       - name: Decode release keystore
         env:
           STORE_B64: ${{ secrets.MDM_RELEASE_STORE_B64 }}
-        run: printf '%s' "$STORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+        run: |
+          : "${STORE_B64:?Set MDM_RELEASE_STORE_B64 in the release environment}"
+          umask 077
+          printf '%s' "$STORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
       - name: Test + assemble signed release
         working-directory: agent-android
         env:
@@ -471,6 +474,7 @@ jobs:
             "$SERVER_IMG" "$WEB_IMG" mdmesh-agent.apk "$CODE" "$CK" "$PROTO" \
             "$SERVER_REF" "$WEB_REF" "$SUPERVISOR_REF" "$PLATFORMS"
           release/sign-manifest.sh manifest.json
+          minisign -Vm manifest.json -p release/minisign.pub
       # The signed manifest's securityReleases (a supervisor reads them to warn an admin who would skip a security
       # release) must be exactly CHANGELOG.md's: every version up to this one with a Security section (RELEASING.md).
       - name: Signed manifest's securityReleases match CHANGELOG.md

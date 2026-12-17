@@ -9,8 +9,6 @@
 @formatjs/icu-messageformat-parser	MIT
 @formatjs/icu-skeleton-parser	MIT
 @formatjs/intl	MIT
-@radix-ui/number	MIT
-@radix-ui/primitive	MIT
 @radix-ui/react-collection	MIT
 @radix-ui/react-compose-refs	MIT
 @radix-ui/react-context	MIT
@@ -38,7 +36,7 @@
 @radix-ui/react-use-layout-effect	MIT
 @radix-ui/react-use-size	MIT
 @radix-ui/react-visually-hidden	MIT
-aria-hidden	MIT
+@radix-ui/utils	MIT
 dijkstrajs	MIT
 get-nonce	MIT
 intl-messageformat	BSD-3-Clause

@@ -77,7 +77,14 @@ jobs:
         run: |
           # The release to upgrade from: the input, else the latest GitHub release (not the newest git tag).
           from=$IN_FROM
-          if [ -z "$from" ]; then from=$(gh release view --repo "$REPO" --json tagName --jq .tagName); fi
+          if [ -z "$from" ]; then
+            stable=$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName)
+            if [ "$stable" = '[]' ]; then
+              echo "::notice::No stable release to upgrade from yet. Skipping native upgrade tests."
+              exit 0
+            fi
+            from=$(gh release view --repo "$REPO" --json tagName --jq .tagName)
+          fi
           case "$from" in v[0-9]*) ;; *) echo "::error::could not resolve the release to upgrade from (got '$from')"; exit 1 ;; esac
           echo "from-ref=$from" >> "$GITHUB_OUTPUT"
           python3 - >> "$GITHUB_OUTPUT" <<'EOF'
@@ -92,7 +99,7 @@ jobs:
           # One killed job keeps upgrading from v0.5.1, the last release without the installed-version record: only
           # from such a release does it check the installer's early record write (tests/native/run.sh, killed).
           # A run that names a from-ref or a distro uses what it names.
-          if not os.environ["IN_FROM"] and d == "all":
+          if os.environ["REPO"] == "MDMesh-app/MDMesh" and not os.environ["IN_FROM"] and d == "all":
               for j in jobs:
                   if j["scenario"] == "killed" and j["distro"] == "debian-12":
                       j["from-ref"] = "v0.5.1"
@@ -103,6 +110,7 @@ jobs:
   native:
     name: ${{ matrix.distro }} / ${{ matrix.scenario }}
     needs: plan
+    if: needs.plan.outputs.from-ref != ''
     # Always a GitHub-hosted runner, never vars.CI_RUNNER: the rig runs --privileged containers, which must not land on
     # a self-hosted machine from a pull request.
     runs-on: ubuntu-24.04

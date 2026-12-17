@@ -125,7 +125,15 @@ def agent(apk):
         listed = {}
         for a in json.loads(z.read("assets/licenses/third-party.json")):
             ids = [x["identifier"] for x in a.get("spdxLicenses", [])]
-            ids += [x["name"] for x in a.get("unknownLicenses", [])]
+            for licence in a.get("unknownLicenses", []):
+                # Same reviewed dependency and COPYING URL as the Licensee exception in app/build.gradle.kts.
+                if (a["groupId"], a["artifactId"], a.get("version")) == ("com.journeyapps", "zxing-android-embedded", "4.3.0") and licence == {
+                    "name": "The Apache License, Version 2.0",
+                    "url": "https://github.com/journeyapps/zxing-android-embedded/blob/master/COPYING",
+                }:
+                    ids.append("Apache-2.0")
+                else:
+                    ids.append(licence["name"])
             listed[f"{a['groupId']}:{a['artifactId']}"] = ids
         return listed
 

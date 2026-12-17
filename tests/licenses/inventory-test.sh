@@ -106,5 +106,22 @@ printf '[{"name":"dual","version":"1","identifier":"(GPL-2.0-only OR GPL-3.0-onl
 run 1 "chooses MIT for dual, which isn't one of the licences it is offered under" 'web: election not offered' \
   --web "$WORK/dist"
 
+# Only the exact Licensee exception reviewed for the scanner is recognised.
+python3 - "$WORK" <<'PY'
+import json, sys, zipfile
+for version in ("4.3.0", "4.3.1"):
+    with zipfile.ZipFile(f"{sys.argv[1]}/{version}.apk", "w") as z:
+        for name in ("LICENSE.txt", "NOTICE.txt"):
+            z.writestr("assets/licenses/" + name, "")
+        z.writestr("assets/licenses/third-party.json", json.dumps([{
+            "groupId": "com.journeyapps", "artifactId": "zxing-android-embedded", "version": version,
+            "unknownLicenses": [{"name": "The Apache License, Version 2.0",
+                                 "url": "https://github.com/journeyapps/zxing-android-embedded/blob/master/COPYING"}]
+        }]))
+PY
+"$INV" --write --apk "$WORK/4.3.0.apk" > "$WORK/out" || fail "agent write: $(cat "$WORK/out")"
+grep -qx 'com.journeyapps:zxing-android-embedded	Apache-2.0' "$WORK/repo/docs/licenses/inventory/agent.tsv" || fail 'scanner licence'
+run 1 'com.journeyapps:zxing-android-embedded is under' 'unreviewed scanner version' --apk "$WORK/4.3.1.apk"
+
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS check(s) failed" >&2; exit 1; fi
 echo "inventory.py: all checks passed"

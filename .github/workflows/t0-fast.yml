@@ -53,6 +53,7 @@ jobs:
             # shots fixtures; CHANGELOG.md is built into the console.
             a11y: web/**, scripts/shots/**, CHANGELOG.md
             agent: agent-android/**, proto/**, LICENSE, NOTICE, docs/licenses/**, scripts/licenses/inventory.py
+            notify: notification-rules/**
             # docs/UPGRADING.md: two supervisor tests read its Restoring by hand and rollback messages. Two check their
             # Roll back records against the ones the console's tests render (web/src/test/rollbackStatus.json).
             supervisor: supervisor/**, docker/supervisor.Dockerfile, release/minisign.pub, scripts/supervisor-smoke.sh, .dockerignore, docs/UPGRADING.md, web/src/test/rollbackStatus.json
@@ -96,7 +97,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [server, web, agent, supervisor, edge]
+        name: [server, web, agent, notify, supervisor, edge]
     # PostgreSQL for the server entry's database-backed tests (AgentEnrollmentTransactionTest: the enroll transaction,
     # its row locks and rollback). The same major version as docker-compose.yml. An empty image skips the service, so
     # it starts only for the server entry, and only when the server paths changed (when its steps run). Published on a
@@ -183,15 +184,22 @@ jobs:
       - if: matrix.name == 'web' && (needs.paths.outputs.all == 'true' || fromJSON(needs.paths.outputs.matched).web)
         name: Licences in the console build
         run: scripts/licenses/inventory.py --web web/dist
+      - if: matrix.name == 'web' && (needs.paths.outputs.all == 'true' || fromJSON(needs.paths.outputs.matched).web)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: console-dist
+          path: web/dist/
+          retention-days: 7
+          if-no-files-found: error
 
-      # --- agent (from agent.yml) ---
-      - if: matrix.name == 'agent' && (needs.paths.outputs.all == 'true' || fromJSON(needs.paths.outputs.matched).agent)
+      # Android projects use separate Gradle builds and share the same toolchain.
+      - if: (matrix.name == 'agent' || matrix.name == 'notify') && (needs.paths.outputs.all == 'true' || fromJSON(needs.paths.outputs.matched)[matrix.name])
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd  # v4.0.4
         with:
           # Default is "tools platform-tools"; Google removed the legacy "tools" package from the
           # SDK repository (Sept 2026) so sdkmanager exits 1. AGP auto-provisions platforms/build-tools.
           packages: platform-tools
-      - if: matrix.name == 'agent' && (needs.paths.outputs.all == 'true' || fromJSON(needs.paths.outputs.matched).agent)
+      - if: (matrix.name == 'agent' || matrix.name == 'notify') && (needs.paths.outputs.all == 'true' || fromJSON(needs.paths.outputs.matched)[matrix.name])
         uses: ./.github/actions/ci-kit/setup-gradle
         with:
           java-version: "17"
@@ -225,6 +233,17 @@ jobs:
       - if: matrix.name == 'agent' && (needs.paths.outputs.all == 'true' || fromJSON(needs.paths.outputs.matched).agent)
         name: Licences in the APK
         run: scripts/licenses/inventory.py --apk agent-android/app/build/outputs/apk/debug/app-debug.apk
+      - if: matrix.name == 'notify' && (needs.paths.outputs.all == 'true' || fromJSON(needs.paths.outputs.matched).notify)
+        name: Notify Rules tests, lint and debug builds
+        working-directory: notification-rules
+        run: ./gradlew --no-daemon assembleDebug lintDebug testDebugUnitTest assembleDebugAndroidTest
+      - if: (matrix.name == 'agent' || matrix.name == 'notify') && (needs.paths.outputs.all == 'true' || fromJSON(needs.paths.outputs.matched)[matrix.name])
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ${{ matrix.name }}-debug
+          path: ${{ matrix.name == 'agent' && 'agent-android' || 'notification-rules' }}/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+          if-no-files-found: error
 
       # --- supervisor (#27): build the image, run its unit tests on the shipped Node, then run it the
       # way docker-compose runs it (working_dir /project + project mounted) and probe its routes. ---

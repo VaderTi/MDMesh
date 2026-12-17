@@ -180,6 +180,12 @@ MD
 for p in 0.6.4=604 0.6.89=689 0.7.0-rc.1=691 0.7.0-rc.9=699 0.7.0=700 1.0.0-rc.1=9991; do
   [ "$("$ROOT/release/version.sh" "${p%=*}")" = "${p#*=}" ] || fail "version.sh ${p%=*} is not ${p#*=}"
 done
+for p in 0.6.5=60500 0.7.0-rc.1=69100 0.7.0=70000 0.7.1=70100; do
+  [ "$("$ROOT/release/version.sh" "${p%=*}" VaderTi/MDMesh)" = "${p#*=}" ] || fail "unexpected fork code for $p"
+done
+for bad in 0.6.4 0.100.0 2101.0.0; do
+  ! "$ROOT/release/version.sh" "$bad" VaderTi/MDMesh 2>/dev/null || fail "unsafe fork code for $bad"
+done
 for bad in 0.6.90 0.7.1-rc.1 0.7.0-rc.0 0.7.0-rc.10 0.7.0-beta.1 0.07.0 1.2; do
   ! "$ROOT/release/version.sh" "$bad" 2>/dev/null || fail "version.sh accepted $bad"
 done

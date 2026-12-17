@@ -17,4 +17,12 @@ INNER
 [ "$PA" -le 89 ] || die "patch $PA is above 89: its code would reach the next release's candidates (got '$1')"
 [ "$rc" = 0 ] || [ "$PA" = 0 ] || die "release candidates are for X.Y.0 only (got '$1')"
 [ "$rc" = 0 ] || rc=$((rc - 10))
-echo $(( MA*10000 + MI*100 + PA + rc ))
+if [ "${2:-}" = VaderTi/MDMesh ]; then
+  # The local PowerShell builder uses slots 01..99. A tagged build opens the next series at 00.
+  [ "${#MA}" -le 4 ] && [ "${#MI}" -le 2 ] && [ "$MI" -le 99 ] || die "invalid custom version $v"
+  code=$(( (MA*10000 + MI*100 + PA + rc) * 100 ))
+  [ "$code" -gt 60499 ] && [ "$code" -le 2100000000 ] || die "versionCode outside the fork's release range"
+  echo "$code"
+else
+  echo $(( MA*10000 + MI*100 + PA + rc ))
+fi
