@@ -83,6 +83,8 @@ public class Configuration implements CustomerData, Serializable {
     private Boolean bluetooth;
     @ApiModelProperty("Camera access: null = not managed, true = allow, false = block (sent as policies.camera)")
     private Boolean camera;
+    @ApiModelProperty("Adding and removing accounts: null = not managed, true = allow, false = block (sent as policies.modifyAccounts)")
+    private Boolean modifyAccounts;
     @ApiModelProperty("A flag indicating if Wi-Fi is enabled on device")
     private Boolean wifi;
     @ApiModelProperty("A flag indicating if Mobile Data is enabled on device")
@@ -493,6 +495,14 @@ public class Configuration implements CustomerData, Serializable {
 
     public void setCamera(Boolean camera) {
         this.camera = camera;
+    }
+
+    public Boolean getModifyAccounts() {
+        return modifyAccounts;
+    }
+
+    public void setModifyAccounts(Boolean modifyAccounts) {
+        this.modifyAccounts = modifyAccounts;
     }
 
     public Boolean getWifi() {
@@ -1133,6 +1143,7 @@ public class Configuration implements CustomerData, Serializable {
         copy.setBluetooth(getBluetooth());
         copy.setCamera(getCamera());
         copy.setRestrictAppUseToAssigned(getRestrictAppUseToAssigned());
+        copy.setModifyAccounts(getModifyAccounts());
         copy.setWifi(getWifi());
         copy.setMobileData(getMobileData());
         copy.setUsbStorage(getUsbStorage());

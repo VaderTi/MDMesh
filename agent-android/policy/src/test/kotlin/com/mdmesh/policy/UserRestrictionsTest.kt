@@ -44,6 +44,7 @@ class UserRestrictionsTest {
             "no_install_unknown_sources_including_registered_app_stores",
             UserRestrictions.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES,
         )
+        assertEquals("no_modify_accounts", UserRestrictions.DISALLOW_MODIFY_ACCOUNTS)
     }
 
     @Test
@@ -60,6 +61,15 @@ class UserRestrictionsTest {
             setOf(UserRestrictions.DISALLOW_FACTORY_RESET),
             UserRestrictions.forKey("factoryReset"),
         )
+    }
+
+    @Test
+    fun `modifyAccounts maps to the single DISALLOW_MODIFY_ACCOUNTS restriction from API 18`() {
+        assertEquals(
+            setOf(UserRestrictions.DISALLOW_MODIFY_ACCOUNTS),
+            UserRestrictions.forKey("modifyAccounts"),
+        )
+        assertEquals(18, UserRestrictions.minSdkForKey("modifyAccounts"))
     }
 
     @Test

@@ -73,6 +73,7 @@ class CapabilityRegistry(
             restrictionToggle("usbStorage"),
             FactoryResetPolicy.CAPABILITY_KEY to { FactoryResetPolicyFactory.create(handle, wipeHold, kioskHold) },
             SafeBootPolicy.CAPABILITY_KEY to { SafeBootPolicyFactory.create(handle) },
+            restrictionToggle("modifyAccounts"),
             WifiRadioPolicy.CAPABILITY_KEY to { WifiRadioPolicyFactory.create(handle, wifiRadio, wifiRadioState) },
             AppInstallSourcePolicy.CAPABILITY_KEY to { AppInstallSourcePolicy.create(handle) },
         ),
