@@ -1794,11 +1794,17 @@ t.test('after an apply, status shows the new current even when the next poll fai
     a.equal(s.current, '0.0.2', 'current is the applied version even though the poll failed');
     a.equal(s.updateAvailable, false, 'the applied release is no longer offered');
 
-    const backups = fs.readdirSync(d.backups).sort();
+    // The self-update helper atomically renames its own status file in this directory.
+    // Compare the actual backups, including a rewrite of the same timestamped dump.
+    const snapshot = () => fs.readdirSync(d.backups).sort()
+      .filter(name => name === 'latest' || /\.(env|sql)$/.test(name))
+      .map(name => [name, fs.readFileSync(path.join(d.backups, name))]);
+    const backups = snapshot();
+    a.ok(backups.some(([name]) => name === 'latest'), 'the first update armed a backup');
     const again = await fetch(`http://127.0.0.1:${sup.port}/update/apply`, { method: 'POST', headers: ADMIN });
     a.equal(again.status, 400, 'a second Update of the running version is refused');
     a.deepEqual(await again.json(), { error: 'already running 0.0.2' }, 'and says why');
-    a.deepEqual(fs.readdirSync(d.backups).sort(), backups, 'no second backup overwrote /backups/latest');
+    a.deepEqual(snapshot(), backups, 'no second backup overwrote /backups/latest');
   });
 
 // --- M9: .env switches to the backup's versions only after a good restore. Until then it keeps naming the version that
