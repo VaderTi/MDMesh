@@ -231,11 +231,13 @@ publish v9.8.7 && grep -qx 'release edit v9.8.7 -R o/r --draft=false --latest' "
 step_run 'Move :latest to this release' > "$T/latest.sh"
 VERSION=9.9.0-rc.1 OWNER=o PATH="$T/bin:$PATH" bash -e "$T/latest.sh" > "$T/latest.out" 2>&1 \
   || fail "release.yml's Move :latest went on for a release candidate: $(cat "$T/latest.out")"
-# The manifest's channel: beta for an RC, stable otherwise (build-manifest.sh, sign-manifest.sh and sudo stubbed).
+# Exercise the workflow's signature check using a disposable key and a minimal manifest.
 mkdir -p "$T/mf/release" "$T/mf/bin"
+minisign -G -W -p "$T/mf/release/minisign.pub" -s "$T/mf/test.key" >/dev/null
 # shellcheck disable=SC2016  # the stubs expand them when they run
-printf '%s\n' '#!/bin/sh' 'echo "$2" > channel' > "$T/mf/release/build-manifest.sh"
-printf '#!/bin/sh\n' | tee "$T/mf/release/sign-manifest.sh" > "$T/mf/bin/sudo"
+printf '%s\n' '#!/bin/sh' 'echo "$2" > channel' 'cp channel manifest.json' > "$T/mf/release/build-manifest.sh"
+printf '%s\n' '#!/bin/sh' 'minisign -S -s test.key -m "$1"' > "$T/mf/release/sign-manifest.sh"
+printf '#!/bin/sh\n' > "$T/mf/bin/sudo"
 chmod +x "$T/mf/release/build-manifest.sh" "$T/mf/release/sign-manifest.sh" "$T/mf/bin/sudo"
 step_run 'Build + sign manifest' > "$T/mf/step.sh"
 for p in 9.9.0-rc.1=beta 9.8.7=stable; do

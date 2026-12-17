@@ -1907,7 +1907,8 @@ t.test('a successful manual apply of the skipped version clears the skip (auto.j
     let gh = null, sup = null, authz = null;
     tt.after(async () => {
       await stopChild(sup && sup.child); if (gh) await gh.close(); if (authz) await authz.close();
-      fs.rmSync(d.dir, { recursive: true, force: true });
+      // A final poll may finish its file write while the test directory is being removed.
+      fs.rmSync(d.dir, { recursive: true, force: true, maxRetries: 3 });
     });
     gh = await fakeGitHub(d.dir, { version: '0.0.2' });
     authz = await fakeAuthz();

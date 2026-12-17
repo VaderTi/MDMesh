@@ -198,6 +198,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0   # rollback-e2e reads v0.4.0's files (git archive) and builds origin/main
+      - name: Restore missing upstream fixtures in the runner checkout
+        if: matrix.suite == 'rollback-e2e'
+        run: |
+          # These commits are in the fork's history. Never publish the upstream release tags.
+          fixture() {
+            git cat-file -e "$2^{commit}"
+            if ! git show-ref --verify --quiet "refs/tags/$1"; then git tag "$1" "$2"; fi
+            test "$(git rev-parse "refs/tags/$1^{commit}")" = "$2"
+          }
+          fixture v0.4.0 b81d83f505704ad5bf45fc94ecfffa1a92952a73
+          fixture v0.6.4 9eab02979ce66011c2d253da392332d360a9324e
       - name: Free disk space (the runner's preinstalled toolchains)
         # rollback-e2e builds six images, pulls five more, and copies them all into docker:dind and its registry: more
         # than a hosted runner has free. These toolchains are unused here.
