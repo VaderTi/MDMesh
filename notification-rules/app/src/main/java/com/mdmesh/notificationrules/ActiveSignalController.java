@@ -8,6 +8,7 @@ import org.json.JSONObject;
 
 /** Owns the single rule signal shared by notification actions and the in-app stop button. */
 final class ActiveSignalController {
+    @android.annotation.SuppressLint("StaticFieldLeak") // Only the application context is retained.
     private static ActiveSignalController instance;
 
     static synchronized ActiveSignalController get(Context context) {

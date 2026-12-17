@@ -17,6 +17,7 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.textview.MaterialTextView;
 
 /** View-only rule card. Persistence, navigation, and confirmation stay in the hosting Activity. */
+@android.annotation.SuppressLint("ViewConstructor") // Constructed with rule data, never inflated from XML.
 final class RuleCardView extends MaterialCardView {
 
     interface Actions {

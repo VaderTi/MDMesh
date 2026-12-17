@@ -31,9 +31,9 @@ final class SoundPlayer {
         String selected = rule.optString("soundUri", "");
         Uri uri = selected.isEmpty() ? RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) : Uri.parse(selected);
         int duration = SignalDuration.clamp(rule.optInt("soundDuration", SignalDuration.DEFAULT_SECONDS));
-        MediaPlayer candidate = new MediaPlayer();
-        player = candidate;
         try {
+            MediaPlayer candidate = new MediaPlayer();
+            player = candidate;
             candidate.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
             candidate.setDataSource(context, uri);
             candidate.setLooping(true);

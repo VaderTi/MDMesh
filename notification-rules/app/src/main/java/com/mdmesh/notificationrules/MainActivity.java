@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.NotificationManager;
 import android.app.NotificationChannel;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.RingtoneManager;
@@ -60,7 +61,6 @@ public final class MainActivity extends AppCompatActivity {
     private boolean duplicateKeywordError;
     private LinearLayout rootContainer;
     private ScrollView pageScroll;
-    private String pendingNotificationRuleId;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -73,23 +73,28 @@ public final class MainActivity extends AppCompatActivity {
         int systemUi = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
         if (lightTheme) systemUi |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
-        else getWindow().getDecorView().setSystemUiVisibility(systemUi);
-        if (Build.VERSION.SDK_INT >= 30) getWindow().getDecorView().setSystemUiVisibility(systemUi);
+        getWindow().getDecorView().setSystemUiVisibility(systemUi);
         store = new Store(this); previewPlayer = new SoundPlayer(this);
         store.addMessengerDefaultsOnce();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (screen == Screen.TRIGGER) showRuleEditor();
-                else if (screen == Screen.ACTIONS) {
-                    chosenSound = draft.soundUri.isEmpty() ? null : Uri.parse(draft.soundUri);
-                    showRuleEditor();
-                } else if (screen == Screen.EDIT) discardEditor();
+                else if (screen == Screen.ACTIONS) cancelActionsEditor();
+                else if (screen == Screen.EDIT) discardEditor();
                 else if (screen != Screen.HOME) showHome();
                 else finish();
             }
         });
-        boolean restored = restoreEditor(state);
-        if (!handleNotificationIntent(getIntent()) && !restored) showHome();
+        if (state == null) {
+            if (!handleNotificationIntent(getIntent())) showHome();
+        } else if (!restoreEditor(state)) {
+            switch (state.getString("screen", "")) {
+                case "RULES": showRules(); break;
+                case "EVENTS": showEvents(); break;
+                case "HISTORY": showHistory(); break;
+                default: showHome();
+            }
+        }
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -98,26 +103,38 @@ public final class MainActivity extends AppCompatActivity {
         if (!handleNotificationIntent(intent) && homeVisible) showHome();
     }
 
+    private static ComponentName notificationComponent(Context context) {
+        return new ComponentName(context, MainActivity.class.getPackage().getName() + ".RuleNotification");
+    }
+
+    static Intent ruleIntent(Context context, String ruleId) {
+        return new Intent().setComponent(notificationComponent(context))
+                .putExtra(EXTRA_OPEN_RULE_ID, ruleId).putExtra(EXTRA_STOP_SIGNAL, true);
+    }
+
+    static String consumeRuleId(Context context, Intent intent) {
+        if (intent == null || !notificationComponent(context).equals(intent.getComponent())
+                || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null;
+        String id = intent.getStringExtra(EXTRA_OPEN_RULE_ID);
+        intent.removeExtra(EXTRA_OPEN_RULE_ID);
+        return id == null || id.trim().isEmpty() ? null : id;
+    }
+
     private boolean handleNotificationIntent(Intent intent) {
-        if (intent == null) return false;
-        if (!intent.hasExtra(EXTRA_OPEN_RULE_ID)) return false;
-        String ruleId = intent.getStringExtra(EXTRA_OPEN_RULE_ID);
+        String ruleId = consumeRuleId(this, intent);
+        if (ruleId == null) return false;
         if (intent.getBooleanExtra(EXTRA_STOP_SIGNAL, false)) NotificationMonitor.stopSignalForRule(this, ruleId);
-        openRuleFromNotification(ruleId == null ? "" : ruleId);
+        openRuleFromNotification(ruleId);
         return true;
     }
 
     private void openRuleFromNotification(String ruleId) {
-        if (ruleId.trim().isEmpty()) { showHome(); return; }
         if (draft != null && (hasEditorChanges() || hasPendingEditorFormChanges())) {
-            pendingNotificationRuleId = ruleId;
             new MaterialAlertDialogBuilder(this).setMessage(R.string.discard_rule_confirm)
-                    .setNegativeButton(R.string.continue_editing, (dialog, which) -> pendingNotificationRuleId = null)
+                    .setNegativeButton(R.string.continue_editing, null)
                     .setPositiveButton(R.string.close, (dialog, which) -> {
                         previewPlayer.stop(); draft = null;
-                        String requestedRuleId = pendingNotificationRuleId;
-                        pendingNotificationRuleId = null;
-                        openRuleById(requestedRuleId);
+                        openRuleById(ruleId);
                     }).show();
             return;
         }
@@ -137,7 +154,8 @@ public final class MainActivity extends AppCompatActivity {
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        if (draft == null) return;
+        state.putString("screen", screen.name());
+        if (draft == null || (screen != Screen.EDIT && screen != Screen.TRIGGER && screen != Screen.ACTIONS)) return;
         if (screen == Screen.EDIT && draftName != null) draft.name = draftName.getText().toString();
         Bundle form = null;
         if (saveForm != null) { form = new Bundle(); saveForm.accept(form); }
@@ -192,6 +210,8 @@ public final class MainActivity extends AppCompatActivity {
         MaterialTextView heading = new MaterialTextView(this); heading.setText(title); heading.setTextColor(INK); heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD); heading.setTextSize(26); heading.setPadding(0, dp(2), 0, dp(14)); page.addView(heading);
     }
     private void beginIndependentListScroll() {
+        Configuration config = getResources().getConfiguration();
+        if (config.screenHeightDp < 600 || config.fontScale > 1.2f) return;
         LinearLayout fixedContent = page;
         ScrollView originalScroll = pageScroll;
         View toolbar = fixedContent.getChildAt(0);
@@ -258,7 +278,7 @@ public final class MainActivity extends AppCompatActivity {
         MaterialTextView heading = new MaterialTextView(this);
         heading.setText(value); heading.setTextColor(INK); heading.setTextSize(18);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD); heading.setPadding(0, dp(18), 0, dp(4));
-        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        heading.setAccessibilityHeading(true);
         page.addView(heading);
     }
     private MaterialButton button(String title, Runnable action) { return button(title, action, 0); }
@@ -390,6 +410,13 @@ public final class MainActivity extends AppCompatActivity {
         return control;
     }
 
+    private void openSettings(Intent intent) {
+        try { startActivity(intent); }
+        catch (android.content.ActivityNotFoundException | SecurityException e) {
+            toast(getString(R.string.settings_unavailable));
+        }
+    }
+
     private void showHome() {
         layout(getString(R.string.app_name), true);
         NotificationManager manager = getSystemService(NotificationManager.class);
@@ -430,11 +457,14 @@ public final class MainActivity extends AppCompatActivity {
         home.version = getString(R.string.version_label, BuildConfig.VERSION_NAME);
         HomeScreenRenderer.render(this, page, INK, MUTED, home, new HomeScreenRenderer.Actions() {
             @Override public void onGrantListenerAccess() {
-                Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS);
-                intent.putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-                        new ComponentName(MainActivity.this, NotificationMonitor.class).flattenToString());
-                try { startActivity(intent); }
-                catch (Exception e) { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
+                if (Build.VERSION.SDK_INT >= 30) {
+                    Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS);
+                    intent.putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                            new ComponentName(MainActivity.this, NotificationMonitor.class).flattenToString());
+                    try { startActivity(intent); return; }
+                    catch (android.content.ActivityNotFoundException | SecurityException ignored) { }
+                }
+                openSettings(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
             }
             @Override public void onGrantAppNotifications() {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -442,7 +472,7 @@ public final class MainActivity extends AppCompatActivity {
                 else {
                     Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
                     intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
-                    startActivity(intent);
+                    openSettings(intent);
                 }
             }
             @Override public void onRules() { showRules(); }
@@ -456,6 +486,8 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
     private void showRules() {
+        draft = null;
+        sampleEvent = null;
         screen = Screen.RULES;
         layout(getString(R.string.rules_title), false);
         backNavigation(this::showHome);
@@ -530,7 +562,8 @@ public final class MainActivity extends AppCompatActivity {
         if (!store.rulesReadable()) { toast(getString(R.string.rules_unreadable)); return; }
         try {
             originalRule = existing;
-            draft = existing == null ? new RuleDraft() : RuleDraft.fromRule(existing);
+            duplicateKeywordError = false;
+            draft = existing == null ? RuleDraft.fromSample(sample) : RuleDraft.fromRule(existing);
             sampleEvent = sample;
             ruleIndex = index;
             chosenSound = draft.soundUri.isEmpty() ? null : Uri.parse(draft.soundUri);
@@ -624,7 +657,8 @@ public final class MainActivity extends AppCompatActivity {
         screen = Screen.TRIGGER;
         layout(getString(R.string.trigger_title), false);
         backNavigation(this::showRuleEditor);
-        String selectedSourcePackage = draft.sourcePackage;
+        String selectedSourcePackage = restoredForm == null ? draft.sourcePackage
+                : restoredForm.getString("sourcePackage", draft.sourcePackage);
         List<SourceAppCatalog.Option> sourceApps = SourceAppCatalog.load(this, selectedSourcePackage);
         String[] sourceLabels = SourceAppCatalog.labels(sourceApps);
         String[] matchLabels = getResources().getStringArray(R.array.match_labels);
@@ -686,13 +720,12 @@ public final class MainActivity extends AppCompatActivity {
         MaterialAutoCompleteTextView cooldown = controls.cooldown;
         if (restoredForm != null) {
             keyword.setText(restoredForm.getString("keyword", keyword.getText().toString()));
-            EditorFields.select(sourceApp, sourceLabels, SourceAppCatalog.indexOf(sourceApps,
-                    restoredForm.getString("sourcePackage", selectedSourcePackage)));
             EditorFields.select(matchType, matchLabels, restoredForm.getInt("matchType", EditorFields.selectedIndex(matchType, matchLabels)));
             EditorFields.select(mode, labels, restoredForm.getInt("mode", EditorFields.selectedIndex(mode, labels))); restoredForm = null;
         }
+        sourceApp.setTag(selectedSourcePackage);
         saveForm = form -> {
-            form.putString("sourcePackage", sourceApps.get(EditorFields.selectedIndex(sourceApp, sourceLabels)).packageName);
+            form.putString("sourcePackage", (String) sourceApp.getTag());
             form.putString("keyword", keyword.getText().toString());
             form.putString("cooldown", String.valueOf(cooldownValues[EditorFields.selectedIndex(cooldown, cooldownOptions)]));
             form.putInt("matchType", EditorFields.selectedIndex(matchType, matchLabels)); form.putInt("mode", EditorFields.selectedIndex(mode, labels));
@@ -701,7 +734,7 @@ public final class MainActivity extends AppCompatActivity {
             String value = keyword.getText().toString().trim();
             if (!isTriggerFormValid(keyword, duplicateError)) return;
             int seconds = cooldownValues[EditorFields.selectedIndex(cooldown, cooldownOptions)];
-            draft.sourcePackage = sourceApps.get(EditorFields.selectedIndex(sourceApp, sourceLabels)).packageName;
+            draft.sourcePackage = (String) sourceApp.getTag();
             draft.keyword = value;
             draft.matchType = MATCH_TYPES[EditorFields.selectedIndex(matchType, matchLabels)];
             draft.mode = modes[EditorFields.selectedIndex(mode, labels)];
@@ -716,15 +749,23 @@ public final class MainActivity extends AppCompatActivity {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
             @Override public void afterTextChanged(android.text.Editable s) { updateTriggerDone.run(); }
         });
-        sourceApp.setOnItemClickListener((parent, view, position, id) -> updateTriggerDone.run());
+        sourceApp.setOnItemClickListener((parent, view, position, id) -> {
+            sourceApp.setTag(sourceApps.get(position).packageName);
+            updateTriggerDone.run();
+        });
         updateTriggerDone.run();
         button(getString(R.string.cancel), this::showRuleEditor);
+    }
+
+    private void cancelActionsEditor() {
+        chosenSound = draft.soundUri.isEmpty() ? null : Uri.parse(draft.soundUri);
+        showRuleEditor();
     }
 
     private void showActionsEditor() {
         screen = Screen.ACTIONS;
         layout(getString(R.string.actions_title), false);
-        backNavigation(this::showRuleEditor);
+        backNavigation(this::cancelActionsEditor);
         ActionsEditorForm.Model formModel = new ActionsEditorForm.Model();
         formModel.settingsHeading = getString(R.string.actions_settings_section);
         formModel.soundSwitchLabel = getString(R.string.play_sound);
@@ -766,7 +807,10 @@ public final class MainActivity extends AppCompatActivity {
             intent.putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true);
             intent.putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false);
             intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, chosenSound == null ? Settings.System.DEFAULT_NOTIFICATION_URI : chosenSound);
-            startActivityForResult(intent, 4);
+            try { startActivityForResult(intent, 4); }
+            catch (android.content.ActivityNotFoundException | SecurityException e) {
+                toast(getString(R.string.sound_picker_unavailable));
+            }
         });
         MaterialSwitch sound = controls.sound;
         MaterialSwitch vibration = controls.vibration;
@@ -807,7 +851,10 @@ public final class MainActivity extends AppCompatActivity {
             if (channel != null) {
                 sectionHeading(getString(R.string.actions_system_section));
                 text(getString(R.string.channel_importance, channel.getImportance()));
-                button(getString(R.string.configure_notification_channel), () -> { Intent i = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS); i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()); i.putExtra(Settings.EXTRA_CHANNEL_ID, channelId); startActivity(i); });
+                button(getString(R.string.configure_notification_channel), () -> openSettings(
+                        new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                                .putExtra(Settings.EXTRA_CHANNEL_ID, channelId)));
             }
         }
         sectionHeading(getString(R.string.actions_finish_section));
@@ -843,7 +890,7 @@ public final class MainActivity extends AppCompatActivity {
         vibration.setOnCheckedChangeListener(actionWatcher);
         show.setOnCheckedChangeListener(actionWatcher);
         updateActionsDone.run();
-        button(getString(R.string.cancel), () -> { chosenSound = draft.soundUri.isEmpty() ? null : Uri.parse(draft.soundUri); showRuleEditor(); });
+        button(getString(R.string.cancel), this::cancelActionsEditor);
     }
 
     private boolean hasEditorChanges() {
@@ -917,12 +964,28 @@ public final class MainActivity extends AppCompatActivity {
         new Thread(() -> {
             try {
                 List<Rule> rules = RuleBackupFiles.read(getContentResolver(), uri);
-                runOnUiThread(() -> { if (isFinishing() || isDestroyed()) return;
+                Store.PendingImport pending = store.prepareImport(rules);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || screen != Screen.RULES) return;
                     new MaterialAlertDialogBuilder(this).setMessage(getString(R.string.import_confirm, rules.size()))
-                        .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.import_rules, (dialog, which) -> {
-                            try { store.importRulesIntoEmpty(rules); toast(getString(R.string.import_done)); showRules(); }
-                            catch (IllegalStateException e) { toast(getString(R.string.import_requires_empty)); }
-                        }).show(); });
+                            .setNegativeButton(R.string.cancel, null)
+                            .setPositiveButton(R.string.import_rules, (dialog, which) -> {
+                                try {
+                                    int skipped = pending.apply();
+                                    toast(skipped == 0 ? getString(R.string.import_done)
+                                            : getString(R.string.import_skipped, skipped));
+                                    showRules();
+                                } catch (IllegalStateException e) {
+                                    toast(getString(R.string.import_requires_empty));
+                                }
+                            }).show();
+                });
+            } catch (Store.ImportLimitException e) {
+                runOnUiThread(() -> toast(getString(R.string.import_limit)));
+            } catch (IllegalArgumentException e) {
+                runOnUiThread(() -> toast(getString(R.string.import_conflict)));
+            } catch (IllegalStateException e) {
+                runOnUiThread(() -> toast(getString(R.string.import_requires_empty)));
             } catch (Exception e) { runOnUiThread(() -> toast(getString(R.string.backup_failed))); }
         }).start();
     }

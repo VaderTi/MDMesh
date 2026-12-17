@@ -13,6 +13,20 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 public final class StoreTest extends AndroidTestCase {
+    public void testImportRejectsStaleConfirmation() throws Exception {
+        SharedPreferences prefs = getContext().getSharedPreferences("pending_import", Context.MODE_PRIVATE);
+        try {
+            Store store = new Store(prefs);
+            store.addMessengerDefaultsOnce();
+            Store.PendingImport pending = store.prepareImport(java.util.Collections.emptyList());
+            Rule first = store.readRules().get(0);
+            assertTrue(store.setRuleEnabled(first.id(), first.name(), first.keyword(), true));
+            try { pending.apply(); fail("A stale import overwrote a newer rule"); }
+            catch (IllegalStateException expected) { }
+            assertTrue(store.readRules().get(0).enabled());
+        } finally { prefs.edit().clear().commit(); }
+    }
+
     public void testNameOrderKeepsOriginalIndexesAndSignalPriority() throws Exception {
         java.util.List<Rule> rules = java.util.Arrays.asList(
                 rule("1", "WhatsApp", "one", true), rule("2", "telegram", "two", true),
@@ -47,18 +61,18 @@ public final class StoreTest extends AndroidTestCase {
                 assertEquals(10, preset.cooldown());
             }
             assertTrue(store.canImportRules());
-            store.importRulesIntoEmpty(java.util.Collections.singletonList(rule("a", "Mine", "alert", false)));
+            store.prepareImport(java.util.Collections.singletonList(rule("a", "Mine", "alert", false))).apply();
             store.addMessengerDefaultsOnce();
             assertEquals(6, store.readRules().size());
             assertTrue(store.deleteRule("a", "Mine", "alert"));
             assertTrue(store.canImportRules());
-            store.importRulesIntoEmpty(java.util.Collections.singletonList(rule("b", "Mine", "SIGNAL", false)));
+            store.prepareImport(java.util.Collections.singletonList(rule("b", "Mine", "SIGNAL", false))).apply();
             assertEquals(5, store.readRules().size());
             Rule restored = store.readRules().get(0);
             assertEquals("Mine", restored.name());
             assertTrue(Rule.isDefaultId(restored.id()));
             assertFalse(store.deleteRule(restored.id(), restored.name(), restored.keyword()));
-            assertFalse(store.canImportRules());
+            assertTrue(store.canImportRules());
         } finally { prefs.edit().clear().commit(); }
     }
 
@@ -68,7 +82,7 @@ public final class StoreTest extends AndroidTestCase {
             Store store = new Store(prefs);
             store.writeRules(java.util.Collections.singletonList(rule("a", "Mine", "ThReEmA", true, false)));
             store.addMessengerDefaultsOnce();
-            assertFalse(store.canImportRules());
+            assertTrue(store.canImportRules());
             assertEquals(5, store.readRules().size());
             Rule original = store.readRules().get(0);
             assertEquals("a", original.id());
@@ -128,11 +142,49 @@ public final class StoreTest extends AndroidTestCase {
             store.writeRules(rules);
             assertTrue(store.setRuleEnabled(id, "Changed", "other", true));
             assertFalse(store.deleteRule(id, "Changed", "other"));
-            assertFalse(store.canImportRules());
+            assertTrue(store.canImportRules());
             rules.remove(0);
             try { store.writeRules(rules); fail(); } catch (IllegalStateException expected) { }
             assertEquals(5, store.readRules().size());
             assertEquals(id, RuleBackup.parse(RuleBackup.export(store.readRules())).get(0).id());
+        } finally { prefs.edit().clear().commit(); }
+    }
+
+    public void testImportKeepsEditedAndAdoptedDefaultsAndRejectsKeywordConflict() throws Exception {
+        SharedPreferences prefs = getContext().getSharedPreferences("import_edited", Context.MODE_PRIVATE);
+        try {
+            Store store = new Store(prefs);
+            store.writeRules(java.util.Collections.singletonList(rule("local", "Old", "Threema", true)));
+            store.addMessengerDefaultsOnce();
+            java.util.List<Rule> local = store.readRules();
+            Rule telegram = local.get(1);
+            assertEquals("messenger.Telegram", telegram.id());
+            local.set(1, Rule.fromJson(telegram.toJson().put("keyword", "mine")
+                    .put("revision", 3).put("message", "Edited").put("enabled", true)));
+            store.writeRules(local);
+            String original = prefs.getString("rules", null);
+            try {
+                store.prepareImport(java.util.Arrays.asList(rule("a", "New", "unique", false),
+                        rule("b", "Conflict", " MINE ", false)));
+                fail("A conflict must reject the entire backup");
+            } catch (IllegalArgumentException expected) { }
+            assertEquals(original, prefs.getString("rules", null));
+            try {
+                store.prepareImport(java.util.Arrays.asList(
+                        rule(telegram.id(), "Backup Telegram", "other", false),
+                        rule("messenger.Signal", "Backup Signal", "mine", false)));
+                fail("A different default cannot take the protected Telegram keyword");
+            } catch (IllegalArgumentException expected) { }
+            assertEquals(original, prefs.getString("rules", null));
+            assertEquals(2, store.prepareImport(java.util.Arrays.asList(
+                    rule(telegram.id(), "Backup Telegram", "other", false), Rule.messengerDefault("Threema"),
+                    rule("a", "New", "unique", false))).apply());
+            java.util.List<Rule> result = store.readRules();
+            assertEquals(6, result.size());
+            for (int i = 0; i < 2; i++)
+                assertEquals(local.get(i).toJson().toString(), result.get(i).toJson().toString());
+            assertEquals("unique", result.get(2).keyword());
+            assertFalse(store.canImportRules());
         } finally { prefs.edit().clear().commit(); }
     }
 
@@ -153,6 +205,20 @@ public final class StoreTest extends AndroidTestCase {
         } finally {
             prefs.edit().clear().commit();
         }
+    }
+
+    public void testDefaultsDoNotOverwriteRulesWithTrailingData() {
+        SharedPreferences prefs = getContext().getSharedPreferences("defaults_trailing", Context.MODE_PRIVATE);
+        try {
+            prefs.edit().putString("rules", "[] trailing").apply();
+            Store store = new Store(prefs);
+            store.addMessengerDefaultsOnce();
+            assertFalse(store.rulesReadable());
+            assertEquals("[] trailing", prefs.getString("rules", null));
+            prefs.edit().putString("rules", "[]").apply();
+            store.addMessengerDefaultsOnce();
+            assertEquals(5, store.readRules().size());
+        } finally { prefs.edit().clear().commit(); }
     }
 
     public void testNonObjectRuleIsNotOverwritten() throws Exception {

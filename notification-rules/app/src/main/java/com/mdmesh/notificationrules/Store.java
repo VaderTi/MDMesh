@@ -5,7 +5,9 @@ import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -35,26 +37,30 @@ final class Store {
         }
     }
 
+    private String validatedRules(List<Rule> rules) {
+        if (!rulesReadable()) throw new IllegalStateException("Stored rules are unreadable");
+        JSONArray json = toJson(rules);
+        for (Rule existing : readRules()) {
+            if (existing.isDefault() && rules.stream().noneMatch(rule -> rule.id().equals(existing.id())
+                    && rule.defaultId().equals(existing.defaultId())))
+                throw new IllegalStateException("Cannot remove a default rule");
+        }
+        try { parseRules(json.toString()); }
+        catch (JSONException e) { throw new IllegalArgumentException("Invalid rules", e); }
+        return json.toString();
+    }
+
     void writeRules(List<Rule> rules) {
         synchronized (LOCK) {
-            if (!rulesReadable()) throw new IllegalStateException("Stored rules are unreadable");
-            JSONArray json = toJson(rules);
-            for (Rule existing : readRules()) {
-                if (existing.isDefault() && rules.stream().noneMatch(rule -> rule.id().equals(existing.id())
-                        && rule.defaultId().equals(existing.defaultId())))
-                    throw new IllegalStateException("Cannot remove a default rule");
-            }
-            try { parseRules(json.toString()); }
-            catch (JSONException e) { throw new IllegalArgumentException("Invalid rules", e); }
-            prefs.edit().putString("rules", json.toString()).apply();
+            prefs.edit().putString("rules", validatedRules(rules)).apply();
         }
     }
 
     void addMessengerDefaultsOnce() {
         synchronized (LOCK) {
             // Version 43 skipped occupied keywords. Revisit those installations once.
-            if (prefs.getBoolean("messengerDefaultsAdopted", false)) return;
             try {
+                if (prefs.getBoolean("messengerDefaultsAdopted", false)) return;
                 String original = prefs.getString("rules", "[]");
                 List<Rule> rules = parseRules(original);
                 for (String name : Rule.MESSENGERS) {
@@ -76,7 +82,11 @@ final class Store {
     }
 
     private List<Rule> parseRules(String data) throws JSONException {
-        JSONArray source = new JSONArray(data);
+        JSONTokener tokenizer = new JSONTokener(data);
+        Object parsed = tokenizer.nextValue();
+        if (!(parsed instanceof JSONArray) || tokenizer.nextClean() != 0)
+            throw new JSONException("Invalid stored rule list");
+        JSONArray source = (JSONArray) parsed;
         List<Rule> rules = new ArrayList<>(source.length());
         JSONArray normalized = new JSONArray();
         Set<String> ids = new HashSet<>();
@@ -194,31 +204,74 @@ final class Store {
 
     boolean canImportRules() {
         synchronized (LOCK) {
-            if (!rulesReadable()) return false;
-            try {
-                for (Rule rule : readRules()) {
-                    if (!Rule.isDefaultId(rule.id()) || !Rule.MESSENGERS.contains(rule.name())
-                            || !rule.toJson().toString().equals(Rule.messengerDefault(rule.name()).toJson().toString()))
-                        return false;
-                }
-                return true;
-            } catch (JSONException e) { return false; }
+            return rulesReadable() && readRules().stream().allMatch(Rule::isDefault);
         }
     }
 
-    void importRulesIntoEmpty(List<Rule> rules) {
+    private boolean isUntouchedDefault(Rule rule) {
+        if (!Rule.isDefaultId(rule.id()) || !Rule.MESSENGERS.contains(rule.name())) return false;
+        try {
+            return rule.toJson().toString().equals(Rule.messengerDefault(rule.name()).toJson().toString());
+        } catch (JSONException e) { return false; }
+    }
+
+    static final class ImportLimitException extends IllegalArgumentException { }
+
+    final class PendingImport {
+        private final String original;
+        private final String updated;
+        private final int skipped;
+
+        private PendingImport(String original, String updated, int skipped) {
+            this.original = original;
+            this.updated = updated;
+            this.skipped = skipped;
+        }
+
+        int apply() {
+            synchronized (LOCK) {
+                if (!original.equals(prefs.getString("rules", "[]")))
+                    throw new IllegalStateException("Rules changed during import");
+                prefs.edit().putString("rules", updated).apply();
+                return skipped;
+            }
+        }
+    }
+
+    PendingImport prepareImport(List<Rule> rules) {
         synchronized (LOCK) {
             if (!canImportRules()) throw new IllegalStateException("Cannot replace user rules");
             List<Rule> merged = new ArrayList<>(rules);
-            for (Rule preset : readRules()) {
+            List<Rule> presets = readRules();
+            List<Rule> protectedRules = new ArrayList<>();
+            // Keep local channel IDs, settings and relative signal priority. Resolve
+            // identities before matching older backups by keyword.
+            for (Rule preset : presets) {
+                if (isUntouchedDefault(preset)) continue;
+                protectedRules.add(preset);
+                merged.removeIf(rule -> rule.defaultId().equals(preset.defaultId()));
+            }
+            int skipped = rules.size() - merged.size();
+            for (Rule preset : presets) {
+                if (protectedRules.contains(preset)) continue;
                 if (merged.stream().anyMatch(rule -> rule.id().equals(preset.id()))) continue;
-                int index = indexOfKeyword(merged, preset.keyword());
+                int index = indexOfKeyword(merged, normalizedKeyword(preset.keyword()));
                 if (index == merged.size()) merged.add(preset);
                 else if (!Rule.isDefaultId(merged.get(index).id()))
                     merged.set(index, merged.get(index).withId(preset.id()));
-                else throw new IllegalStateException("Conflicting default rules");
+                else throw new IllegalArgumentException("Conflicting default rules");
             }
-            writeRules(merged);
+            merged.addAll(0, protectedRules);
+            // Even a small input can exceed the export limits after restoring
+            // omitted fields and adding the local defaults.
+            if (merged.size() > RuleBackup.MAX_RULES) throw new ImportLimitException();
+            try {
+                if (RuleBackup.export(merged).getBytes(StandardCharsets.UTF_8).length > RuleBackup.MAX_BYTES)
+                    throw new ImportLimitException();
+            } catch (JSONException e) {
+                throw new IllegalArgumentException("Conflicting imported rules", e);
+            }
+            return new PendingImport(prefs.getString("rules", "[]"), validatedRules(merged), skipped);
         }
     }
 

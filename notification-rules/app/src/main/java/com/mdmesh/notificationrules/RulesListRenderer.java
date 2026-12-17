@@ -54,7 +54,8 @@ final class RulesListRenderer {
             if (actionSummary.isEmpty()) actionSummary = context.getString(R.string.no_rule_actions);
             String details = matchLabel + ": " + rule.keyword()
                     + "\n" + modeLabels[modeIndex] + " · "
-                    + context.getString(R.string.rule_cooldown_summary, rule.cooldown())
+                    + (rule.cooldown() == 0 ? context.getString(R.string.cooldown_no_delay)
+                            : context.getString(R.string.rule_cooldown_summary, rule.cooldown()))
                     + "\n" + actionSummary;
             if (!rule.sourcePackage().isEmpty()) {
                 details += "\n" + context.getString(R.string.rule_source_app_summary,

@@ -1,0 +1,1 @@
+Notify Rules preserves edited built-ins during import and reports skipped entries or conflicts. Rules created from Diagnostics use the observed source. Clearing the active rule notification stops its signal, and notification display failures no longer prevent the signal from starting.

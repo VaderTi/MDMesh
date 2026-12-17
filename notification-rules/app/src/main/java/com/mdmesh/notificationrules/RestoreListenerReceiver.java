@@ -5,8 +5,6 @@ import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Build;
-import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.util.Log;
 
@@ -25,14 +23,6 @@ public final class RestoreListenerReceiver extends BroadcastReceiver {
     }
 
     static boolean hasListenerAccess(Context context, ComponentName component) {
-        if (Build.VERSION.SDK_INT >= 27) {
-            return context.getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(component);
-        }
-        String enabled = Settings.Secure.getString(context.getContentResolver(), "enabled_notification_listeners");
-        if (enabled == null) return false;
-        for (String entry : enabled.split(":")) {
-            if (component.equals(ComponentName.unflattenFromString(entry))) return true;
-        }
-        return false;
+        return context.getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(component);
     }
 }

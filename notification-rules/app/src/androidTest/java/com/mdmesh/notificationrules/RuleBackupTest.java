@@ -86,15 +86,39 @@ public final class RuleBackupTest extends AndroidTestCase {
             Store store = new Store(prefs);
             List<Rule> imported = RuleBackup.parse(backup(new JSONArray().put(rule("one", "text"))));
             prefs.edit().putString("rules", "bad-json").commit();
-            try { store.importRulesIntoEmpty(imported); fail(); } catch (IllegalStateException expected) { }
+            try { store.prepareImport(imported).apply(); fail(); } catch (IllegalStateException expected) { }
             assertEquals("bad-json", prefs.getString("rules", null));
             String existing = new JSONArray().put(rule("existing", "existing")).toString();
             prefs.edit().putString("rules", existing).commit();
-            try { store.importRulesIntoEmpty(imported); fail(); } catch (IllegalStateException expected) { }
+            try { store.prepareImport(imported).apply(); fail(); } catch (IllegalStateException expected) { }
             assertEquals(existing, prefs.getString("rules", null));
             prefs.edit().remove("rules").commit();
-            store.importRulesIntoEmpty(imported);
+            store.prepareImport(imported).apply();
             assertEquals(1, store.readRules().size());
+        } finally { prefs.edit().clear().commit(); }
+    }
+
+    public void testMergedImportMustStillFitBackupLimits() throws Exception {
+        SharedPreferences prefs = getContext().getSharedPreferences("backup_capacity", Context.MODE_PRIVATE);
+        try {
+            Store store = new Store(prefs);
+            store.addMessengerDefaultsOnce();
+            String original = prefs.getString("rules", null);
+            JSONArray many = new JSONArray();
+            for (int i = 0; i < RuleBackup.MAX_RULES; i++) many.put(rule("id" + i, "keyword" + i));
+            try { store.prepareImport(RuleBackup.parse(backup(many))); fail(); }
+            catch (Store.ImportLimitException expected) { }
+            assertEquals(original, prefs.getString("rules", null));
+
+            JSONArray large = new JSONArray();
+            String source = repeat('x', 8000);
+            for (int i = 0; i < 128; i++)
+                large.put(rule("id" + i, "keyword" + i).put("sourcePackage", source));
+            String data = backup(large);
+            assertTrue(data.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < RuleBackup.MAX_BYTES);
+            try { store.prepareImport(RuleBackup.parse(data)); fail(); }
+            catch (Store.ImportLimitException expected) { }
+            assertEquals(original, prefs.getString("rules", null));
         } finally { prefs.edit().clear().commit(); }
     }
 }

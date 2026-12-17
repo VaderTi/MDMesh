@@ -109,7 +109,7 @@ final class EditorFields {
             field.setError(context.getString(errorResource, maxLength));
             Object listener = field.getTag();
             if (listener instanceof Runnable) ((Runnable) listener).run();
-            return "";
+            return dest.subSequence(dstart, dend);
         };
     }
 

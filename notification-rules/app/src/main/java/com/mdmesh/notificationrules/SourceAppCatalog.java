@@ -48,20 +48,13 @@ final class SourceAppCatalog {
         Collections.sort(installed, Comparator.comparing((Option app) -> app.label, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(app -> app.packageName));
 
-        Map<String, Integer> labelCounts = new HashMap<>();
-        for (Option app : installed) {
-            String key = app.label.toLowerCase(Locale.ROOT);
-            labelCounts.put(key, labelCounts.getOrDefault(key, 0) + 1);
-        }
         List<Option> options = new ArrayList<>();
         options.add(new Option("", context.getString(R.string.source_app_all)));
         options.add(new Option("android", context.getString(R.string.source_app_android)));
         boolean selectedPackageFound = selectedPackage == null || selectedPackage.isEmpty()
                 || selectedPackage.equals("android");
         for (Option app : installed) {
-            String label = labelCounts.get(app.label.toLowerCase(Locale.ROOT)) > 1
-                    ? app.label + " (" + app.packageName + ")" : app.label;
-            options.add(new Option(app.packageName, label));
+            options.add(app);
             if (app.packageName.equals(selectedPackage)) selectedPackageFound = true;
         }
         if (!selectedPackageFound)
@@ -71,8 +64,14 @@ final class SourceAppCatalog {
     }
 
     static String[] labels(List<Option> options) {
+        Map<String, Integer> counts = new HashMap<>();
+        for (Option app : options) counts.merge(app.label.toLowerCase(Locale.ROOT), 1, Integer::sum);
         String[] labels = new String[options.size()];
-        for (int i = 0; i < options.size(); i++) labels[i] = options.get(i).label;
+        for (int i = 0; i < options.size(); i++) {
+            Option app = options.get(i);
+            labels[i] = !app.packageName.isEmpty() && counts.get(app.label.toLowerCase(Locale.ROOT)) > 1
+                    ? app.label + " (" + app.packageName + ")" : app.label;
+        }
         return labels;
     }
 

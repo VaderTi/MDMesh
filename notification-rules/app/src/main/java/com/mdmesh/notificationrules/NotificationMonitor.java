@@ -30,16 +30,26 @@ public final class NotificationMonitor extends NotificationListenerService {
     @Override public void onListenerConnected() {
         connected = true;
         observed.clear();
-        try { for (StatusBarNotification sbn : getActiveNotifications()) observed.put(sbn.getKey(), content(sbn.getNotification())); }
-        catch (SecurityException ignored) { }
+        try {
+            StatusBarNotification[] active = getActiveNotifications();
+            if (active == null) return;
+            for (StatusBarNotification sbn : active) {
+                if (!getPackageName().equals(sbn.getPackageName()))
+                    observed.put(sbn.getKey(), content(sbn.getNotification()));
+            }
+        } catch (SecurityException ignored) { }
     }
     @Override public void onListenerDisconnected() { connected = false; observed.clear(); }
     @Override public void onDestroy() { connected = false; signal.stop(); super.onDestroy(); }
     @Override public void onNotificationRemoved(StatusBarNotification sbn) { observed.remove(sbn.getKey()); }
     @Override public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap, int reason) {
         observed.remove(sbn.getKey());
-        if (sbn.getPackageName().equals(getPackageName()) && (reason == REASON_CLICK || reason == REASON_CANCEL))
+        if (sbn.getPackageName().equals(getPackageName()) && userDismissed(reason))
             signal.stopIfNotification(sbn.getTag(), sbn.getId());
+    }
+
+    static boolean userDismissed(int reason) {
+        return reason == REASON_CLICK || reason == REASON_CANCEL || reason == REASON_CANCEL_ALL;
     }
     static void stopSignal(android.content.Context context) {
         ActiveSignalController.stop(context);
@@ -154,18 +164,20 @@ public final class NotificationMonitor extends NotificationListenerService {
         AudioManager audio = getSystemService(AudioManager.class);
         boolean soundAllowed = manager.getCurrentInterruptionFilter() == NotificationManager.INTERRUPTION_FILTER_ALL
                 && audio.getRingerMode() == AudioManager.RINGER_MODE_NORMAL && audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION) > 0;
-        Integer notificationId = null;
-        if (rule.show()) {
+        Integer notificationId = rule.show() ? postNotification(manager, rule, ruleData) : null;
+        if (runSignal) signal.apply(ruleData, soundAllowed, notificationId, result -> log(rule, result));
+    }
+
+    private Integer postNotification(NotificationManager manager, Rule rule, JSONObject ruleData) {
+        try {
             String channelId = RuleChannels.id(ruleData);
             NotificationChannel channel = RuleChannels.ensure(this, ruleData);
             if (!manager.areNotificationsEnabled() || channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
                 log(rule, getString(R.string.own_notification_disabled));
             } else {
-                Intent intent = new Intent(this, MainActivity.class);
+                Intent intent = MainActivity.ruleIntent(this, rule.id());
                 intent.setData(new android.net.Uri.Builder().scheme("notify-rules").authority("rule")
                         .appendPath(rule.id()).build());
-                intent.putExtra(MainActivity.EXTRA_OPEN_RULE_ID, rule.id());
-                intent.putExtra(MainActivity.EXTRA_STOP_SIGNAL, true);
                 intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 PendingIntent pending = PendingIntent.getActivity(this, rule.id().hashCode(), intent,
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -176,16 +188,17 @@ public final class NotificationMonitor extends NotificationListenerService {
                         .setContentText(rule.message().isEmpty() ? getString(R.string.rule_notification_default) : rule.message())
                         .setContentIntent(pending).setAutoCancel(false)
                         .addAction(new Notification.Action.Builder(null, getString(R.string.stop), stopPending).build());
-                try {
-                    notificationId = rule.id().hashCode();
-                    manager.notify(notificationId, builder.build());
-                    log(rule, getString(R.string.notification_posted));
-                } catch (SecurityException e) {
-                    notificationId = null;
-                    log(rule, getString(R.string.notification_permission_denied_stop));
-                }
+                int id = rule.id().hashCode();
+                manager.notify(SignalNotificationOwner.tag(rule.id()), id, builder.build());
+                log(rule, getString(R.string.notification_posted));
+                return id;
             }
+        } catch (SecurityException e) {
+            log(rule, getString(R.string.notification_permission_denied_stop));
+        } catch (RuntimeException e) {
+            // A failed channel or notification must not suppress independent signal actions.
+            log(rule, getString(R.string.rule_notification_failed));
         }
-        if (runSignal) signal.apply(ruleData, soundAllowed, notificationId, result -> log(rule, result));
+        return null;
     }
 }

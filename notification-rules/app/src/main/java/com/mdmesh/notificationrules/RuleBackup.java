@@ -13,7 +13,7 @@ import java.util.UUID;
 
 final class RuleBackup {
     static final int MAX_BYTES = 1024 * 1024;
-    private static final int MAX_RULES = 1000;
+    static final int MAX_RULES = 1000;
     private static final int FORMAT_VERSION = 2;
     private static final String[] TEXT = {"name", "keyword", "message", "soundUri", "sourcePackage"};
     private static final String[] BOOLEAN = {"enabled", "sound", "vibrate", "show"};

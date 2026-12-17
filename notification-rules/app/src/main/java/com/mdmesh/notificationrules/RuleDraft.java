@@ -21,6 +21,12 @@ final class RuleDraft {
     int soundDuration = SignalDuration.DEFAULT_SECONDS;
     int revision = 1;
 
+    static RuleDraft fromSample(JSONObject sample) {
+        RuleDraft draft = new RuleDraft();
+        if (sample != null) draft.sourcePackage = sample.optString("package", "");
+        return draft;
+    }
+
     static RuleDraft fromRule(Rule rule) {
         RuleDraft draft = new RuleDraft();
         draft.id = rule.id();
