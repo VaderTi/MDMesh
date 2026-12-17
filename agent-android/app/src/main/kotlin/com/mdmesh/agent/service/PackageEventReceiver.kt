@@ -21,9 +21,12 @@ class PackageEventReceiver : BroadcastReceiver() {
             Intent.ACTION_PACKAGE_REMOVED ->
                 if (!replacing) runCatching { EventLog(context).record(EventType.APP_UNINSTALLED, pkg) }
         }
-        if (pkg != null && (intent.action == Intent.ACTION_PACKAGE_ADDED ||
-                (!replacing && intent.action == Intent.ACTION_PACKAGE_REMOVED))) {
+        if (pkg != null && shouldReconcile(intent.action, replacing)) {
             PackageReconcileWorker.schedule(context, pkg, intent.action == Intent.ACTION_PACKAGE_ADDED)
         }
     }
+
+    private fun shouldReconcile(action: String?, replacing: Boolean): Boolean =
+        action == Intent.ACTION_PACKAGE_ADDED ||
+            (action == Intent.ACTION_PACKAGE_REMOVED && !replacing)
 }

@@ -7,9 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** A label is laid out once per width: a scroll or relayout at the same width does no layout work. */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE) // real text measuring
 class LabelViewTest {
     private fun measure(v: View, width: Int) =

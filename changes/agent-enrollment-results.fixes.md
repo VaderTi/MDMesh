@@ -1,0 +1,1 @@
+The Android agent retries unsent command results in order after an event log failure. Incomplete manual enrollment can restart with a fresh QR code if the token was never saved or the server rejected it as invalid, expired or already used.

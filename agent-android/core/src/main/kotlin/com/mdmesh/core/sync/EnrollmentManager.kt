@@ -41,6 +41,11 @@ class EnrollmentManager @Inject constructor(
 
     private val mutex = Mutex()
 
+    /** Manual setup must not change servers while an enrollment request is in flight. */
+    suspend fun configureBeforeEnrollment(write: suspend () -> Boolean): Boolean = mutex.withLock {
+        identity.current().isNullOrBlank() && environment.syncStatus.lastSuccessAtMs == null && write()
+    }
+
     /** Recoveries this process made (see [credentialsRejectedBeforeFirstCheckIn]); bounded so it can't loop. */
     @Volatile private var recoveries = 0
 
@@ -208,6 +213,9 @@ class EnrollmentManager @Inject constructor(
         val response = api.enroll(request)
         val data = response.data
         if (!response.isOk || data == null) {
+            if (!resumeOnly && response.message in TERMINAL_TOKEN_ERRORS) {
+                tokenProvider.rejected(token)
+            }
             throw EnrollmentException(EnrollmentFailure.forServer(response.message))
         }
         return data
@@ -220,15 +228,15 @@ class EnrollmentManager @Inject constructor(
      */
     private fun asEnrollmentFailure(t: Throwable): Throwable = when (t) {
         is CancellationException, is Error, is EnrollmentException -> t
-        else -> EnrollmentException(EnrollmentFailure.forException(t, host()), t)
+        else -> EnrollmentException(EnrollmentFailure.forException(t, environment.serverAddress.host()), t)
     }
 
-    /** The server's host for messages; the address itself when it isn't one. */
-    private fun host(): String? = runCatching {
-        val raw = environment.serverAddress.baseUrl()
-        raw.toHttpUrlOrNull()?.host ?: raw
-    }.getOrNull()
 }
+
+private fun ServerAddress.host(): String? = runCatching {
+    val raw = baseUrl()
+    raw.toHttpUrlOrNull()?.host ?: raw
+}.getOrNull()
 
 /**
  * What enrollment reads about this device and its server besides the token: the stable hardware id it reports, the
@@ -261,6 +269,10 @@ class EnrollmentException(message: String, cause: Throwable? = null) : Exception
 
 /** The check-in refusal for credentials the server doesn't accept (AgentResource). */
 private const val UNAUTHORIZED = "error.agent.unauthorized"
+
+private val TERMINAL_TOKEN_ERRORS = setOf(
+    "error.agent.token.invalid", "error.agent.token.used", "error.agent.token.expired",
+)
 
 /** Server answers after which a recovery can never succeed: the attempt is dropped and the credentials marked lost. */
 private val FINAL_RECOVERY_ANSWERS = listOf(

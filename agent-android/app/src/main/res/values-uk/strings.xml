@@ -27,7 +27,6 @@
     <string name="bootstrap_network_settings">Відкрити налаштування мережі</string>
     <string name="bootstrap_network_settings_unavailable">Не вдалося відкрити налаштування мережі. Відкрийте налаштування Wi-Fi або мобільної мережі вручну, потім поверніться та повторіть спробу.</string>
     <string name="bootstrap_saving">Зберігаємо налаштування…</string>
-    <string name="bootstrap_save_failed_locked">Не вдалося повністю зберегти налаштування. Не повторюйте реєстрацію; зверніться до адміністратора для відновлення конфігурації.</string>
     <string name="bootstrap_already_configured">Пристрій уже налаштовано. Параметри підключення заблоковано.</string>
     <string name="users_setup_title">Налаштування пристрою</string>
     <string name="users_setup_waiting">Очікуємо успішної реєстрації в MDMesh. За потреби підключіть мережу. Відкрийте застосунок знову, щоб продовжити.</string>
@@ -78,7 +77,6 @@
     <string name="status_enrolling_error">Остання помилка: %1$s, час: %2$s</string>
     <string name="status_credentials_lost">Сервер більше не приймає облікові дані пристрою та не може їх відновити. Скиньте пристрій до заводських налаштувань і зареєструйте його знову з новим токеном.</string>
     <string name="bootstrap_users_checking">Перевірка наявних користувачів…</string>
-    <string name="bootstrap_users_unsupported">Створення користувачів під час налаштування потребує Android 9 або новішої версії.</string>
     <string name="users_setup_failed">Android не зміг створити користувача. Зараз: %1$d; запитано: %2$d. Перевірте обмеження пристрою та повторіть спробу.</string>
     <string name="bootstrap_server_label">Адреса сервера</string>
     <string name="bootstrap_token_label">Токен реєстрації</string>
@@ -132,4 +130,5 @@
     <string name="bootstrap_wifi_failed">Не вдалося підключитися до Wi-Fi. Перевірте мережу й пароль, увімкніть геолокацію та дозвіл агента на доступ до неї. Повторіть спробу або відкрийте налаштування мережі.</string>
     <string name="bootstrap_wifi_existing">Збережена мережа з такою назвою вже існує. Підключіться до неї в налаштуваннях Android або використайте поточне з’єднання. Налаштування мережі не зміняться.</string>
     <string name="bootstrap_wifi_use_current">Використати поточне з’єднання</string>
+    <string name="users_setup_token_rejected">Реєстрацію не завершено. Для повторного підключення відскануйте новий QR-код MDMesh.</string>
 </resources>

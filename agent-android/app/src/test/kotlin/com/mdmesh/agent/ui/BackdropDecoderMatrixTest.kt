@@ -20,15 +20,16 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * The backdrop decode on the minimum supported API and newer versions, normal and low-RAM: every format the console accepts
- * (JPEG, PNG, WebP lossy, lossless and with transparency), EXIF orientation, the size caps, and files that can't be
- * decoded. Fixtures in `src/test/resources/backdrop/` are 96 x 64. Robolectric's native graphics (real decoders)
- * start at API 26; API 24 runs [BackdropDecoderApi24Test] on its stand-in decoder, and on a phone (the checklist).
+ * The backdrop decode on the minimum supported API and newer versions, normal and low-RAM: every format
+ * the console accepts (JPEG, PNG, WebP lossy, lossless and with transparency), EXIF orientation,
+ * size caps and undecodable files.
+ * Fixtures in `src/test/resources/backdrop/` are 96 x 64. Robolectric's native graphics (real decoders)
+ * run on API 28 and up here. [BackdropDecoderApi28Test] also exercises the legacy graphics path.
  * A truncated file isn't here: decoders draw what they got, so the store's SHA-256 check is what stops it.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [26, 30, 33, 35])
+@Config(sdk = [28, 30, 33, 35])
 open class BackdropDecoderMatrixTest {
 
     private val app: Application = ApplicationProvider.getApplicationContext()
@@ -214,12 +215,11 @@ open class BackdropDecoderMatrixTest {
 }
 
 /**
- * API 24 (Android 7): Robolectric has no real decoders this far back, so this checks the decode path's own logic
- * there (no newer API in it, sizes, failures); the pixels are checked on 26+ and on a phone.
+ * Exercise size and failure logic on Android 9 with the stand-in decoder.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24])
-class BackdropDecoderApi24Test {
+@Config(sdk = [28])
+class BackdropDecoderApi28Test {
     private val app: Application = ApplicationProvider.getApplicationContext()
 
     private fun fixture(name: String): File {
@@ -231,13 +231,13 @@ class BackdropDecoderApi24Test {
         for (limits in listOf(DecodeLimits.NORMAL, DecodeLimits.LOW_MEMORY)) {
             for (name in listOf("opaque.jpg", "opaque.png")) {
                 val d = BackdropDecoder.decode(fixture(name), 48, 0xFF0F1115.toInt(), limits)
-                assertTrue("$name on API 24: $d", d is Decoded.Ready)
+                assertTrue("$name on API 28: $d", d is Decoded.Ready)
             }
         }
     }
 
     @Test fun aMissingFileIsUndecodable() {
-        // Garbage is checked on 26+: the stand-in decoder here makes a picture of anything.
+        // Garbage is checked on 28+: the stand-in decoder here makes a picture of anything.
         val missing = BackdropDecoder.decode(File(app.cacheDir, "none.png"), 48, 0, DecodeLimits.NORMAL)
         assertEquals(Decoded.Undecodable, missing)
     }

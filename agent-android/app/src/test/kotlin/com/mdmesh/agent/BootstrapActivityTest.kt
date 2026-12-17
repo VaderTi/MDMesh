@@ -52,18 +52,24 @@ class BootstrapActivityTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         app.getSharedPreferences(BootstrapActivity.LOCK_FILE, Context.MODE_PRIVATE).edit().clear().commit()
         shadowOf(app.getSystemService(DevicePolicyManager::class.java)).setDeviceOwner(AdminReceiver.componentName(app))
-        val controller = Robolectric.buildActivity(BootstrapActivity::class.java).setup()
+        val controller = Robolectric.buildActivity(BootstrapActivity::class.java).apply {
+            get().configurationAvailable = { true }
+        }.setup()
         try {
             val activity = controller.get()
             awaitReady(activity)
             activity.checkServer = { ServerReachability.Result.UNREACHABLE }
-            val setValues = BootstrapActivity::class.java.getDeclaredMethod("setValues", String::class.java, String::class.java)
+            val setValues = BootstrapActivity::class.java.getDeclaredMethod(
+                "setValues", String::class.java, String::class.java,
+            )
             setValues.isAccessible = true
             setValues.invoke(activity, "https://mdm.example.com", "secret")
             val all = views(activity.window.decorView)
             fun text(resource: Int) = all.filterIsInstance<TextView>().first { it.text == activity.getString(resource) }
             (text(R.string.bootstrap_next) as Button).performClick()
-            awaitUi { all.filterIsInstance<TextView>().any { it.text == activity.getString(R.string.bootstrap_network_unreachable) } }
+            awaitUi { all.filterIsInstance<TextView>().any {
+                it.text == activity.getString(R.string.bootstrap_network_unreachable)
+            } }
             assertTrue(visible(text(R.string.bootstrap_network_unreachable)))
             assertTrue(visible(text(R.string.bootstrap_network_retry)))
             assertFalse(visible(text(R.string.bootstrap_users_step_title)))
@@ -81,7 +87,9 @@ class BootstrapActivityTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         app.getSharedPreferences(BootstrapActivity.LOCK_FILE, Context.MODE_PRIVATE).edit().clear().commit()
         shadowOf(app.getSystemService(DevicePolicyManager::class.java)).setDeviceOwner(AdminReceiver.componentName(app))
-        val controller = Robolectric.buildActivity(BootstrapActivity::class.java).setup()
+        val controller = Robolectric.buildActivity(BootstrapActivity::class.java).apply {
+            get().configurationAvailable = { true }
+        }.setup()
         try {
             val activity = controller.get()
             awaitReady(activity)
@@ -95,7 +103,9 @@ class BootstrapActivityTest {
             assertFalse(next.isEnabled)
 
             val secret = "test-enrollment-token"
-            val setValues = BootstrapActivity::class.java.getDeclaredMethod("setValues", String::class.java, String::class.java)
+            val setValues = BootstrapActivity::class.java.getDeclaredMethod(
+                "setValues", String::class.java, String::class.java,
+            )
             setValues.isAccessible = true
             setValues.invoke(activity, "https://mdm.example.com", secret)
             assertTrue(next.isEnabled)

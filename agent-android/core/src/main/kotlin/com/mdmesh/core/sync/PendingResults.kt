@@ -69,7 +69,7 @@ class PendingResults(private val backup: Backup = Backup.None) {
 
     private val buffer = mutableListOf<CommandResult>()
     /** Drained for the check-in in progress; kept persisted until [delivered] or [restore]. */
-    private val inFlight = mutableListOf<CommandResult>()
+    private var inFlight: List<CommandResult> = emptyList()
 
     private var loaded = false
     /** Commands whose result [addNow] saved; [add] drops later ones for them (the server keeps the first). */
@@ -79,11 +79,11 @@ class PendingResults(private val backup: Backup = Backup.None) {
      *  injection. */
     private fun load() {
         if (loaded) return
-        loaded = true
         backup.read()?.let { raw ->
             runCatching { ProtocolJson.json.decodeFromString(SERIALIZER, raw) }.getOrNull()
                 ?.let { buffer.addAll(0, it) }
         }
+        loaded = true
     }
 
     @Synchronized
@@ -115,6 +115,8 @@ class PendingResults(private val backup: Backup = Backup.None) {
     @Synchronized
     fun drain(): List<CommandResult> {
         load()
+        // Check-ins are serialized. Never append a new request to an unacknowledged batch.
+        check(inFlight.isEmpty()) { "Previous results still in flight" }
         val batch = mutableListOf<CommandResult>()
         var chars = 0
         for (result in buffer) {
@@ -124,29 +126,24 @@ class PendingResults(private val backup: Backup = Backup.None) {
             batch += result
             chars += size
         }
-        inFlight.addAll(batch)
+        inFlight = batch
         buffer.subList(0, batch.size).clear()
         return batch
     }
 
     /** Put drained results back (front) when delivery failed, so they retry next cycle. */
-    @Synchronized
-    fun restore(results: List<CommandResult>) {
-        load()
-        inFlight.removeAll(results.toSet())
-        buffer.addAll(0, results)
-        persist()
-    }
+    fun restore(results: List<CommandResult>) = delivered(results, accepted = 0)
 
     /**
      * The check-in carrying the drained results succeeded: forget the first [accepted] of them (all when null) and put
      * the ones the server did not take back in front, for the next check-in.
      */
     @Synchronized
-    fun delivered(accepted: Int? = null) {
-        if (inFlight.isEmpty()) return
-        val rest = if (accepted == null) emptyList() else inFlight.drop(accepted.coerceAtLeast(0))
-        inFlight.clear()
+    fun delivered(batch: List<CommandResult>, accepted: Int? = null) {
+        if (batch.isEmpty()) return
+        check(inFlight === batch) { "Acknowledgement for a different request" }
+        val rest = if (accepted == null) emptyList() else batch.drop(accepted.coerceAtLeast(0))
+        inFlight = emptyList()
         buffer.addAll(0, rest)
         persist()
     }

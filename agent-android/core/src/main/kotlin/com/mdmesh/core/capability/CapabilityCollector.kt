@@ -18,16 +18,12 @@ import com.mdmesh.proto.RemoteControlCapability
  * is the server-issued [deviceId].
  */
 class CapabilityCollector(
-    private val agentVersion: String,
-    private val agentPackage: String,
+    private val agent: AgentIdentity,
     private val isDeviceOwner: () -> Boolean,
     private val policyKeys: () -> List<String>,
     private val remoteControl: () -> RemoteControlCapability,
     private val oem: () -> OemCapability,
-    private val deviceOwnerAppManagementKeys: List<String> = emptyList(),
-    private val perUserPackageAccessKeys: () -> List<String> = { emptyList() },
-    private val deviceActionKeys: List<String> = emptyList(),
-    private val buildInfo: BuildInfo = BuildInfo.fromAndroid(),
+    private val details: CapabilityDetails = CapabilityDetails(),
 ) : CapabilitySource {
 
     override fun matrix(deviceId: String): CapabilityMatrix = collect(deviceId)
@@ -40,26 +36,35 @@ class CapabilityCollector(
         // — silently, until the process happens to restart.
         val deviceOwner = isDeviceOwner()
         return CapabilityMatrix(
-            agent = AgentInfo(version = agentVersion, packageName = agentPackage),
+            agent = AgentInfo(version = agent.version, packageName = agent.packageName),
             device = DeviceInfo(
                 id = deviceId,
-                androidSdkInt = buildInfo.sdkInt,
-                androidRelease = buildInfo.release,
-                manufacturer = buildInfo.manufacturer,
-                model = buildInfo.model,
+                androidSdkInt = details.buildInfo.sdkInt,
+                androidRelease = details.buildInfo.release,
+                manufacturer = details.buildInfo.manufacturer,
+                model = details.buildInfo.model,
                 isDeviceOwner = deviceOwner,
             ),
             capabilities = Capabilities(
                 policy = policyKeys(),
-                appManagement = if (deviceOwner) deviceOwnerAppManagementKeys else emptyList(),
-                packageAccess = perUserPackageAccessKeys(),
-                device = deviceActionKeys,
+                appManagement = if (deviceOwner) details.deviceOwnerAppManagementKeys else emptyList(),
+                packageAccess = details.perUserPackageAccessKeys(),
+                device = details.deviceActionKeys,
                 remoteControl = remoteControl(),
                 oem = oem(),
             ),
         )
     }
 }
+
+data class AgentIdentity(val version: String, val packageName: String)
+
+data class CapabilityDetails(
+    val deviceOwnerAppManagementKeys: List<String> = emptyList(),
+    val perUserPackageAccessKeys: () -> List<String> = { emptyList() },
+    val deviceActionKeys: List<String> = emptyList(),
+    val buildInfo: BuildInfo = BuildInfo.fromAndroid(),
+)
 
 /**
  * The `android.os.Build` facts the matrix reports, as plain data so the collector is unit-testable

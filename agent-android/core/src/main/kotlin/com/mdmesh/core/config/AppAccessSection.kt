@@ -43,26 +43,32 @@ class AppAccessSection(
     override fun applyPackage(doc: ConfigApplyPayload, pkg: String): Map<String, String> =
         doc.appAccess?.let { mapOf(NAME to toOutcome(set(it))) }.orEmpty()
 
-    private fun reconcile(allowed: Set<String>): PolicyOutcome {
-        val inventory = runCatching {
+    private fun reconcile(allowed: Set<String>): PolicyOutcome = try {
+        reconcileInventory(allowed)
+    } catch (failure: AppAccessFailure) {
+        PolicyOutcome.Failed(failure.message ?: "could not reconcile app access")
+    }
+
+    private fun reconcileInventory(allowed: Set<String>): PolicyOutcome {
+        val inventory = requireValue("could not list installed apps") {
             context.packageManager.getInstalledApplications(0)
-        }.getOrElse { return PolicyOutcome.Failed("could not list installed apps: ${it.message ?: it.javaClass.simpleName}") }
+        }
         val installed = inventory.map { it.packageName }.toSet()
         val userInstalled = inventory.filter { it.flags and ApplicationInfo.FLAG_SYSTEM == 0 }
             .map { it.packageName }.toSet()
         val candidates = userInstalled - allowed
-        val protected = runCatching {
+        val protected = requireValue("could not identify essential apps") {
             essentialPackages.reasons(candidates).keys + activeUserCriticalApps(candidates)
         }
-            .getOrElse { return PolicyOutcome.Failed("could not identify essential apps: ${it.message ?: it.javaClass.simpleName}") }
         val tracked = store.suspendedByAppAccess
         // Don't adopt a package already suspended by GrapheneOS or another policy. The ledger only records packages
         // this agent is about to manage, so disabling the feature cannot release a pre-existing suspension.
-        val alreadySuspended = runCatching {
+        val alreadySuspended = requireValue("could not inspect app suspension state") {
             (candidates - tracked).filterTo(mutableSetOf(), suspension::isPackageSuspended)
-        }.getOrElse { return PolicyOutcome.Failed("could not inspect app suspension state: ${it.message ?: it.javaClass.simpleName}") }
+        }
         val toSuspend = (candidates - protected - alreadySuspended).sorted()
-        val toResume = (tracked intersect (allowed + (installed - userInstalled) + protected)).sorted()
+        val noLongerEligible = allowed + (installed - userInstalled) + protected
+        val toResume = (tracked intersect noLongerEligible).sorted()
         val removed = tracked - installed
         // Record intended suspensions before the system call: a process death between the call and its result must
         // still leave enough evidence to resume these packages if a later policy releases them.
@@ -75,8 +81,20 @@ class AppAccessSection(
             (toResume.toSet() intersect resumeFailures) + (toSuspend.toSet() - suspendFailures))
         val problems = failedSuspend + failedResume
         return if (problems.isEmpty()) PolicyOutcome.Applied
-        else PolicyOutcome.Failed("Android refused package suspension changes for ${problems.sorted().joinToString()}")
+        else PolicyOutcome.Failed(
+            "Android refused package suspension changes for ${problems.sorted().joinToString()}"
+        )
     }
+
+    private inline fun <T> requireValue(message: String, action: () -> T): T = try {
+        action()
+    } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
+        // An incomplete inventory must fail this section before any suspension changes.
+        rethrowCancellation(failure)
+        throw AppAccessFailure("$message: ${failure.message ?: failure.javaClass.simpleName}", failure)
+    }
+
+    private class AppAccessFailure(message: String, cause: Exception) : RuntimeException(message, cause)
 
     private fun releaseManaged(): PolicyOutcome {
         if (!suspension.isSupported()) return if (store.suspendedByAppAccess.isEmpty()) PolicyOutcome.Applied

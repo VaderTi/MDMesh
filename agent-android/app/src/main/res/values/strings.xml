@@ -47,7 +47,6 @@
     <string name="bootstrap_review_title">Review your settings</string>
     <string name="bootstrap_review_details">Server: %1$s\nEnrollment code: received and hidden\nAdditional users requested: %2$d\n%3$s</string>
     <string name="bootstrap_review_locked">After connecting, the server settings are locked. Check them before continuing.</string>
-    <string name="bootstrap_save_failed_locked">Settings could not be saved completely. Do not repeat enrollment; contact your administrator to recover the device configuration.</string>
     <string name="users_setup_enrollment_error">Enrollment has not finished because the last connection attempt failed. The agent will retry. Open agent status for details.</string>
     <string name="users_setup_finish_confirm_title">Finish setup?</string>
     <string name="users_setup_finish_confirm_message">No more users will be created during this setup. Check the current users in Android settings.</string>
@@ -57,7 +56,6 @@
     <string name="bootstrap_users_checking">Checking existing users…</string>
     <string name="bootstrap_users_unavailable">Existing users are available after setting Device Owner (Android 9 or later).</string>
     <string name="bootstrap_users_count">Existing additional users (including guest): %1$d. To create: %2$d.</string>
-    <string name="bootstrap_users_unsupported">Creating users during setup requires Android 9 or later.</string>
     <string name="users_setup_title">Additional users</string>
     <string name="users_setup_waiting">Waiting for successful MDMesh enrollment. Connect to the internet; reopen the app to resume.</string>
     <string name="users_setup_creating">Creating missing users…</string>
@@ -150,4 +148,5 @@
     <string name="bootstrap_wifi_failed">Could not connect to Wi-Fi. Check the network and password, and ensure location and the agent’s location permission are enabled. Retry or open network settings.</string>
     <string name="bootstrap_wifi_existing">A saved network with this name already exists. Connect to it in Android settings or use the current connection. Its settings will not be changed.</string>
     <string name="bootstrap_wifi_use_current">Use current connection</string>
+    <string name="users_setup_token_rejected">Enrollment did not finish. Scan a new MDMesh enrollment QR code to try again.</string>
 </resources>

@@ -7,7 +7,7 @@ import com.mdmesh.agent.ui.ExitPinDialog.Input.SUBMIT
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** The hardware-key rule on its own (ExitPinInputTest runs it through the real TextView on API 24-35). */
+/** The hardware-key rule on its own (ExitPinInputTest runs it through the real TextView on API 28-35). */
 class ExitPinKeysTest {
 
     @Test fun `Enter submits on its first press only`() {

@@ -203,12 +203,48 @@ class CheckInCoordinatorTest {
 
     /** Survives a "process restart": a new EventLog on the same store. */
     private class FakeEventStore : com.mdmesh.core.telemetry.EventLog.Store {
+        var failFlush = false
         val values = mutableMapOf<String, String>()
         override fun get(key: String): String? = values[key]
         override fun put(vararg changes: Pair<String, String?>) {
             for ((key, value) in changes) if (value == null) values.remove(key) else values[key] = value
         }
-        override fun flush() = Unit
+        override fun flush() { check(!failFlush) { "event flush failed" } }
+    }
+
+    @Test
+    fun `failed event preparation restores results for old servers`() = runTest {
+        retryAfterEventFailure(count = 1, accepted = null)
+    }
+
+    @Test
+    fun `failed event preparation keeps a partial acknowledgement aligned across batches`() = runTest {
+        retryAfterEventFailure(count = PendingResults.MAX_BATCH_RESULTS + 1, accepted = 1)
+    }
+
+    private suspend fun TestScope.retryAfterEventFailure(count: Int, accepted: Int?) {
+        val backup = FakeBackup()
+        val pending = PendingResults(backup)
+        val ids = (1..count).map { "c$it" }
+        pending.add(ids.map { CommandResult(commandId = it, status = CommandStatus.DONE, completedAt = "t") })
+        val store = FakeEventStore()
+        val events = com.mdmesh.core.telemetry.EventLog(store)
+        events.record("boot")
+        val api = FakeMdmApi().apply {
+            checkInResponse = ResponseEnvelope(status = "OK", data = AgentCheckInResponse(resultsAccepted = accepted))
+        }
+        val sync = coordinator(api, pending, events = events)
+        store.failFlush = true
+        assertEquals("event flush failed", runCatching { sync.runOnce() }.exceptionOrNull()?.message)
+        assertTrue(api.checkInRequests.isEmpty())
+        store.failFlush = false
+        sync.runOnce()
+        val sent = api.checkInRequests.single()
+        assertEquals(listOf("boot"), sent.events.map { it.type })
+        assertEquals(ids.take(PendingResults.MAX_BATCH_RESULTS), sent.results.map { it.commandId })
+        val remaining = ids.drop(accepted ?: sent.results.size)
+        assertEquals(remaining, PendingResults(backup).drain().map { it.commandId })
+        assertEquals(remaining, pending.drain().map { it.commandId })
     }
 
     @Test

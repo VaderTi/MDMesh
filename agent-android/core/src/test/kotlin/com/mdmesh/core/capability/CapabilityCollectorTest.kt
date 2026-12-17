@@ -15,15 +15,16 @@ import org.junit.Test
 class CapabilityCollectorTest {
 
     private fun collector(deviceActionKeys: List<String> = listOf("lock"), isDeviceOwner: () -> Boolean) = CapabilityCollector(
-        agentVersion = "0.2.5",
-        agentPackage = "com.mdmesh.agent",
+        agent = AgentIdentity("0.2.5", "com.mdmesh.agent"),
         isDeviceOwner = isDeviceOwner,
         policyKeys = { listOf("wifi", "bluetooth") },
         remoteControl = { RemoteControlCapability() },
         oem = { OemCapability() },
-        deviceOwnerAppManagementKeys = listOf("silentInstall"),
-        deviceActionKeys = deviceActionKeys,
-        buildInfo = BuildInfo(sdkInt = 33, release = "13", manufacturer = "Test", model = "Unit"),
+        details = CapabilityDetails(
+            deviceOwnerAppManagementKeys = listOf("silentInstall"),
+            deviceActionKeys = deviceActionKeys,
+            buildInfo = BuildInfo(sdkInt = 33, release = "13", manufacturer = "Test", model = "Unit"),
+        ),
     )
 
     @Test

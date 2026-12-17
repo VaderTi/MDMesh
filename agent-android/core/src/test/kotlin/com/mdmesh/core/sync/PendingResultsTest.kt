@@ -41,8 +41,9 @@ class PendingResultsTest {
         before.drain() // the process dies while this check-in is in flight
 
         val after = PendingResults(backup)
-        assertEquals(listOf("a"), after.drain().map { it.commandId })
-        after.delivered()
+        val batch = after.drain()
+        assertEquals(listOf("a"), batch.map { it.commandId })
+        after.delivered(batch)
         assertTrue(PendingResults(backup).drain().isEmpty())
     }
 
@@ -117,8 +118,10 @@ class PendingResultsTest {
         pending.addNow(rebooting)
         pending.add(listOf(result("a", "handler threw", CommandStatus.FAILED))) // the dispatcher's, if save threw
 
-        assertEquals(listOf(rebooting), pending.drain())
+        val batch = pending.drain()
+        assertEquals(listOf(rebooting), batch)
         pending.add(listOf(result("a", "handler threw", CommandStatus.FAILED)))
+        pending.delivered(batch)
         assertEquals(emptyList<CommandResult>(), pending.drain())
     }
 
@@ -141,9 +144,10 @@ class PendingResultsTest {
         val first = pending.drain()
         assertEquals(PendingResults.MAX_BATCH_RESULTS, first.size)
         assertEquals("c1", first.first().commandId)
-        pending.delivered()
-        assertEquals(PendingResults.MAX_BATCH_RESULTS, pending.drain().size)
-        pending.delivered()
+        pending.delivered(first)
+        val second = pending.drain()
+        assertEquals(PendingResults.MAX_BATCH_RESULTS, second.size)
+        pending.delivered(second)
         assertEquals(5, pending.drain().size)
     }
 
@@ -154,10 +158,12 @@ class PendingResultsTest {
         pending.add(listOf(result("a", big), result("b", big), result("c", big), result("d", big)))
 
         // Two of these fit in MAX_BATCH_CHARS, a third does not.
-        assertEquals(listOf("a", "b"), pending.drain().map { it.commandId })
-        pending.delivered()
-        assertEquals(listOf("c", "d"), pending.drain().map { it.commandId })
-        pending.delivered()
+        val first = pending.drain()
+        assertEquals(listOf("a", "b"), first.map { it.commandId })
+        pending.delivered(first)
+        val second = pending.drain()
+        assertEquals(listOf("c", "d"), second.map { it.commandId })
+        pending.delivered(second)
         assertTrue(pending.drain().isEmpty())
 
         // A single result larger than a batch still goes out on its own.
@@ -182,11 +188,23 @@ class PendingResultsTest {
         val backup = FakeBackup()
         val pending = PendingResults(backup)
         pending.add(listOf(result("a"), result("b"), result("c")))
-        pending.drain()
+        val batch = pending.drain()
         pending.add(listOf(result("d")))
 
-        pending.delivered(accepted = 1)
+        pending.delivered(batch, accepted = 1)
 
         assertEquals(listOf("b", "c", "d"), PendingResults(backup).drain().map { it.commandId })
+    }
+
+    @Test
+    fun `a stale acknowledgement cannot clear a retried batch with identical contents`() {
+        val pending = PendingResults()
+        pending.add(listOf(result("a")))
+        val original = pending.drain()
+        pending.restore(original)
+        val retry = pending.drain()
+        assertTrue(runCatching { pending.delivered(original) }.exceptionOrNull() is IllegalStateException)
+        pending.restore(retry)
+        assertEquals(original, pending.drain())
     }
 }

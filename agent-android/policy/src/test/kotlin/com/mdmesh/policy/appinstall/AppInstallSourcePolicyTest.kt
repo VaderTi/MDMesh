@@ -29,7 +29,11 @@ class AppInstallSourcePolicyTest {
     @Test fun `restriction set that does not stick is deferred`() {
         val access = FakeAccess(ignoredKey = UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
         assertTrue(AppInstallSourcePolicy(access).setEnabled(false) is PolicyOutcome.Deferred)
-        assertTrue(access.blocked.contains(UserRestrictions.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES))
+        assertTrue(
+            access.blocked.contains(
+                UserRestrictions.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES,
+            ),
+        )
     }
 
     @Test fun `one failed restriction does not prevent applying the other`() {
@@ -37,7 +41,11 @@ class AppInstallSourcePolicyTest {
         val access = FakeAccess(failedKey = key)
         val outcome = AppInstallSourcePolicy(access).setEnabled(false)
         assertTrue(outcome is PolicyOutcome.Failed && outcome.reason.contains(key))
-        assertTrue(access.blocked.contains(UserRestrictions.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES))
+        assertTrue(
+            access.blocked.contains(
+                UserRestrictions.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES,
+            ),
+        )
     }
 
     @Test fun `allow is deferred while another policy still blocks a restriction`() {

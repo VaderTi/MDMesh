@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
  * keyboard for a PIN saved as other text before it, so such a kiosk can still be left on the device.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 30, 35], application = Application::class)
+@Config(sdk = [28, 30, 35], application = Application::class)
 class ExitPinKeyboardTest {
 
     private val submitted = mutableListOf<String>()

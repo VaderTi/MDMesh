@@ -20,7 +20,9 @@ class IdentityCollector @Inject constructor(
     fun collect(): IdentityInfo {
         phonePermission.ensure()
         val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-        val slots = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) runCatching { tm?.phoneCount ?: 1 }.getOrDefault(1) else 1
+        val slots = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching { tm?.phoneCount ?: 1 }.getOrDefault(1)
+        } else 1
         val imei = mutableListOf<String>()
         val phones = mutableListOf<String>()
         if (tm != null) {

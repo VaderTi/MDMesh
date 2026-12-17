@@ -20,7 +20,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -69,6 +70,24 @@ class AgentDataStoresTest {
     private fun close() = runBlocking { jobs.forEach { it.cancelAndJoin() }; jobs.clear() }
 
     @After fun tearDown() = close()
+
+    @Test fun `only the rejected enrollment code can be discarded after restart`() = runBlocking {
+        val tokens = EnrollTokenStore(open().enroll)
+        assertTrue(tokens.discardRejectedOrMissing())
+        tokens.save("first")
+        tokens.rejected("first")
+        tokens.save("replacement")
+        tokens.rejected("first")
+        assertTrue(!tokens.discardRejectedOrMissing())
+        assertEquals("replacement", tokens.token())
+        tokens.rejected("replacement")
+        close()
+        val reopened = EnrollTokenStore(open().enroll)
+        assertTrue(reopened.discardRejectedOrMissing())
+        reopened.save("new")
+        assertTrue(!reopened.discardRejectedOrMissing())
+        assertEquals("new", reopened.token())
+    }
 
     private fun enrolled(): Map<Preferences.Key<*>, Any> = runBlocking {
         val stores = open()
@@ -347,16 +366,31 @@ class AgentDataStoresTest {
     @Test
     fun `a reader during writes never takes a write in progress for damage`() = runBlocking {
         enrolled()
-        val stores = open()
-        val ids = DeviceIdStore(stores.identity)
-        val reader = launch(Dispatchers.Default) {
-            while (isActive) stores.identity.data.first()
+        // Force the exact race: the reader sees the new mirror while the primary is still old.
+        // Repeatedly opening the mirror during a rename instead causes file sharing errors on Windows.
+        val committed = CompletableDeferred<Unit>()
+        val observed = CompletableDeferred<Unit>()
+        val disk = bare("mdm_identity_mirror")
+        val mirror = object : DataStore<Preferences> by disk {
+            override val data = disk.data.onEach {
+                if (it[newSecret] == "secret-2") observed.complete(Unit)
+            }
+
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                val written = disk.updateData(transform)
+                committed.complete(Unit)
+                withTimeout(10_000) { observed.await() }
+                return written
+            }
         }
-        repeat(100) { ids.saveCredentials("dev_1", "secret-$it") }
-        reader.cancelAndJoin()
+        val ids = DeviceIdStore(identity(bare("mdm_identity"), mirror))
+        val writer = launch { ids.saveCredentials("dev_1", "secret-2") }
+        withTimeout(10_000) { committed.await() }
+        assertEquals("secret-2", ids.secret())
+        writer.join()
         close()
         assertEquals(emptyList<String>(), events.recovered())
-        assertEquals("dev_1" to "secret-99", identityAfterReopen())
+        assertEquals("dev_1" to "secret-2", identityAfterReopen())
     }
 
     @Test

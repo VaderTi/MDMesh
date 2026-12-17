@@ -10,6 +10,8 @@ import android.util.Log
 import com.mdmesh.agent.BuildConfig
 import com.mdmesh.agent.admin.AdminReceiver
 import com.mdmesh.core.capability.CapabilityCollector
+import com.mdmesh.core.capability.CapabilityDetails
+import com.mdmesh.core.capability.AgentIdentity
 import com.mdmesh.core.capability.CapabilitySource
 import com.mdmesh.core.command.CommandDispatcher
 import com.mdmesh.core.command.CommandHandler
@@ -252,8 +254,7 @@ object AgentModule {
         handle: DpmHandle,
     ): CapabilityCollector {
         return CapabilityCollector(
-            agentVersion = BuildConfig.VERSION_NAME,
-            agentPackage = context.packageName,
+            agent = AgentIdentity(BuildConfig.VERSION_NAME, context.packageName),
             // A lambda, not a value: this collector is a @Singleton and Device-Owner status only
             // flips to true partway through provisioning — see CapabilityCollector.collect().
             isDeviceOwner = { handle.dpm.isDeviceOwnerApp(context.packageName) },
@@ -262,12 +263,15 @@ object AgentModule {
             oem = oemAdapter::capability,
             // Silent install needs Device Owner — advertise app.silentInstall only when we have it, so
             // the server's capability gate won't queue an app.install we can't perform.
-            deviceOwnerAppManagementKeys = AppManagement.DEVICE_OWNER_KEYS,
-            perUserPackageAccessKeys = {
-                if (handle.dpm.isDeviceOwnerApp(context.packageName) ||
-                    handle.dpm.isProfileOwnerApp(context.packageName)) listOf(PackageSuspension.CAPABILITY) else emptyList()
-            },
-            deviceActionKeys = DeviceAction.ADVERTISED_KEYS,
+            details = CapabilityDetails(
+                deviceOwnerAppManagementKeys = AppManagement.DEVICE_OWNER_KEYS,
+                perUserPackageAccessKeys = {
+                    val isOwner = handle.dpm.isDeviceOwnerApp(context.packageName) ||
+                        handle.dpm.isProfileOwnerApp(context.packageName)
+                    if (isOwner) listOf(PackageSuspension.CAPABILITY) else emptyList()
+                },
+                deviceActionKeys = DeviceAction.ADVERTISED_KEYS,
+            ),
         )
     }
 

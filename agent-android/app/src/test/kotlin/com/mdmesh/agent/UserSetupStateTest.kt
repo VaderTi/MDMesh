@@ -4,7 +4,12 @@ import androidx.test.core.app.ApplicationProvider
 import android.app.Application
 import android.content.Context
 import android.os.UserManager
-import org.junit.Assert.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +23,28 @@ class UserSetupStateTest {
 
     @Before fun reset() {
         context.getSharedPreferences("mdm_user_setup", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @Test fun onlyAnIncompleteSetupCanBeRetried() = runBlocking {
+        assertTrue(UserSetupState.begin(context, 1))
+        assertTrue(BootstrapActivity.setLocked(context, true))
+        assertFalse(recoverPendingSetup(context) { false })
+        assertTrue(BootstrapActivity.isConfigurationLocked(context))
+        assertTrue(UserSetupState.isPending(context))
+        assertTrue(recoverPendingSetup(context) { true })
+        assertFalse(BootstrapActivity.isConfigurationLocked(context))
+        assertFalse(UserSetupState.isPending(context))
+        assertFalse(recoverPendingSetup(context) { error("already completed") })
+    }
+
+    @Test fun interruptedUserCreationNeverUnlocksRegistration() = runBlocking {
+        assertTrue(UserSetupState.begin(context, 2))
+        assertTrue(BootstrapActivity.setLocked(context, true))
+        assertTrue(UserSetupState.markInFlight(context))
+        assertFalse(recoverPendingSetup(context) { error("user operation in flight") })
+        assertTrue(UserSetupState.markCreated(context))
+        assertFalse(recoverPendingSetup(context) { error("user already created") })
+        assertTrue(BootstrapActivity.isConfigurationLocked(context))
     }
 
     @Test fun targetAndPendingSurviveUntilCompletion() {
@@ -42,13 +69,13 @@ class UserSetupStateTest {
         assertTrue(UserSetupState.markInFlight(context))
         assertTrue(UserSetupState.markCreated(context))
         assertTrue(UserSetupState.markInFlight(context))
-        assertTrue(UserSetupState.recordFailure(context, UserManager.USER_OPERATION_ERROR_MAX_USERS, 3))
+        assertTrue(UserSetupFailure.record(context, UserManager.USER_OPERATION_ERROR_MAX_USERS, 3))
         assertFalse(UserSetupState.inFlight(context))
         assertTrue(UserSetupState.isPending(context))
-        assertEquals(UserSetupFailure(UserManager.USER_OPERATION_ERROR_MAX_USERS, 3), UserSetupState.failure(context))
+        assertEquals(UserSetupFailure(UserManager.USER_OPERATION_ERROR_MAX_USERS, 3), UserSetupFailure.read(context))
         assertEquals(1, UserSetupState.created(context))
-        assertTrue(UserSetupState.clearFailure(context))
-        assertNull(UserSetupState.failure(context))
+        assertTrue(UserSetupFailure.clear(context))
+        assertNull(UserSetupFailure.read(context))
         assertEquals(1, UserSetupState.created(context))
     }
 

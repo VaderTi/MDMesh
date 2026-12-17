@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.UserManager
 import com.mdmesh.core.apps.LauncherFixture
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +19,7 @@ class HomeRecoveryTest : LauncherFixture() {
     private val reports = mutableListOf<String>()
     private var setupComplete = true
     private var refuse = false
+    private var refuseSave = false
 
     private fun recovery() = HomeRecovery(
         context,
@@ -27,6 +27,7 @@ class HomeRecoveryTest : LauncherFixture() {
         isHidden = { it in hidden },
         unhide = { unhidden += it; if (!refuse) hidden -= it },
         report = { reports += it },
+        persist = if (refuseSave) ({ false }) else null,
     )
 
     /** Saved before the hide, as [EnrollmentHiddenApps] does: once hidden, an app has no HOME activity to find. */
@@ -123,12 +124,7 @@ class HomeRecoveryTest : LauncherFixture() {
 
     @Test fun `when the list can't be written, the launchers come back to be left as they are`() {
         lenovo()
-        val prefs = File(context.dataDir, "shared_prefs").apply { mkdirs() }
-        check(prefs.setWritable(false, false)) { "could not make $prefs read-only" }
-        try {
-            assertEquals(listOf(promoter), recovery().rememberLaunchers(listOf(promoter, oemSetup)))
-        } finally {
-            prefs.setWritable(true, false)
-        }
+        refuseSave = true
+        assertEquals(listOf(promoter), recovery().rememberLaunchers(listOf(promoter, oemSetup)))
     }
 }

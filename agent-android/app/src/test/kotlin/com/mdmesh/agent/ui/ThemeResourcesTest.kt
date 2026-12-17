@@ -106,7 +106,7 @@ class ThemeResourcesTest {
             assertEquals(icon, setOf("mdm_control_border"), colours)
         }
         val status = File(res, "layout/activity_status.xml").readText()
-        assertEquals(2, Regex("""android:tint="@color/mdm_control_border"""").findAll(status).count())
+        assertEquals(2, Regex("""app:tint="@color/mdm_control_border"""").findAll(status).count())
     }
 
     /**

@@ -21,7 +21,8 @@ class BootstrapWifiQrTest {
     }
 
     @Test fun validWpaAndHexPskAreAcceptedWithoutExposingPassword() {
-        val result = BootstrapWifiQr.parse(qr(password = "password123").put(prefix + "HIDDEN", true)) as BootstrapWifiQr.Result.Valid
+        val input = qr(password = "password123").put(prefix + "HIDDEN", true)
+        val result = BootstrapWifiQr.parse(input) as BootstrapWifiQr.Result.Valid
         assertEquals("Office", result.wifi.ssid)
         assertTrue(result.wifi.hidden)
         assertFalse(result.wifi.toString().contains("password123"))
@@ -34,13 +35,15 @@ class BootstrapWifiQrTest {
 
     @Test fun rejectsUnsupportedOrIncompleteAndMalformedNetworks() {
         val invalid = listOf(
-            qr(type = "NONE"), qr(type = "EAP"), qr(password = "short"), qr(password = "x".repeat(64)),
+            qr(type = "NONE"), qr(type = "EAP"), qr(password = "short"),
+            qr(password = "x".repeat(64)),
             qr(ssid = "a".repeat(33)), qr(ssid = "a\nb"), JSONObject().put(prefix + "SSID", "Office"),
             qr().put(prefix + "HIDDEN", "true"), qr().put(prefix + "PROXY_HOST", "proxy.example"),
             qr().put(prefix + "PAC_URL", "https://proxy.example/proxy.pac"),
         )
         invalid.forEachIndexed { index, value ->
-            assertTrue("Invalid Wi-Fi case $index was accepted", BootstrapWifiQr.parse(value) is BootstrapWifiQr.Result.Invalid)
+            val result = BootstrapWifiQr.parse(value)
+            assertTrue("Invalid Wi-Fi case $index was accepted", result is BootstrapWifiQr.Result.Invalid)
         }
     }
 }

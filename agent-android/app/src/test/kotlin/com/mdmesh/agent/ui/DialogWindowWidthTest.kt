@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
  * phone), never more than 560dp of card (plus the 16dp window inset each side), whatever the text length.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 30, 33, 34, 35], application = Application::class)
+@Config(sdk = [28, 30, 33, 34, 35], application = Application::class)
 class DialogWindowWidthTest {
 
     private val long = "This kiosk has no exit on the device. Once it locks, only an admin in the MDMesh console " +

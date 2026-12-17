@@ -277,15 +277,15 @@ class ServerInjectedPolicyTest {
         assertEquals(listOf(false), camera.calls)
         assertEquals("dev-7", harness.configStore.revision())
 
-        val ack = harness.pending.drain().single()
+        harness.serverSays()
+        harness.coordinator.runOnce()
+        val ack = harness.api.checkInRequests[1].results.single()
         assertEquals(CommandStatus.DONE, ack.status)
         val result = ProtocolJson.json.decodeFromString(ConfigApplyResult.serializer(), ack.detail!!)
         assertEquals(ConfigOutcome.APPLIED, result.outcomes["policies.factoryReset"])
         assertEquals(ConfigOutcome.APPLIED, result.outcomes["policies.camera"])
 
-        // Next cycle: the server learns which revision the device is actually running.
-        harness.serverSays()
-        harness.coordinator.runOnce()
+        // The same request tells the server which revision the device is actually running.
         assertEquals("dev-7", harness.api.checkInRequests[1].state?.appliedConfigRevision)
     }
 

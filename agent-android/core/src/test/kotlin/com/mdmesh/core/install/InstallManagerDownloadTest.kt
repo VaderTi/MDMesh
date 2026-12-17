@@ -63,13 +63,18 @@ class InstallManagerDownloadTest {
         .build()
 
     /** A 200 whose body is [bytes], then whatever [atEnd] does: -1 to end it, or throw. */
-    private fun respond(chain: Interceptor.Chain, bytes: ByteArray, atEnd: () -> Long): Response {
+    private fun respond(
+        chain: Interceptor.Chain,
+        bytes: ByteArray,
+        atEnd: () -> Long,
+        onClose: () -> Unit = {},
+    ): Response {
         val left = Buffer().write(bytes)
         val source = object : Source {
             override fun read(sink: Buffer, byteCount: Long) =
                 if (left.size > 0) left.read(sink, byteCount) else atEnd()
             override fun timeout() = Timeout.NONE
-            override fun close() = Unit
+            override fun close() = onClose()
         }
         return respond(chain, 200, ByteArray(0)).newBuilder()
             .body(source.buffer().asResponseBody("application/octet-stream".toMediaType()))
@@ -100,7 +105,7 @@ class InstallManagerDownloadTest {
     @Test
     fun `a download that fails part-way releases its file`() = runBlocking {
         val half = "half an apk".toByteArray()
-        val outcome = manager { chain -> respond(chain, half) { throw IOException("connection reset") } }
+        val outcome = manager { chain -> respond(chain, half, atEnd = { throw IOException("connection reset") }) }
             .install(request())
         assertEquals("apk fetch failed: connection reset", (outcome as InstallOutcome.Failure).reason)
         assertEquals(emptyList<java.io.File>(), leftovers())
@@ -129,7 +134,10 @@ class InstallManagerDownloadTest {
         assertTrue((unread as InstallOutcome.Failure).reason.startsWith("apk read failed"))
 
         // The download is gone before its check, so hashing it throws.
-        val vanishing = manager { chain -> respond(chain, apk) { leftovers().forEach { it.delete() }; -1 } }
+        val vanishing = manager { chain -> respond(chain, apk, { -1 }, onClose = {
+            val file = leftovers().single()
+            check(file.delete()) { "download could not be removed from $file" }
+        }) }
         val thrown = runCatching { vanishing.install(request()) }.exceptionOrNull()
         assertTrue("$thrown", thrown is FileNotFoundException)
         assertEquals(listOf("failed", "failed", "error: FileNotFoundException"), endings())
@@ -150,7 +158,7 @@ class InstallManagerDownloadTest {
         val parts = listOf(ApkPart(localPath = local.path, sha256 = sha), ApkPart("http://lan/a.apk", sha256 = sha))
         // Both parts pass their checks. The local one is gone by the commit, which then fails at once (no result would
         // ever come back for a real commit here).
-        val outcome = manager { chain -> respond(chain, apk) { local.delete(); -1 } }
+        val outcome = manager { chain -> respond(chain, apk, atEnd = { local.delete(); -1 }) }
             .install(InstallRequest(packageName = "com.example.absent", parts = parts))
         assertTrue("$outcome", (outcome as InstallOutcome.Failure).reason.startsWith("install session error"))
         assertEquals(listOf("${apk.size}"), logged("""downloaded (\d+) bytes"""))
@@ -158,7 +166,10 @@ class InstallManagerDownloadTest {
 
     /** Installs from an [https] (else HTTP) address redirecting to the other kind: its outcome, and was that asked? */
     private fun followRedirect(https: Boolean): Pair<InstallOutcome, Boolean> = runBlocking {
-        val cert = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val cert = HeldCertificate.Builder()
+            .addSubjectAlternativeName("localhost")
+            .addSubjectAlternativeName("127.0.0.1")
+            .build()
         val tls = HandshakeCertificates.Builder().heldCertificate(cert).addTrustedCertificate(cert.certificate).build()
         MockWebServer().use { secure ->
             MockWebServer().use { plain ->

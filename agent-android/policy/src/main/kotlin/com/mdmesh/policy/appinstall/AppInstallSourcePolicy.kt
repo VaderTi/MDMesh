@@ -17,6 +17,7 @@
 package com.mdmesh.policy.appinstall
 
 import android.os.Build
+import android.annotation.SuppressLint
 import android.os.Process
 import android.os.UserManager
 import com.mdmesh.policy.PolicyOutcome
@@ -84,6 +85,8 @@ class AppInstallSourcePolicy internal constructor(
         override fun isDeviceOwnerInOwnerUser(): Boolean =
             OwnerUser.isCurrent(Process.myUid()) && handle.dpm.isDeviceOwnerApp(handle.admin.packageName)
 
+        // SDK_INT_FULL is the documented input here; lint misclassifies the full SDK value as an SDK level constant.
+        @SuppressLint("WrongConstant")
         override fun supportsRestriction(): Boolean = supported(
             Build.VERSION.SDK_INT,
             if (Build.VERSION.SDK_INT >= MIN_ANDROID_MAJOR) {

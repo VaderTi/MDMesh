@@ -11,6 +11,12 @@ import javax.net.ssl.SSLException
 internal object ServerReachability {
     enum class Result { AVAILABLE, SERVER_ERROR, TLS_ERROR, UNREACHABLE }
 
+    private const val TIMEOUT_MILLIS = 8_000
+    private const val HTTP_SUCCESS = 100
+    private const val HTTP_CLIENT_ERROR = 499
+    private const val HTTP_SERVER_ERROR = 500
+    private const val HTTP_SERVER_ERROR_MAX = 599
+
     suspend fun check(server: String): Result = withContext(Dispatchers.IO) {
         probe { URL("$server/").openConnection() as HttpURLConnection }
     }
@@ -21,12 +27,12 @@ internal object ServerReachability {
             connection = open()
             connection.requestMethod = "HEAD"
             connection.instanceFollowRedirects = false
-            connection.connectTimeout = 8000
-            connection.readTimeout = 8000
+            connection.connectTimeout = TIMEOUT_MILLIS
+            connection.readTimeout = TIMEOUT_MILLIS
             connection.useCaches = false
             when (connection.responseCode) {
-                in 100..499 -> Result.AVAILABLE
-                in 500..599 -> Result.SERVER_ERROR
+                in HTTP_SUCCESS..HTTP_CLIENT_ERROR -> Result.AVAILABLE
+                in HTTP_SERVER_ERROR..HTTP_SERVER_ERROR_MAX -> Result.SERVER_ERROR
                 else -> Result.UNREACHABLE
             }
         } catch (_: SSLException) {

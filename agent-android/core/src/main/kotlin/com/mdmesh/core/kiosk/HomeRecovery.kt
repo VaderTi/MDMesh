@@ -20,6 +20,7 @@ class HomeRecovery(
     private val isHidden: (String) -> Boolean,
     private val unhide: (String) -> Unit,
     private val report: (String) -> Unit,
+    private val persist: ((List<String>) -> Boolean)? = null,
 ) {
     private val context = context.applicationContext
     private val packages = EssentialPackages(this.context)
@@ -57,6 +58,7 @@ class HomeRecovery(
     private fun saved() = prefs.getString(KEY, null)?.split(',').orEmpty()
 
     private fun save(launchers: List<String>): Boolean {
+        persist?.let { return it(launchers) }
         val edit = prefs.edit()
         if (launchers.isEmpty()) edit.remove(KEY) else edit.putString(KEY, launchers.distinct().joinToString(","))
         return edit.commit()

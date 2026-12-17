@@ -148,7 +148,9 @@ class ConfigApplier(
         // not cut an unsaved newer document down to this app's rules.
         if (doc.revision != store.load()?.revision && allowUninstall) return@locked applyDeliveredLocked(doc)
         val outcomes = naming.flatMap { it.applyPackage(doc, packageName).toList() }.toMap().toMutableMap()
-        if (allowUninstall && packageName in doc.appUninstallPackages) outcomes["appUninstall.$packageName"] = safeUninstall(packageName)
+        if (allowUninstall && packageName in doc.appUninstallPackages) {
+            outcomes["appUninstall.$packageName"] = safeUninstall(packageName)
+        }
         if (outcomes.values.any(ConfigOutcome::isFailed)) store.markStale()
         ConfigApplyResult(doc.revision, outcomes)
     }
@@ -235,9 +237,9 @@ class ConfigApplier(
 
     private suspend fun safeUninstall(pkg: String): String = try {
         uninstall(pkg)
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-    } catch (e: Exception) {
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+        // A platform failure belongs to this package and must not abort the entire document.
+        rethrowCancellation(e)
         ConfigOutcome.failed(e.message ?: "Could not uninstall $pkg")
     }
 

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.map
  * per-enrollment and server-minted.
  */
 interface EnrollTokenProvider {
+    suspend fun rejected(token: String) = Unit
     suspend fun token(): String?
 
     /**
@@ -66,7 +67,30 @@ class EnrollTokenStore(private val store: DataStore<Preferences>) : EnrollTokenP
     }
 
     suspend fun save(token: String) {
-        store.edit { it[KEY_TOKEN] = token }
+        store.edit {
+            it[KEY_TOKEN] = token
+            it.remove(KEY_REJECTED)
+        }
+    }
+
+    /** Only the server reply for the stored code can authorize retrying manual setup. */
+    override suspend fun rejected(token: String) {
+        store.edit { if (it[KEY_TOKEN] == token) it[KEY_REJECTED] = true }
+    }
+
+    suspend fun discardRejectedOrMissing(): Boolean {
+        val current = store.data.first()
+        if (current[KEY_REJECTED] != true) return current[KEY_TOKEN].isNullOrBlank()
+        val snapshot = store.edit {
+            if (it[KEY_REJECTED] == true) {
+                it.remove(KEY_TOKEN)
+                it.remove(KEY_REJECTED)
+                it.remove(KEY_ATTEMPT)
+                it.remove(KEY_ATTEMPT_FOR)
+                it.remove(KEY_ATTEMPT_RESUMABLE)
+            }
+        }
+        return snapshot[KEY_TOKEN].isNullOrBlank()
     }
 
     override suspend fun enrollAttempt(token: String): String? {
@@ -122,6 +146,7 @@ class EnrollTokenStore(private val store: DataStore<Preferences>) : EnrollTokenP
     }
 
     private companion object {
+        val KEY_REJECTED = booleanPreferencesKey("enroll_token_rejected")
         val KEY_TOKEN = stringPreferencesKey("enroll_token")
         val KEY_ATTEMPT = stringPreferencesKey("enroll_attempt")
         val KEY_ATTEMPT_FOR = stringPreferencesKey("enroll_attempt_for")

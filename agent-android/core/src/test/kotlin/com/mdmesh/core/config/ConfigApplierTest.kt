@@ -44,7 +44,127 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
-class ConfigApplierTest {
+abstract class ConfigApplierTestFixtures {
+    protected class FakeToggle(
+        override val capabilityKey: String,
+        protected val outcome: PolicyOutcome,
+    ) : TogglePolicy {
+        var last: Boolean? = null
+        override fun isSupported() = true
+        override fun setEnabled(enabled: Boolean): PolicyOutcome { last = enabled; return outcome }
+    }
+
+    protected class FakeController(protected val enterResult: KioskResult = KioskResult.Ok) : KioskController {
+        var enters = 0; var exits = 0
+        var exitResult: KioskResult = KioskResult.Ok
+        override fun claimHome(homeComponent: ComponentName) = KioskResult.Ok
+        override fun enter(
+            homeComponent: ComponentName,
+            allowedPackages: List<String>,
+            features: Int,
+        ): KioskResult {
+            enters++
+            return enterResult
+        }
+        override fun exit(): KioskResult { exits++; return exitResult }
+        override fun isLocked(context: android.content.Context) = false
+        override fun allowedPackages(): List<String> = emptyList()
+    }
+    /** Records Safe Mode blocks; [safeModeResult] is what each call returns. */
+
+    protected class SafeModeController(var safeModeResult: KioskResult = KioskResult.Ok) : KioskController {
+        val safeMode = mutableListOf<Boolean>()
+        override fun claimHome(homeComponent: ComponentName) = KioskResult.Ok
+        override fun enter(homeComponent: ComponentName, allowedPackages: List<String>, features: Int) = KioskResult.Ok
+        override fun exit() = KioskResult.Ok
+        override fun setSafeModeBlocked(blocked: Boolean): KioskResult { safeMode += blocked; return safeModeResult }
+        override fun isLocked(context: android.content.Context) = false
+        override fun allowedPackages(): List<String> = emptyList()
+    }
+
+    protected object NoHome : KioskHomeSwitch {
+        override fun setClaimEnabled(enabled: Boolean) = Unit
+        override fun showLauncher() = Unit
+        override fun showOemHome() = Unit
+    }
+
+    protected fun kiosk(c: KioskController, store: InMemoryKioskStateStore = InMemoryKioskStateStore()) =
+        KioskApplier(c, store, NoHome, ComponentName("a", "b")) { false }
+
+    /** No connectivity wiring: only the connectivity tests pass their own setPowerMode. */
+
+    protected fun applier(
+        toggles: () -> ResolvedToggles,
+        kiosk: KioskApplier,
+        setLocationMode: (String) -> Unit,
+        store: ConfigStateStore,
+        appPermissions: AppRuntimePermissions = object : AppRuntimePermissions {
+            override fun set(packageName: String, permission: String, state: String) = AppPermissionOutcome.Unsupported
+        },
+    ) = ConfigApplier(toggles, kiosk, setLocationMode, store, setPowerMode = {}, appPermissions = appPermissions)
+
+    protected class FakeAppPermissions(var answer: AppPermissionOutcome = AppPermissionOutcome.Applied) :
+        AppRuntimePermissions {
+        val installed = mutableSetOf<String>()
+        val calls = mutableListOf<Triple<String, String, String>>()
+        override fun set(packageName: String, permission: String, state: String): AppPermissionOutcome {
+            calls += Triple(packageName, permission, state)
+            return if (packageName in installed) answer else AppPermissionOutcome.NotInstalled
+        }
+    }
+
+    protected val denyCamera = ConfigApplyPayload(
+        revision = "p1",
+        appPermissions = listOf(ConfigAppPermissions("org.example", mapOf("android.permission.CAMERA" to "deny"))),
+    )
+
+    protected fun safeModeKiosk(c: KioskController, config: InMemoryConfigStateStore,
+                              kioskStore: InMemoryKioskStateStore = InMemoryKioskStateStore()) =
+        KioskApplier(c, kioskStore, NoHome, ComponentName("a", "b"), ConfiguredSafeModeSetting(config)) { false }
+
+    protected class RecordingReleasable(override val capabilityKey: String = "r") : TogglePolicy, ReleasablePolicy {
+        val calls = mutableListOf<String>()
+        override fun isSupported() = true
+        override fun setEnabled(enabled: Boolean): PolicyOutcome {
+            calls += "set $enabled"
+            return PolicyOutcome.Applied
+        }
+        override fun release(): PolicyOutcome { calls += "release"; return PolicyOutcome.Applied }
+    }
+
+    /** Fails the location section: the document is delivered, applied in part, and never saved. */
+
+    protected val failLocation: (String) -> Unit = { check(it != FAIL) { "location refused" } }
+
+    protected class FakeReleasable(protected val outcome: PolicyOutcome) : TogglePolicy, ReleasablePolicy {
+        override val capabilityKey = "wifiRadio"
+        var releases = 0
+        override fun isSupported() = true
+        override fun setEnabled(enabled: Boolean): PolicyOutcome = outcome
+        override fun release(): PolicyOutcome { releases++; return PolicyOutcome.Applied }
+    }
+
+    protected class StrandableRadio(var on: Boolean = true, var other: Boolean = true) : WifiRadio {
+        override fun isEnabled() = on
+        override fun setEnabled(enabled: Boolean): Boolean { on = enabled; return true }
+        override fun hasNonWifiInternet() = other
+    }
+
+    protected class FlakyRelease : TogglePolicy, ReleasablePolicy {
+        override val capabilityKey = "wifiRadio"
+        var releaseOutcome: PolicyOutcome = PolicyOutcome.Applied
+        var releases = 0
+        override fun isSupported() = true
+        override fun setEnabled(enabled: Boolean): PolicyOutcome = PolicyOutcome.Applied
+        override fun release(): PolicyOutcome { releases++; return releaseOutcome }
+    }
+
+    protected companion object {
+        const val FAIL = "fail"
+    }
+}
+
+class ConfigAppRulesTest : ConfigApplierTestFixtures() {
     @Test fun `package removal never retries uninstall from unsaved delivered config`() = runTest {
         val store = InMemoryConfigStateStore()
         var calls = 0
@@ -55,6 +175,7 @@ class ConfigApplierTest {
         a.applyAfterInstall("example.app", allowUninstall = false)
         assertEquals(1, calls)
     }
+
     @Test fun `uninstall policy is reapplied after install and survives restart`() = runTest {
         val store = InMemoryConfigStateStore()
         val calls = mutableListOf<String>()
@@ -63,9 +184,26 @@ class ConfigApplierTest {
         val doc = ConfigApplyPayload(revision = "rev", appUninstallPackages = listOf("example.app"))
         assertEquals(ConfigOutcome.APPLIED, instance().apply(doc).outcomes["appUninstall.example.app"])
         assertEquals(ConfigOutcome.APPLIED, instance().reapplyPersisted()!!.outcomes["appUninstall.example.app"])
-        assertEquals(ConfigOutcome.APPLIED, instance().applyAfterInstall("example.app")!!.outcomes["appUninstall.example.app"])
+        assertEquals(
+            ConfigOutcome.APPLIED,
+            instance().applyAfterInstall("example.app")!!.outcomes["appUninstall.example.app"],
+        )
         instance().applyAfterInstall("example.app", allowUninstall = false)
         assertEquals(listOf("example.app", "example.app", "example.app"), calls)
+    }
+
+    @Test fun `unexpected uninstall exception fails only that package and leaves revision unsaved`() = runTest {
+        val store = InMemoryConfigStateStore()
+        val applier = ConfigApplier(fixedToggles(), kiosk(FakeController()), store, emptyList(),
+            uninstall = {
+                if (it == "broken.app") throw java.io.IOException("service unavailable")
+                ConfigOutcome.APPLIED
+            })
+        val result = applier.apply(ConfigApplyPayload(revision = "rev",
+            appUninstallPackages = listOf("broken.app", "other.app")))
+        assertEquals("failed: service unavailable", result.outcomes["appUninstall.broken.app"])
+        assertEquals(ConfigOutcome.APPLIED, result.outcomes["appUninstall.other.app"])
+        assertNull(store.load())
     }
 
     @Test fun `uninstall failure is reported and prevents configuration from being saved`() = runTest {
@@ -76,45 +214,6 @@ class ConfigApplierTest {
         assertEquals("failed: blocked", result.outcomes["appUninstall.example.app"])
         assertNull(store.load())
     }
-    private class FakeToggle(override val capabilityKey: String, private val outcome: PolicyOutcome) : TogglePolicy {
-        var last: Boolean? = null
-        override fun isSupported() = true
-        override fun setEnabled(enabled: Boolean): PolicyOutcome { last = enabled; return outcome }
-    }
-    private class FakeController(private val enterResult: KioskResult = KioskResult.Ok) : KioskController {
-        var enters = 0; var exits = 0
-        var exitResult: KioskResult = KioskResult.Ok
-        override fun claimHome(homeComponent: ComponentName) = KioskResult.Ok
-        override fun enter(homeComponent: ComponentName, allowedPackages: List<String>, features: Int): KioskResult { enters++; return enterResult }
-        override fun exit(): KioskResult { exits++; return exitResult }
-        override fun isLocked(context: android.content.Context) = false
-        override fun allowedPackages(): List<String> = emptyList()
-    }
-    /** Records Safe Mode blocks; [safeModeResult] is what each call returns. */
-    private class SafeModeController(var safeModeResult: KioskResult = KioskResult.Ok) : KioskController {
-        val safeMode = mutableListOf<Boolean>()
-        override fun claimHome(homeComponent: ComponentName) = KioskResult.Ok
-        override fun enter(homeComponent: ComponentName, allowedPackages: List<String>, features: Int) = KioskResult.Ok
-        override fun exit() = KioskResult.Ok
-        override fun setSafeModeBlocked(blocked: Boolean): KioskResult { safeMode += blocked; return safeModeResult }
-        override fun isLocked(context: android.content.Context) = false
-        override fun allowedPackages(): List<String> = emptyList()
-    }
-    private object NoHome : KioskHomeSwitch { override fun setClaimEnabled(enabled: Boolean) {}; override fun showLauncher() {}; override fun showOemHome() {} }
-
-    private fun kiosk(c: KioskController, store: InMemoryKioskStateStore = InMemoryKioskStateStore()) =
-        KioskApplier(c, store, NoHome, ComponentName("a", "b")) { false }
-
-    /** No connectivity wiring: only the connectivity tests pass their own setPowerMode. */
-    private fun applier(
-        toggles: () -> ResolvedToggles,
-        kiosk: KioskApplier,
-        setLocationMode: (String) -> Unit,
-        store: ConfigStateStore,
-        appPermissions: AppRuntimePermissions = object : AppRuntimePermissions {
-            override fun set(packageName: String, permission: String, state: String) = AppPermissionOutcome.Unsupported
-        },
-    ) = ConfigApplier(toggles, kiosk, setLocationMode, store, setPowerMode = {}, appPermissions = appPermissions)
 
     @Test fun `app permissions apply explicit rules and release rules removed by an explicit section`() = runTest {
         val calls = mutableListOf<Triple<String, String, String>>()
@@ -190,20 +289,6 @@ class ConfigApplierTest {
     }
 
     /** Answers NotInstalled until [installed] has the package, then [answer]; records every call. */
-    private class FakeAppPermissions(var answer: AppPermissionOutcome = AppPermissionOutcome.Applied) :
-        AppRuntimePermissions {
-        val installed = mutableSetOf<String>()
-        val calls = mutableListOf<Triple<String, String, String>>()
-        override fun set(packageName: String, permission: String, state: String): AppPermissionOutcome {
-            calls += Triple(packageName, permission, state)
-            return if (packageName in installed) answer else AppPermissionOutcome.NotInstalled
-        }
-    }
-
-    private val denyCamera = ConfigApplyPayload(
-        revision = "p1",
-        appPermissions = listOf(ConfigAppPermissions("org.example", mapOf("android.permission.CAMERA" to "deny"))),
-    )
 
     @Test fun `an app installed after config apply gets its rules at once and the document is saved`() = runTest {
         val permissions = FakeAppPermissions()
@@ -226,6 +311,7 @@ class ConfigApplierTest {
      * applied again after the install (CheckInCoordinator, or the server's re-send), so the console shows the rule
      * applied, not deferred.
      */
+
     @Test fun `a rule for an app this check-in installs is deferred, the document saved, then applied and re-sent`() =
         runTest {
             val permissions = FakeAppPermissions()
@@ -253,6 +339,7 @@ class ConfigApplierTest {
         }
 
     /** The end-of-batch rerun ([ConfigApplier.applyWaitingRules]) never sets a replaced document's rules. */
+
     @Test fun `waiting rules are not set again once a newer document came or the store was cleared`() = runTest {
         val permissions = FakeAppPermissions()
         val store = InMemoryConfigStateStore()
@@ -273,6 +360,7 @@ class ConfigApplierTest {
     }
 
     /** The boot re-apply while the server re-installs a removed app: stale too, or the device would show in sync. */
+
     @Test fun `a rule deferred on the boot re-apply reports the saved document stale`() = runTest {
         val permissions = FakeAppPermissions().apply { installed += "org.example" }
         val store = InMemoryConfigStateStore()
@@ -296,6 +384,7 @@ class ConfigApplierTest {
      * A wipe, storage recovery or the Wi-Fi self-heal marks the revision stale while a newer document waits unsaved:
      * the install must still apply that document whole, not only the app's rules.
      */
+
     @Test fun `an unsaved document is applied whole after its app's install, even with the revision marked stale`() =
         runTest {
             val permissions = FakeAppPermissions()
@@ -311,7 +400,9 @@ class ConfigApplierTest {
             assertEquals("p1", store.revision())
             assertEquals("p1", store.load()?.revision)
         }
+}
 
+class ConfigPolicyApplicationTest : ConfigApplierTestFixtures() {
     @Test fun `an update of an app with rules gets them again and a failure has the server re-send`() = runTest {
         val permissions = FakeAppPermissions().apply { installed += "org.example" }
         val store = InMemoryConfigStateStore()
@@ -357,7 +448,13 @@ class ConfigApplierTest {
         val wifi = FakeToggle("wifi", PolicyOutcome.Applied); val bt = FakeToggle("bluetooth", PolicyOutcome.Applied)
         val store = InMemoryConfigStateStore(); var loc: String? = null
         val r = applier(fixedToggles("wifi" to wifi, "bluetooth" to bt), kiosk(FakeController()), { loc = it }, store)
-            .apply(ConfigApplyPayload(revision = "r1", policies = mapOf("wifi" to false), location = ConfigLocation("active")))
+            .apply(
+                ConfigApplyPayload(
+                    revision = "r1",
+                    policies = mapOf("wifi" to false),
+                    location = ConfigLocation("active"),
+                ),
+            )
         assertEquals("no kiosk in the doc and none previously applied -> no kiosk key",
             mapOf("policies.wifi" to ConfigOutcome.APPLIED, "location" to ConfigOutcome.APPLIED), r.outcomes)
         assertEquals(false, wifi.last); assertNull("bluetooth not in doc -> untouched", bt.last)
@@ -367,9 +464,6 @@ class ConfigApplierTest {
     }
 
     /** A kiosk that reads Safe Mode the way production does: from [config], the store the applier writes. */
-    private fun safeModeKiosk(c: KioskController, config: InMemoryConfigStateStore,
-                              kioskStore: InMemoryKioskStateStore = InMemoryKioskStateStore()) =
-        KioskApplier(c, kioskStore, NoHome, ComponentName("a", "b"), ConfiguredSafeModeSetting(config)) { false }
 
     @Test fun `Safe Mode follows the kiosk and the policy, and is lifted when neither asks for it`() = runTest {
         val c = SafeModeController(); val config = InMemoryConfigStateStore()
@@ -434,7 +528,8 @@ class ConfigApplierTest {
 
     @Test fun `a failed key blocks persistence`() = runTest {
         val store = InMemoryConfigStateStore()
-        val r = applier(fixedToggles("wifi" to FakeToggle("wifi", PolicyOutcome.Failed("dpm"))), kiosk(FakeController()), {}, store)
+        val failedWifi = FakeToggle("wifi", PolicyOutcome.Failed("dpm"))
+        val r = applier(fixedToggles("wifi" to failedWifi), kiosk(FakeController()), {}, store)
             .apply(ConfigApplyPayload(revision = "r3", policies = mapOf("wifi" to true)))
         assertEquals("failed: dpm", r.outcomes["policies.wifi"])
         assertFalse(ConfigApplier.succeeded(r)); assertNull(store.revision())
@@ -443,7 +538,12 @@ class ConfigApplierTest {
     @Test fun `kiosk present enters, kiosk absent exits only when the previous config asserted kiosk`() = runTest {
         val c = FakeController(); val kstore = InMemoryKioskStateStore()
         val a = applier(fixedToggles(), kiosk(c, kstore), {}, InMemoryConfigStateStore())
-        val r1 = a.apply(ConfigApplyPayload(revision = "k1", kiosk = KioskApplyPayload(mode = "single", pinPackage = "com.a")))
+        val r1 = a.apply(
+            ConfigApplyPayload(
+                revision = "k1",
+                kiosk = KioskApplyPayload(mode = "single", pinPackage = "com.a"),
+            ),
+        )
         assertEquals(1, c.enters); assertNotNull(kstore.load())
         assertEquals(ConfigOutcome.APPLIED, r1.outcomes["kiosk"])
         val r2 = a.apply(ConfigApplyPayload(revision = "k2"))
@@ -453,7 +553,9 @@ class ConfigApplierTest {
         assertEquals("already out of kiosk -> no second exit", 1, c.exits)
         assertFalse("nothing ran -> kiosk key omitted", r3.outcomes.containsKey("kiosk"))
     }
+}
 
+class ConfigKioskReapplyTest : ConfigApplierTestFixtures() {
     @Test fun `a manual kiosk survives a kiosk-off configuration (upgrade safety)`() = runTest {
         val c = FakeController(); val kstore = InMemoryKioskStateStore()
         kstore.save(KioskApplyPayload(mode = "single", pinPackage = "com.manual")) // set by an ad-hoc kiosk.enter
@@ -481,18 +583,6 @@ class ConfigApplierTest {
     }
 
     /** Records what the configuration asked of it, in order. */
-    private class RecordingReleasable(override val capabilityKey: String = "r") : TogglePolicy, ReleasablePolicy {
-        val calls = mutableListOf<String>()
-        override fun isSupported() = true
-        override fun setEnabled(enabled: Boolean): PolicyOutcome {
-            calls += "set $enabled"
-            return PolicyOutcome.Applied
-        }
-        override fun release(): PolicyOutcome { calls += "release"; return PolicyOutcome.Applied }
-    }
-
-    /** Fails the location section: the document is delivered, applied in part, and never saved. */
-    private val failLocation: (String) -> Unit = { check(it != FAIL) { "location refused" } }
 
     @Test fun `the boot re-apply releases a key only the saved document managed`() = runTest {
         val r = RecordingReleasable(); val store = InMemoryConfigStateStore()
@@ -508,6 +598,7 @@ class ConfigApplierTest {
     }
 
     /** A 0.6 agent left Bluetooth blocked and never saved the document that dropped it; the 0.7 re-apply lifts it. */
+
     @Test fun `the boot re-apply lifts a Bluetooth block only the saved document managed`() = runTest {
         val access = FakeRestrictionAccess(held = mutableSetOf(UserRestrictions.DISALLOW_BLUETOOTH))
         val bluetooth = requireNotNull(UserRestrictionToggle.create("bluetooth", access, sdkInt = 34))
@@ -522,6 +613,7 @@ class ConfigApplierTest {
     }
 
     /** A re-apply that releases the key starts while a policy.apply Block is between its add and its readback. */
+
     @Test fun `a policy_apply Block and a boot re-apply's release take turns`() = runTest {
         val device = FakeRestrictionAccess(); val store = InMemoryConfigStateStore()
         store.save(ConfigApplyPayload(revision = "A", policies = mapOf("bluetooth" to false)))
@@ -550,6 +642,7 @@ class ConfigApplierTest {
     }
 
     /** A stale report makes the server re-send the document, which enters its kiosk: an exit must not cause one. */
+
     @Test fun `leaving a configured kiosk keeps the applied revision, so nothing is re-sent`() = runTest {
         val kioskStore = InMemoryKioskStateStore(); val store = InMemoryConfigStateStore()
         val k = kiosk(FakeController(), kioskStore)
@@ -579,6 +672,7 @@ class ConfigApplierTest {
      * #227 x #228: B's app rule failed (app not installed yet), so B was never saved; the boot replays B, which fails
      * again. Marking the revision stale there would make the install apply only that app's rule and never save B.
      */
+
     @Test fun `an unsaved document whose boot re-apply fails is applied whole once its app is installed`() = runTest {
         val permissions = FakeAppPermissions()
         val store = InMemoryConfigStateStore()
@@ -638,6 +732,9 @@ class ConfigApplierTest {
      * A reported, the server would see it in sync and never re-send A, while every boot replays B. Stale until the
      * newest delivered document is the saved one; the saved revision itself stays.
      */
+}
+
+class ConfigPolicyReleaseTest : ConfigApplierTestFixtures() {
     @Test fun `the revision is reported stale while the newest delivered document isn't saved`() = runTest {
         val store = InMemoryConfigStateStore()
         val a = applier(fixedToggles(), kiosk(FakeController()), failLocation, store)
@@ -660,14 +757,6 @@ class ConfigApplierTest {
         applier(fixedToggles(), kiosk(FakeController()), failLocation, store)
             .apply(ConfigApplyPayload(revision = "B", location = ConfigLocation(FAIL)))
         assertEquals(ConfigStateStore.STALE_REVISION, store.reportedRevision())
-    }
-
-    private class FakeReleasable(private val outcome: PolicyOutcome) : TogglePolicy, ReleasablePolicy {
-        override val capabilityKey = "wifiRadio"
-        var releases = 0
-        override fun isSupported() = true
-        override fun setEnabled(enabled: Boolean): PolicyOutcome = outcome
-        override fun release(): PolicyOutcome { releases++; return PolicyOutcome.Applied }
     }
 
     @Test fun `a deferred key is reported with its reason and does not block persistence`() = runTest {
@@ -716,12 +805,6 @@ class ConfigApplierTest {
             a.apply(ConfigApplyPayload(revision = "b2"))
             assertEquals(policy.capabilityKey, listOf(false, true), set)
         }
-    }
-
-    private class StrandableRadio(var on: Boolean = true, var other: Boolean = true) : WifiRadio {
-        override fun isEnabled() = on
-        override fun setEnabled(enabled: Boolean): Boolean { on = enabled; return true }
-        override fun hasNonWifiInternet() = other
     }
 
     @Test fun `wifiRadio self-heal reports a stale revision until the server re-sends, across a boot`() = runTest {
@@ -806,15 +889,6 @@ class ConfigApplierTest {
         assertTrue("B's lock lifted", locks.isEmpty())
     }
 
-    private class FlakyRelease : TogglePolicy, ReleasablePolicy {
-        override val capabilityKey = "wifiRadio"
-        var releaseOutcome: PolicyOutcome = PolicyOutcome.Applied
-        var releases = 0
-        override fun isSupported() = true
-        override fun setEnabled(enabled: Boolean): PolicyOutcome = PolicyOutcome.Applied
-        override fun release(): PolicyOutcome { releases++; return releaseOutcome }
-    }
-
     @Test fun `a failed release is retried by the re-send of the same document`() = runTest {
         // Saved A without wifiRadio; B (wifiRadio Off) fails elsewhere, unsaved; C drops wifiRadio but its release
         // fails. The re-send of C must release it again, though neither A nor C mentions wifiRadio.
@@ -870,7 +944,9 @@ class ConfigApplierTest {
         assertEquals("not managed -> the device keeps its mode", listOf("alwaysOn"), modes)
         assertEquals("c2", store.revision())
     }
+}
 
+class ConfigConnectivityTest : ConfigApplierTestFixtures() {
     @Test fun `a connectivity mode that can't be set fails and the document is not saved`() = runTest {
         val store = InMemoryConfigStateStore()
         val r = ConfigApplier(fixedToggles(), kiosk(FakeController()), {}, store, setPowerMode = { error("prefs") })
@@ -896,9 +972,5 @@ class ConfigApplierTest {
         assertEquals(ConfigOutcome.UNSUPPORTED, r.outcomes["connectivity"])
         assertTrue(modes.isEmpty())
         assertEquals("unsupported is final: the document is saved", "c5", store.revision())
-    }
-
-    private companion object {
-        const val FAIL = "fail"
     }
 }

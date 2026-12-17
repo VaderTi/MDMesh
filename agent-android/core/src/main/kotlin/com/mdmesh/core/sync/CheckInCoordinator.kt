@@ -16,6 +16,7 @@ import com.mdmesh.proto.AgentCheckInRequest
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.DeviceAction
 import com.mdmesh.proto.EventType
+import com.mdmesh.proto.TelemetryEventDto
 import androidx.annotation.VisibleForTesting
 import com.mdmesh.policy.factoryreset.FactoryResetWipeHold
 import kotlinx.coroutines.CancellationException
@@ -231,11 +232,11 @@ class CheckInCoordinator @Inject constructor(
         val authorization = "Bearer ${identity.secret().orEmpty()}"
         val matrix = capabilitySource.matrix(deviceId)
         val acks = pending.drain()
-        val bufferedEvents = eventSink.drain(eventBatch)
-
-        sending()
-        val response = try {
-            api.checkIn(
+        var bufferedEvents: List<TelemetryEventDto>? = null
+        val data = try {
+            bufferedEvents = eventSink.drain(eventBatch)
+            sending()
+            val response = api.checkIn(
                 authorization,
                 AgentCheckInRequest(
                     deviceId = deviceId,
@@ -247,21 +248,16 @@ class CheckInCoordinator @Inject constructor(
                     hardwareId = runCatching { hardwareIdSource.get() }.getOrNull(),
                 ),
             )
+            response.data?.takeIf { response.isOk }
+                ?: throw CheckInException(response.message ?: "check-in rejected")
         } catch (t: Throwable) {
-            pending.restore(acks) // not yet acknowledged by the server; retry next cycle
-            eventSink.restore(bufferedEvents)
+            pending.restore(acks)
+            bufferedEvents?.let(eventSink::restore)
             throw t
         }
-
-        val data = response.data
-        if (!response.isOk || data == null) {
-            pending.restore(acks)
-            eventSink.restore(bufferedEvents)
-            throw CheckInException(response.message ?: "check-in rejected")
-        }
+        pending.delivered(acks, data.resultsAccepted)
         // The server answered: recorded now, not after the commands (an app.install can download for minutes).
         syncStatus.recordSuccess()
-        pending.delivered(data.resultsAccepted)
         eventSink.delivered(data.eventsAccepted)
         // A server that says how many events it took (protocol 1.12) takes up to the whole buffer; one that doesn't (an
         // older one, or after a rollback) keeps only the first 100.

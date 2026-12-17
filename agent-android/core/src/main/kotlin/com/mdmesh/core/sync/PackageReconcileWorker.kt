@@ -20,12 +20,17 @@ class PackageReconcileWorker @AssistedInject constructor(
     private val applier: ConfigApplier,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val pkg = inputData.getString(PACKAGE) ?: return Result.failure()
-        val result = applier.applyAfterInstall(pkg, inputData.getBoolean(ADDED, false))
-        if (result != null && !ConfigApplier.succeeded(result)) {
-            return if (runAttemptCount < 2) Result.retry() else Result.failure()
+        val pkg = inputData.getString(PACKAGE)
+        return when {
+            pkg == null -> Result.failure()
+            else -> reconcile(pkg)
         }
-        return Result.success()
+    }
+
+    private suspend fun reconcile(pkg: String): Result {
+        val result = applier.applyAfterInstall(pkg, inputData.getBoolean(ADDED, false))
+        return if (result == null || ConfigApplier.succeeded(result)) Result.success()
+        else if (runAttemptCount < 2) Result.retry() else Result.failure()
     }
     companion object {
         private const val PACKAGE = "package"
@@ -33,7 +38,11 @@ class PackageReconcileWorker @AssistedInject constructor(
         fun schedule(context: Context, pkg: String, added: Boolean) {
             val request = OneTimeWorkRequestBuilder<PackageReconcileWorker>()
                 .setInputData(workDataOf(PACKAGE to pkg, ADDED to added)).build()
-            WorkManager.getInstance(context).enqueueUniqueWork("package-reconcile:$pkg", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "package-reconcile:$pkg",
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                request,
+            )
         }
     }
 }

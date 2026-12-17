@@ -165,8 +165,14 @@ adb shell am start -n com.mdmesh.agent/.BootstrapActivity `
 
 The first screen shows the server address and confirms that the token was received without displaying it. Select
 **Confirm server and continue**, choose the desired total number of additional users, and select **Save and enroll**.
-The settings are locked on final confirmation. A failure while saving the settings requires resetting the device before trying again. Treat the
-token as a secret and avoid saving the command with a real token in shell history or scripts.
+The agent locks the settings while it enrolls. If setup was interrupted before the token was stored, or the
+server reports an invalid, expired or used token, reopen MDMesh and scan a new enrollment QR code. This retry
+is for incomplete manual enrollment only. A temporary network error keeps the existing attempt. Once the device
+has an identity or a successful check-in, this flow cannot change its server. Keep tokens out of shell history
+and scripts.
+
+The agent keeps command results until the check-in carrying them is acknowledged. If preparing the event log
+fails, the next attempt retries the same results in order. A partial acknowledgement applies only to that request.
 
 The device must satisfy Android's Device Owner setup requirements (typically a newly set up or factory-reset device,
 with no accounts added). Use the release APK and keep using the same release signing key for later updates.

@@ -16,34 +16,51 @@ import kotlinx.coroutines.CancellationException
 
 class ConfigAppUninstaller(private val context: Context, private val installs: InstallManager,
     private val kioskProtected: (String) -> Boolean) {
-    suspend fun apply(pkg: String): String = try {
-        require(pkg.isNotBlank() && pkg == pkg.trim()) { "Invalid package name" }
-        val pm = context.packageManager
-        @Suppress("DEPRECATION")
-        val info = try { pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES) }
-            catch (_: PackageManager.NameNotFoundException) { null }
-        if (info == null || info.flags and ApplicationInfo.FLAG_INSTALLED == 0) ConfigOutcome.APPLIED else {
-            val home = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-                PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-            val keyboard = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-                ?.let { ComponentName.unflattenFromString(it)?.packageName }
-            val dialer = context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
-            val protected = pkg == context.packageName || kioskProtected(pkg) || pkg == home || pkg == keyboard ||
-                pkg == dialer || info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 ||
-                pkg in EssentialPackages(context).reasons(listOf(pkg))
-            if (protected) ConfigOutcome.failed("Protected package: $pkg") else when (val r = installs.uninstall(pkg)) {
-                InstallOutcome.Success -> {
-                    @Suppress("DEPRECATION")
-                    val remaining = try { pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES) }
-                        catch (_: PackageManager.NameNotFoundException) { null }
-                    if (remaining != null && remaining.flags and ApplicationInfo.FLAG_INSTALLED != 0)
-                        ConfigOutcome.failed("Android still reports $pkg installed") else ConfigOutcome.APPLIED
-                }
-                is InstallOutcome.Skipped -> ConfigOutcome.APPLIED
-                is InstallOutcome.Failure -> ConfigOutcome.failed(r.reason)
-            }
+    suspend fun apply(pkg: String): String {
+        return try {
+            require(pkg.isNotBlank() && pkg == pkg.trim()) { "Invalid package name" }
+            @Suppress("DEPRECATION")
+            val info = try { context.packageManager.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES) }
+                catch (_: PackageManager.NameNotFoundException) { null }
+            if (info == null || !info.isInstalled()) ConfigOutcome.APPLIED
+            else if (isProtected(pkg, info)) ConfigOutcome.failed("Protected package: $pkg")
+            else uninstallInstalled(pkg)
+        } catch (e: CancellationException) { throw e } catch (e: SecurityException) {
+            ConfigOutcome.failed(e.message ?: "Could not inspect $pkg")
+        } catch (e: IllegalArgumentException) {
+            ConfigOutcome.failed(e.message ?: "Could not inspect $pkg")
+        } catch (e: IllegalStateException) {
+            ConfigOutcome.failed(e.message ?: "Could not inspect $pkg")
         }
-    } catch (e: CancellationException) { throw e } catch (e: Exception) {
-        ConfigOutcome.failed(e.message ?: "Could not inspect $pkg")
+    }
+
+    private fun ApplicationInfo.isInstalled() = flags and ApplicationInfo.FLAG_INSTALLED != 0
+
+    private fun isProtected(pkg: String, info: ApplicationInfo): Boolean {
+        val home = context.packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY,
+        )?.activityInfo?.packageName
+        val keyboard = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.let { ComponentName.unflattenFromString(it)?.packageName }
+        val dialer = context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
+        val systemApp = info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+        val essential = pkg in EssentialPackages(context).reasons(listOf(pkg))
+        return pkg == context.packageName || kioskProtected(pkg) || pkg == home || pkg == keyboard ||
+            pkg == dialer || systemApp || essential
+    }
+
+    private suspend fun uninstallInstalled(pkg: String) = when (val result = installs.uninstall(pkg)) {
+        InstallOutcome.Success -> if (isInstalled(pkg)) {
+            ConfigOutcome.failed("Android still reports $pkg installed")
+        } else ConfigOutcome.APPLIED
+        is InstallOutcome.Skipped -> ConfigOutcome.APPLIED
+        is InstallOutcome.Failure -> ConfigOutcome.failed(result.reason)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isInstalled(pkg: String): Boolean = try {
+        context.packageManager.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES).isInstalled()
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
     }
 }

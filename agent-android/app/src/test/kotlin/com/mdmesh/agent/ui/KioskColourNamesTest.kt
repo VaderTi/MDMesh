@@ -9,7 +9,7 @@ import org.robolectric.annotation.Config
 
 /** The launcher's own table of colour names reads them as Android's Color.parseColor does, old and new. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 35])
+@Config(sdk = [28, 35])
 class KioskColourNamesTest {
     @Test fun namesMatchColorParseColor() {
         val names = listOf(

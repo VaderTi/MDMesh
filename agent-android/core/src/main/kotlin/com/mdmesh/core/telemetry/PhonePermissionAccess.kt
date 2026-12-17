@@ -31,31 +31,45 @@ class PhonePermissionAccess @Inject constructor(
             handle.writes.grantState(context.packageName, it, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
         },
     )
-    private val retry = Throttle(15 * 60_000L) { SystemClock.elapsedRealtime() }
+    private val retry = Throttle(RETRY_INTERVAL_MS) { SystemClock.elapsedRealtime() }
     @Volatile private var lastMissing: List<String> = emptyList()
 
     fun ensure() {
         val permissions = listOfNotNull(
             Manifest.permission.READ_PHONE_STATE,
-            Manifest.permission.READ_PHONE_NUMBERS.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.O },
+            Manifest.permission.READ_PHONE_NUMBERS.takeIf {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            },
         )
-        val missing = try {
-            if (permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) {
-                emptyList()
-            } else if (!handle.dpm.isDeviceOwnerApp(context.packageName) || !retry.tryUse()) {
-                return
-            } else {
-                repair.ensure(permissions)
+        repairMissing(permissions)?.let { missing ->
+            if (missing != lastMissing && missing.isNotEmpty()) {
+                Log.w(TAG, "Phone permissions unavailable: $missing")
             }
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "Cannot reconcile phone permissions", e)
-            return
+            lastMissing = missing
         }
-        if (missing != lastMissing && missing.isNotEmpty()) Log.w(TAG, "Phone permissions unavailable: $missing")
-        lastMissing = missing
     }
 
-    private companion object { const val TAG = "PhonePermission" }
+    private fun repairMissing(permissions: List<String>): List<String>? = try {
+        val alreadyGranted = permissions.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+        when {
+            alreadyGranted -> emptyList()
+            !handle.dpm.isDeviceOwnerApp(context.packageName) || !retry.tryUse() -> null
+            else -> repair.ensure(permissions)
+        }
+    } catch (e: SecurityException) {
+        Log.w(TAG, "Cannot reconcile phone permissions", e)
+        null
+    } catch (e: IllegalStateException) {
+        Log.w(TAG, "Cannot reconcile phone permissions", e)
+        null
+    }
+
+    private companion object {
+        const val TAG = "PhonePermission"
+        const val RETRY_INTERVAL_MS = 15 * 60_000L
+    }
 }
 
 /** Only attempt grants for the owner, and never override an explicit administrator denial. */

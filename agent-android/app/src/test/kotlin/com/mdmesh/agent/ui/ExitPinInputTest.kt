@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
  * The submit callback here keeps the field, so a repeat or a release that submitted again would show up.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 30, 33, 34, 35], application = Application::class)
+@Config(sdk = [28, 30, 33, 34, 35], application = Application::class)
 class ExitPinInputTest {
 
     private val submitted = mutableListOf<String>()

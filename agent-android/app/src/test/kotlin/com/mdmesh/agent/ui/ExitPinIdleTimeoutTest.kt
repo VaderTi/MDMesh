@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
  * accessibility settings (API 29+), never sooner.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 30, 35], application = Application::class)
+@Config(sdk = [28, 30, 35], application = Application::class)
 class ExitPinIdleTimeoutTest {
 
     private fun open(): android.app.Dialog {

@@ -32,6 +32,7 @@ class ServerReachabilityTest {
     @Test fun reportsServerAndNetworkErrors() {
         assertEquals(ServerReachability.Result.SERVER_ERROR, ServerReachability.probe { FakeConnection(503) })
         assertEquals(ServerReachability.Result.UNREACHABLE, ServerReachability.probe { throw UnknownHostException() })
-        assertEquals(ServerReachability.Result.TLS_ERROR, ServerReachability.probe { throw SSLHandshakeException("invalid") })
+        val tlsError = ServerReachability.probe { throw SSLHandshakeException("invalid") }
+        assertEquals(ServerReachability.Result.TLS_ERROR, tlsError)
     }
 }

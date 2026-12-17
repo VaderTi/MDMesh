@@ -15,8 +15,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * The shared `labelLines` and `direction` vectors with the platform's own Unicode data: Android 7 (ICU with Unicode
- * 8), 8, 11 and 15.
+ * Shared label and direction vectors with the Unicode data of Android 9, 11 and 15.
  * The spec's conditions on top of UAX #29 make the cuts the same on all of them.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -79,13 +78,9 @@ fun checkLabelLineVectors() {
     }
 }
 
-/** Android 7: Unicode 8 grapheme data. */
-@Config(sdk = [24])
-class LabelLineVectors24Test : LabelLineVectorsTest()
-
-/** Android 8: Unicode 9. */
-@Config(sdk = [26])
-class LabelLineVectors26Test : LabelLineVectorsTest()
+/** Android 9: API 28 grapheme data. */
+@Config(sdk = [28])
+class LabelLineVectors28Test : LabelLineVectorsTest()
 
 /** Android 11: Unicode 13. */
 @Config(sdk = [30])

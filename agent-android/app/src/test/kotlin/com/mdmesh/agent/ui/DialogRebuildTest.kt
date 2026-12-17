@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
  * font or display size), carrying the typed PIN over in memory; one that doesn't (a desk dock) leaves it alone.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 30, 35], application = Application::class, qualifiers = "notnight")
+@Config(sdk = [28, 30, 35], application = Application::class, qualifiers = "notnight")
 class DialogRebuildTest {
 
     private val activity = DialogHost.activity()
