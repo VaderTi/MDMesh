@@ -5,17 +5,33 @@ import android.content.pm.PackageManager;
 import android.view.View;
 import android.widget.LinearLayout;
 
+import java.text.Collator;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /** Renders the rule list; storage mutations and navigation remain with the Activity. */
 final class RulesListRenderer {
     interface Actions {
         void onOpen(Rule rule, int index);
-        void onEnabledChanged(RuleCardView card, Rule rule, boolean enabled);
+        boolean onEnabledChanged(RuleCardView card, Rule rule, boolean enabled);
         void onMore(View anchor, Rule rule);
     }
 
     private RulesListRenderer() { }
+
+    static List<Integer> displayOrder(List<Rule> rules, Locale locale) {
+        Collator collator = Collator.getInstance(locale);
+        collator.setStrength(Collator.SECONDARY);
+        List<Integer> order = new ArrayList<>(rules.size());
+        for (int i = 0; i < rules.size(); i++) order.add(i);
+        order.sort((a, b) -> {
+            Rule left = rules.get(a), right = rules.get(b);
+            if (left.enabled() != right.enabled()) return left.enabled() ? -1 : 1;
+            return collator.compare(left.name().trim(), right.name().trim());
+        });
+        return order;
+    }
 
     static void render(Context context, LinearLayout parent, List<Rule> rules,
                        String emptyMessage, String[] matchKeys, String[] matchLabels, String[] modeLabels,
@@ -24,9 +40,10 @@ final class RulesListRenderer {
             RuleViews.addMutedText(context, parent, emptyMessage, muted);
             return;
         }
-        for (int index = 0; index < rules.size(); index++) {
-            Rule rule = rules.get(index);
-            final int ruleIndex = index;
+        Locale locale = context.getResources().getConfiguration().getLocales().get(0);
+        int firstCard = parent.getChildCount();
+        for (int ruleIndex : displayOrder(rules, locale)) {
+            Rule rule = rules.get(ruleIndex);
             String matchLabel = matchLabel(context, rule.matchType(), matchKeys, matchLabels);
             int modeIndex = 0;
             String[] modes = {Rule.MODE_ALL, Rule.MODE_CHANGED, Rule.MODE_NEW};
@@ -44,12 +61,19 @@ final class RulesListRenderer {
                         sourceAppLabel(context, rule.sourcePackage()));
             }
             RuleCardView card = new RuleCardView(context, rule.name() + "  ›", rule.name(), details,
-                    rule.enabled(), new RuleCardView.Actions() {
-                @Override public void onOpen() { actions.onOpen(rule, ruleIndex); }
+                    rule.enabled(), !rule.isDefault(), new RuleCardView.Actions() {
+                @Override public void onOpen() { actions.onOpen(rules.get(ruleIndex), ruleIndex); }
                 @Override public void onEnabledChanged(RuleCardView view, boolean enabled) {
-                    actions.onEnabledChanged(view, rule, enabled);
+                    Rule current = rules.get(ruleIndex);
+                    if (!actions.onEnabledChanged(view, current, enabled)) return;
+                    rules.set(ruleIndex, current.withEnabled(enabled));
+                    int target = firstCard + displayOrder(rules, locale).indexOf(ruleIndex);
+                    if (parent.indexOfChild(view) != target) {
+                        parent.removeView(view);
+                        parent.addView(view, target);
+                    }
                 }
-                @Override public void onMore(View anchor) { actions.onMore(anchor, rule); }
+                @Override public void onMore(View anchor) { actions.onMore(anchor, rules.get(ruleIndex)); }
             });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
             params.setMargins(0, dp(context, 4), 0, dp(context, 6));

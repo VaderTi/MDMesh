@@ -76,6 +76,7 @@ public final class MainActivity extends AppCompatActivity {
         else getWindow().getDecorView().setSystemUiVisibility(systemUi);
         if (Build.VERSION.SDK_INT >= 30) getWindow().getDecorView().setSystemUiVisibility(systemUi);
         store = new Store(this); previewPlayer = new SoundPlayer(this);
+        store.addMessengerDefaultsOnce();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (screen == Screen.TRIGGER) showRuleEditor();
@@ -332,16 +333,18 @@ public final class MainActivity extends AppCompatActivity {
         return message.codePointCount(0, message.length()) <= RuleLimits.MAX_MESSAGE_LENGTH
                 && SignalDuration.isValid(draft.soundDuration);
     }
-    private void updateRuleEnabled(RuleCardView card, String ruleId,
+    private boolean updateRuleEnabled(RuleCardView card, String ruleId,
                                    String name, String keyword, boolean enabled) {
         try {
             if (!store.setRuleEnabled(ruleId, name, keyword, enabled)) {
-                showRules(); toast(getString(R.string.rule_not_found)); return;
+                showRules(); toast(getString(R.string.rule_not_found)); return false;
             }
             card.setRuleEnabled(enabled);
+            return true;
         } catch (IllegalStateException e) {
             card.setRuleEnabled(!enabled);
             toast(getString(R.string.rules_unreadable));
+            return false;
         }
     }
     private void showRuleCardMenu(View anchor, String ruleId, String name, String keyword) {
@@ -470,8 +473,8 @@ public final class MainActivity extends AppCompatActivity {
                 getResources().getStringArray(R.array.trigger_modes), MUTED,
                 new RulesListRenderer.Actions() {
             @Override public void onOpen(Rule rule, int index) { editRule(rule, index, null); }
-            @Override public void onEnabledChanged(RuleCardView card, Rule rule, boolean enabled) {
-                updateRuleEnabled(card, rule.id(), rule.name(), rule.keyword(), enabled);
+            @Override public boolean onEnabledChanged(RuleCardView card, Rule rule, boolean enabled) {
+                return updateRuleEnabled(card, rule.id(), rule.name(), rule.keyword(), enabled);
             }
             @Override public void onMore(View anchor, Rule rule) {
                 showRuleCardMenu(anchor, rule.id(), rule.name(), rule.keyword());
@@ -561,7 +564,7 @@ public final class MainActivity extends AppCompatActivity {
         formModel.saveLabel = getString(R.string.save);
         formModel.cancelLabel = getString(R.string.cancel);
         formModel.deleteLabel = getString(R.string.delete_rule);
-        formModel.showDelete = ruleIndex >= 0;
+        formModel.showDelete = originalRule != null && !originalRule.isDefault();
         RuleEditorForm.Controls controls = RuleEditorForm.render(formModel,
                 new RuleEditorForm.Fields() {
             @Override public MaterialSwitch addSwitch(String title, boolean checked) {
@@ -897,7 +900,7 @@ public final class MainActivity extends AppCompatActivity {
         try { startActivityForResult(intent, 5); } catch (RuntimeException e) { toast(getString(R.string.backup_failed)); }
     }
     private void importRules() {
-        if (!store.rulesReadable() || !store.readRules().isEmpty()) { toast(getString(R.string.import_requires_empty)); return; }
+        if (!store.canImportRules()) { toast(getString(R.string.import_requires_empty)); return; }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");
         try { startActivityForResult(intent, 6); } catch (RuntimeException e) { toast(getString(R.string.backup_failed)); }
     }

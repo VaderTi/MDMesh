@@ -40,6 +40,8 @@ android {
 }
 
 dependencies {
+    val optional = android.sdkDirectory.resolve("platforms/android-${android.compileSdk}/optional")
+    androidTestCompileOnly(files(optional.resolve("android.test.base.jar"), optional.resolve("android.test.runner.jar")))
     implementation("com.google.android.material:material:1.14.0")
     testImplementation("junit:junit:4.13.2")
 }

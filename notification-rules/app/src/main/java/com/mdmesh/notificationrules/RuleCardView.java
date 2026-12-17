@@ -29,7 +29,8 @@ final class RuleCardView extends MaterialCardView {
     private final View marker;
     private final Actions actions;
 
-    RuleCardView(Context context, String title, String name, String detail, boolean enabled, Actions actions) {
+    RuleCardView(Context context, String title, String name, String detail, boolean enabled,
+                 boolean canDelete, Actions actions) {
         super(context);
         this.actions = actions;
         setCardBackgroundColor(colorFromAttr(com.google.android.material.R.attr.colorSurfaceContainerLow));
@@ -77,7 +78,7 @@ final class RuleCardView extends MaterialCardView {
         more.setMinimumHeight(dp(48));
         more.setPadding(dp(12), dp(12), dp(12), dp(12));
         more.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        header.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        if (canDelete) header.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         labels.addView(header);
         if (detail != null && !detail.isEmpty()) {

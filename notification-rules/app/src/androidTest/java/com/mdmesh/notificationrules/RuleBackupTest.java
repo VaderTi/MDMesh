@@ -47,8 +47,8 @@ public final class RuleBackupTest extends AndroidTestCase {
         rejects(backup(new JSONArray().put(rule("one", "text"))) + " extra");
     }
     public void testRuleLimitsAcceptBoundariesAndRejectExcessValues() throws Exception {
-        JSONObject boundary = rule("one", repeat('n', RuleLimits.MAX_NAME_LENGTH))
-                .put("keyword", repeat('k', RuleLimits.MAX_KEYWORD_LENGTH))
+        JSONObject boundary = rule("one", repeat('k', RuleLimits.MAX_KEYWORD_LENGTH))
+                .put("name", repeat('n', RuleLimits.MAX_NAME_LENGTH))
                 .put("message", repeat('m', RuleLimits.MAX_MESSAGE_LENGTH))
                 .put("cooldown", RuleLimits.MAX_COOLDOWN_SECONDS);
         Rule accepted = Rule.fromJson(boundary);
@@ -58,7 +58,7 @@ public final class RuleBackupTest extends AndroidTestCase {
         assertEquals(RuleLimits.MAX_COOLDOWN_SECONDS, accepted.cooldown());
         assertEquals(0, Rule.fromJson(rule("zero", "text").put("cooldown", 0)).cooldown());
 
-        rejectsRule(rule("one", repeat('n', RuleLimits.MAX_NAME_LENGTH + 1)));
+        rejectsRule(rule("one", "text").put("name", repeat('n', RuleLimits.MAX_NAME_LENGTH + 1)));
         rejectsRule(rule("one", "text").put("keyword", repeat('k', RuleLimits.MAX_KEYWORD_LENGTH + 1)));
         rejectsRule(rule("one", "text").put("message", repeat('m', RuleLimits.MAX_MESSAGE_LENGTH + 1)));
         rejectsRule(rule("one", "text").put("cooldown", RuleLimits.MAX_COOLDOWN_SECONDS + 1));

@@ -39,9 +39,39 @@ final class Store {
         synchronized (LOCK) {
             if (!rulesReadable()) throw new IllegalStateException("Stored rules are unreadable");
             JSONArray json = toJson(rules);
+            for (Rule existing : readRules()) {
+                if (existing.isDefault() && rules.stream().noneMatch(rule -> rule.id().equals(existing.id())
+                        && rule.defaultId().equals(existing.defaultId())))
+                    throw new IllegalStateException("Cannot remove a default rule");
+            }
             try { parseRules(json.toString()); }
             catch (JSONException e) { throw new IllegalArgumentException("Invalid rules", e); }
             prefs.edit().putString("rules", json.toString()).apply();
+        }
+    }
+
+    void addMessengerDefaultsOnce() {
+        synchronized (LOCK) {
+            // Version 43 skipped occupied keywords. Revisit those installations once.
+            if (prefs.getBoolean("messengerDefaultsAdopted", false)) return;
+            try {
+                String original = prefs.getString("rules", "[]");
+                List<Rule> rules = parseRules(original);
+                for (String name : Rule.MESSENGERS) {
+                    Rule preset = Rule.messengerDefault(name);
+                    if (rules.stream().anyMatch(rule -> preset.id().equals(rule.defaultId()))) continue;
+                    int index = indexOfKeyword(rules, preset.keyword());
+                    if (index == rules.size()) rules.add(preset);
+                    else if (!rules.get(index).isDefault()) {
+                        JSONObject adopted = rules.get(index).toJson().put("adoptedDefault", preset.id());
+                        rules.set(index, Rule.fromJson(adopted));
+                    }
+                }
+                prefs.edit().putBoolean("messengerDefaultsAdopted", true)
+                        .putString("rules", toJson(rules).toString()).apply();
+            } catch (JSONException | ClassCastException | IllegalArgumentException ignored) {
+                // Leave unreadable data intact for the existing storage error screen.
+            }
         }
     }
 
@@ -50,6 +80,7 @@ final class Store {
         List<Rule> rules = new ArrayList<>(source.length());
         JSONArray normalized = new JSONArray();
         Set<String> ids = new HashSet<>();
+        Set<String> defaults = new HashSet<>();
         Set<String> keywords = new HashSet<>();
         boolean migrated = false;
         for (int i = 0; i < source.length(); i++) {
@@ -69,6 +100,8 @@ final class Store {
                 migrated = true;
             }
             Rule rule = Rule.fromJson(candidate);
+            if (rule.isDefault() && !defaults.add(rule.defaultId()))
+                throw new JSONException("Duplicate messenger default");
             if (!ids.add(rule.id()) || !keywords.add(normalizedKeyword(rule.keyword())))
                 throw new JSONException("Duplicate rule identity or search text");
             rules.add(rule);
@@ -93,6 +126,12 @@ final class Store {
             catch (JSONException e) { throw new IllegalArgumentException("Invalid rule", e); }
         }
         return result;
+    }
+
+    private int indexOfKeyword(List<Rule> rules, String keyword) {
+        for (int i = 0; i < rules.size(); i++)
+            if (normalizedKeyword(rules.get(i).keyword()).equals(keyword)) return i;
+        return rules.size();
     }
 
     private String normalizedKeyword(String keyword) {
@@ -139,6 +178,7 @@ final class Store {
                 Rule rule = rules.get(i);
                 if (rule.id().equals(id)) {
                     if (!sameText(name, rule.name()) || !sameText(keyword, rule.keyword())) return false;
+                    if (rule.isDefault()) return false;
                     rules.remove(i);
                     writeRules(rules);
                     return true;
@@ -152,10 +192,33 @@ final class Store {
         return expected == null ? actual.isEmpty() : expected.equals(actual);
     }
 
+    boolean canImportRules() {
+        synchronized (LOCK) {
+            if (!rulesReadable()) return false;
+            try {
+                for (Rule rule : readRules()) {
+                    if (!Rule.isDefaultId(rule.id()) || !Rule.MESSENGERS.contains(rule.name())
+                            || !rule.toJson().toString().equals(Rule.messengerDefault(rule.name()).toJson().toString()))
+                        return false;
+                }
+                return true;
+            } catch (JSONException e) { return false; }
+        }
+    }
+
     void importRulesIntoEmpty(List<Rule> rules) {
         synchronized (LOCK) {
-            if (!rulesReadable() || !readRules().isEmpty()) throw new IllegalStateException("Rules are not empty or unreadable");
-            writeRules(rules);
+            if (!canImportRules()) throw new IllegalStateException("Cannot replace user rules");
+            List<Rule> merged = new ArrayList<>(rules);
+            for (Rule preset : readRules()) {
+                if (merged.stream().anyMatch(rule -> rule.id().equals(preset.id()))) continue;
+                int index = indexOfKeyword(merged, preset.keyword());
+                if (index == merged.size()) merged.add(preset);
+                else if (!Rule.isDefaultId(merged.get(index).id()))
+                    merged.set(index, merged.get(index).withId(preset.id()));
+                else throw new IllegalStateException("Conflicting default rules");
+            }
+            writeRules(merged);
         }
     }
 

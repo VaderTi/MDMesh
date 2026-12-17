@@ -1,0 +1,1 @@
+Notify Rules shows enabled rules first and sorts each group by name without changing signal priority. Existing rules whose search text matches Telegram, WhatsApp, Signal, Viber or Threema become built-in rules and keep their settings. Missing defaults start disabled. You can edit or disable built-in rules but cannot delete them.

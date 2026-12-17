@@ -45,7 +45,10 @@ final class RuleSaveCoordinator {
         if (DuplicateRuleText.existsForRules(rules, draft.keyword, existingIndex))
             return new Result(Status.DUPLICATE_KEYWORD, false);
 
-        Rule updatedRule = Rule.fromJson(draft.toJson());
+        JSONObject data = draft.toJson();
+        if (originalRule != null && originalRule.isDefault() && !Rule.isDefaultId(originalRule.id()))
+            data.put("adoptedDefault", originalRule.defaultId());
+        Rule updatedRule = Rule.fromJson(data);
         if (existingIndex < 0) rules.add(updatedRule);
         else rules.set(existingIndex, updatedRule);
         store.writeRules(rules);

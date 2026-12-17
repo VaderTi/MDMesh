@@ -153,12 +153,12 @@
     <string name="rule_signal_skipped">Sound and vibration skipped: an earlier matching rule selected the signal</string>
     <string name="export_rules">Export</string>
     <string name="import_rules">Import</string>
-    <string name="import_rules_help">Import works only when the rule list is empty. Imported rules are disabled and use the system sound; choose melodies again if needed.</string>
-    <string name="import_requires_empty">Import requires an empty, readable rule list. Existing rules were not changed.</string>
+    <string name="import_rules_help">Import works only with an empty list or untouched defaults. Imported rules are disabled and use the system sound; choose melodies again if needed.</string>
+    <string name="import_requires_empty">Import requires an empty list or untouched defaults. Existing rules were not changed.</string>
     <string name="backup_failed">Could not read or write the rules file, or its contents are invalid.</string>
     <string name="export_done">Rules exported.</string>
     <string name="import_done">Rules imported. Enable the rules you need.</string>
-    <string name="import_confirm">Import %1$d rules? They will be disabled and their sounds reset to the system default. Existing rules will not be replaced.</string>
+    <string name="import_confirm">Import %1$d rules? They will be disabled and their sounds reset to the system default. Matching defaults will be updated. You can edit or disable defaults but cannot delete them.</string>
     <string name="source_app">Source app</string>
     <string name="source_app_all">All apps</string>
     <string name="source_app_android">Android system (android)</string>

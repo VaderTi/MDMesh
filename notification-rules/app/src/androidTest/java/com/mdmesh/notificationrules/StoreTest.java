@@ -13,11 +13,136 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 public final class StoreTest extends AndroidTestCase {
+    public void testNameOrderKeepsOriginalIndexesAndSignalPriority() throws Exception {
+        java.util.List<Rule> rules = java.util.Arrays.asList(
+                rule("1", "WhatsApp", "one", true), rule("2", "telegram", "two", true),
+                rule("3", "Signal", "three", true), rule("4", "TELEGRAM", "four", true));
+        assertEquals(java.util.Arrays.asList(2, 1, 3, 0),
+                RulesListRenderer.displayOrder(rules, java.util.Locale.ENGLISH));
+        rules.set(2, rules.get(2).withEnabled(false));
+        rules.set(1, rules.get(1).withEnabled(false));
+        assertEquals(java.util.Arrays.asList(3, 0, 2, 1),
+                RulesListRenderer.displayOrder(rules, java.util.Locale.ENGLISH));
+        rules.set(2, rules.get(2).withEnabled(true));
+        assertEquals(java.util.Arrays.asList(2, 3, 0, 1),
+                RulesListRenderer.displayOrder(rules, java.util.Locale.ENGLISH));
+        assertEquals("1", rules.get(0).id());
+        assertEquals("3", rules.get(2).id());
+    }
+
+    public void testMessengerDefaultsAllowInitialImport() throws Exception {
+        SharedPreferences prefs = getContext().getSharedPreferences("defaults_test", Context.MODE_PRIVATE);
+        try {
+            Store store = new Store(prefs);
+            store.addMessengerDefaultsOnce();
+            assertEquals(5, store.readRules().size());
+            for (Rule preset : store.readRules()) {
+                assertFalse(preset.enabled());
+                assertEquals("android", preset.sourcePackage());
+                assertEquals(preset.name().toLowerCase(java.util.Locale.ROOT), preset.keyword());
+                assertEquals("contains", preset.matchType());
+                assertEquals("all", preset.mode());
+                assertTrue(preset.sound() && preset.show() && preset.vibrate());
+                assertEquals(15, preset.soundDuration());
+                assertEquals(10, preset.cooldown());
+            }
+            assertTrue(store.canImportRules());
+            store.importRulesIntoEmpty(java.util.Collections.singletonList(rule("a", "Mine", "alert", false)));
+            store.addMessengerDefaultsOnce();
+            assertEquals(6, store.readRules().size());
+            assertTrue(store.deleteRule("a", "Mine", "alert"));
+            assertTrue(store.canImportRules());
+            store.importRulesIntoEmpty(java.util.Collections.singletonList(rule("b", "Mine", "SIGNAL", false)));
+            assertEquals(5, store.readRules().size());
+            Rule restored = store.readRules().get(0);
+            assertEquals("Mine", restored.name());
+            assertTrue(Rule.isDefaultId(restored.id()));
+            assertFalse(store.deleteRule(restored.id(), restored.name(), restored.keyword()));
+            assertFalse(store.canImportRules());
+        } finally { prefs.edit().clear().commit(); }
+    }
+
+    public void testDefaultsRespectExistingRulesAndDeletion() throws Exception {
+        SharedPreferences prefs = getContext().getSharedPreferences("defaults_upgrade", Context.MODE_PRIVATE);
+        try {
+            Store store = new Store(prefs);
+            store.writeRules(java.util.Collections.singletonList(rule("a", "Mine", "ThReEmA", true, false)));
+            store.addMessengerDefaultsOnce();
+            assertFalse(store.canImportRules());
+            assertEquals(5, store.readRules().size());
+            Rule original = store.readRules().get(0);
+            assertEquals("a", original.id());
+            assertTrue(original.enabled());
+            assertFalse(original.sound());
+            Rule added = store.readRules().get(1);
+            assertFalse(store.deleteRule(added.id(), added.name(), added.keyword()));
+            assertEquals("messenger.Threema", original.defaultId());
+            assertFalse(store.deleteRule(original.id(), original.name(), original.keyword()));
+            new Store(prefs).addMessengerDefaultsOnce();
+            assertEquals(5, store.readRules().size());
+        } finally { prefs.edit().clear().commit(); }
+    }
+
+    public void testVersion43AdoptsMatchAndKeepsChannelAcrossEdits() throws Exception {
+        SharedPreferences prefs = getContext().getSharedPreferences("defaults_v43", Context.MODE_PRIVATE);
+        try {
+            Store store = new Store(prefs);
+            Rule old = Rule.fromJson(rule("old", "Mine", " ThReEmA ", true).toJson()
+                    .put("sourcePackage", "android").put("soundUri", "content://media/custom")
+                    .put("revision", 3).put("cooldown", 30).put("soundDuration", 23)
+                    .put("message", "My alert").put("vibrate", false));
+            store.writeRules(java.util.Arrays.asList(old, Rule.messengerDefault("Telegram"),
+                    Rule.messengerDefault("WhatsApp"), Rule.messengerDefault("Signal"),
+                    Rule.messengerDefault("Viber"), rule("custom", "Other", "Threema Messenger", true)));
+            prefs.edit().putBoolean("messengerDefaultsAdded", true).apply();
+            store.addMessengerDefaultsOnce();
+            assertEquals(6, store.readRules().size());
+            Rule adopted = store.readRules().get(0);
+            assertEquals("messenger.Threema", adopted.defaultId());
+            assertEquals(RuleChannels.id(old), RuleChannels.id(adopted));
+            JSONObject settings = adopted.toJson();
+            settings.remove("adoptedDefault");
+            assertEquals(old.toJson().toString(), settings.toString());
+            assertFalse(store.deleteRule("old", "Mine", old.keyword()));
+            assertTrue(store.deleteRule("custom", "Other", "Threema Messenger"));
+            RuleDraft draft = RuleDraft.fromRule(adopted);
+            draft.keyword = "different";
+            assertEquals(RuleSaveCoordinator.Status.SAVED,
+                    RuleSaveCoordinator.save(getContext(), store, draft, adopted, "Renamed").status);
+            assertTrue(store.setRuleEnabled("old", "Renamed", "different", false));
+            new Store(prefs).addMessengerDefaultsOnce();
+            assertEquals(5, store.readRules().size());
+            assertFalse(store.deleteRule("old", "Renamed", "different"));
+            assertEquals("messenger.Threema", RuleBackup.parse(RuleBackup.export(store.readRules())).get(0).id());
+        } finally { prefs.edit().clear().commit(); }
+    }
+
+    public void testEditedDefaultsRemainProtected() throws Exception {
+        SharedPreferences prefs = getContext().getSharedPreferences("defaults_edit", Context.MODE_PRIVATE);
+        try {
+            Store store = new Store(prefs);
+            store.addMessengerDefaultsOnce();
+            java.util.List<Rule> rules = store.readRules();
+            String id = rules.get(0).id();
+            rules.set(0, rule(id, "Changed", "other", false));
+            store.writeRules(rules);
+            assertTrue(store.setRuleEnabled(id, "Changed", "other", true));
+            assertFalse(store.deleteRule(id, "Changed", "other"));
+            assertFalse(store.canImportRules());
+            rules.remove(0);
+            try { store.writeRules(rules); fail(); } catch (IllegalStateException expected) { }
+            assertEquals(5, store.readRules().size());
+            assertEquals(id, RuleBackup.parse(RuleBackup.export(store.readRules())).get(0).id());
+        } finally { prefs.edit().clear().commit(); }
+    }
+
     public void testCorruptRulesAreNotOverwritten() throws Exception {
         SharedPreferences prefs = getContext().getSharedPreferences("store_test", Context.MODE_PRIVATE);
         try {
             prefs.edit().putString("rules", "not json").commit();
             Store store = new Store(prefs);
+            store.addMessengerDefaultsOnce();
+            assertFalse(store.canImportRules());
             assertFalse(store.rulesReadable());
             assertTrue(store.readRules().isEmpty());
             try {

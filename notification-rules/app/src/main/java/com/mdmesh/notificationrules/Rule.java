@@ -6,10 +6,33 @@ import org.json.JSONObject;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.Set;
 
 /** Validated immutable model of one notification rule. */
 final class Rule {
+    static final java.util.List<String> MESSENGERS = java.util.Collections.unmodifiableList(
+            Arrays.asList("Telegram", "WhatsApp", "Signal", "Viber", "Threema"));
+
+    static boolean isDefaultId(String id) {
+        return id.startsWith("messenger.") && MESSENGERS.contains(id.substring("messenger.".length()));
+    }
+
+    static Rule messengerDefault(String name) throws JSONException {
+        return fromJson(new JSONObject().put("id", "messenger." + name).put("name", name)
+                .put("sourcePackage", "android").put("keyword", name.toLowerCase(Locale.ROOT))
+                .put("enabled", false));
+    }
+
+    Rule withId(String value) {
+        return new Rule(value, "", name, keyword, sourcePackage, message, soundUri, matchType, mode,
+                enabled, sound, vibrate, show, cooldown, soundDuration, revision);
+    }
+
+    // Adopted rules keep their local ID because Android notification channels depend on it.
+    String defaultId() { return isDefaultId(id) ? id : adoptedDefault; }
+    boolean isDefault() { return !defaultId().isEmpty(); }
+
     static final String MODE_CHANGED = "changed";
     static final String MODE_NEW = "new";
     static final String MODE_ALL = "all";
@@ -17,10 +40,11 @@ final class Rule {
     private static final Set<String> MATCH_TYPES = new HashSet<>(Arrays.asList("contains", "exact", "starts", "ends"));
     private static final Set<String> MODES = new HashSet<>(Arrays.asList(MODE_CHANGED, MODE_NEW, MODE_ALL));
     private static final Set<String> FIELDS = new HashSet<>(Arrays.asList(
-            "id", "name", "keyword", "sourcePackage", "message", "soundUri", "matchType", "mode",
+            "id", "adoptedDefault", "name", "keyword", "sourcePackage", "message", "soundUri", "matchType", "mode",
             "enabled", "sound", "vibrate", "show", "cooldown", "soundDuration", "revision"));
 
     private final String id;
+    private final String adoptedDefault;
     private final String name;
     private final String keyword;
     private final String sourcePackage;
@@ -36,10 +60,11 @@ final class Rule {
     private final int soundDuration;
     private final int revision;
 
-    private Rule(String id, String name, String keyword, String sourcePackage, String message, String soundUri,
+    private Rule(String id, String adoptedDefault, String name, String keyword, String sourcePackage, String message, String soundUri,
                  String matchType, String mode, boolean enabled, boolean sound, boolean vibrate,
                  boolean show, int cooldown, int soundDuration, int revision) {
         this.id = id;
+        this.adoptedDefault = adoptedDefault;
         this.name = name;
         this.keyword = keyword;
         this.sourcePackage = sourcePackage;
@@ -78,7 +103,10 @@ final class Rule {
         int cooldown = optionalNumber(json, "cooldown", 10, 0, RuleLimits.MAX_COOLDOWN_SECONDS);
         if (!RuleLimits.isValidCooldown(cooldown)) throw new JSONException("Invalid cooldown");
 
-        return new Rule(id, name, keyword, sourcePackage,
+        String adopted = optionalText(json, "adoptedDefault", "");
+        if (!adopted.isEmpty() && (isDefaultId(id) || !isDefaultId(adopted)))
+            throw new JSONException("Invalid messenger default");
+        return new Rule(id, adopted, name, keyword, sourcePackage,
                 optionalText(json, "message", ""), optionalText(json, "soundUri", ""),
                 matchType, mode,
                 optionalBoolean(json, "enabled", true), optionalBoolean(json, "sound", true),
@@ -90,7 +118,8 @@ final class Rule {
     }
 
     JSONObject toJson() throws JSONException {
-        return new JSONObject().put("id", id).put("name", name).put("keyword", keyword)
+        return new JSONObject().put("id", id).put("adoptedDefault", adoptedDefault.isEmpty() ? null : adoptedDefault)
+                .put("name", name).put("keyword", keyword)
                 .put("sourcePackage", sourcePackage)
                 .put("message", message).put("soundUri", soundUri).put("matchType", matchType)
                 .put("mode", mode).put("enabled", enabled).put("sound", sound)
@@ -99,7 +128,7 @@ final class Rule {
     }
 
     Rule withEnabled(boolean value) {
-        return new Rule(id, name, keyword, sourcePackage, message, soundUri, matchType, mode,
+        return new Rule(id, adoptedDefault, name, keyword, sourcePackage, message, soundUri, matchType, mode,
                 value, sound, vibrate, show, cooldown, soundDuration, revision);
     }
 

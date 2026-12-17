@@ -24,6 +24,7 @@ final class RuleBackup {
         Set<String> ids = new HashSet<>(), keywords = new HashSet<>();
         for (Rule rule : rules) {
             if (rule == null) throw new JSONException("Invalid rule");
+            if (rule.isDefault()) rule = rule.withId(rule.defaultId());
             String id = rule.id(), keyword = normalizeKeyword(rule.keyword());
             if (!ids.add(id) || !keywords.add(keyword))
                 throw new JSONException("Rules must have unique IDs and search text");
@@ -70,7 +71,8 @@ final class RuleBackup {
             number(rule, next, "soundDuration", 1, 120);
             number(rule, next, "revision", 1, Integer.MAX_VALUE);
             if (!sourcePackage.isEmpty()) next.put("sourcePackage", sourcePackage);
-            next.put("id", UUID.randomUUID().toString()).put("revision", 1).put("enabled", false).put("soundUri", "");
+            next.put("id", Rule.isDefaultId(id) ? id : UUID.randomUUID().toString())
+                    .put("revision", 1).put("enabled", false).put("soundUri", "");
             result.add(Rule.fromJson(next));
         }
         return result;
