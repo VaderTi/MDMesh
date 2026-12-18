@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderInConsole } from '../test/console';
 import { chooseOption } from '../test/select';
 import { coarse, fine, background, locationPolicy } from './LocationAccess';
-import { CATALOGS } from '../i18n/locales';
 import { DevicePermissions, decodePermissions, permissionRows } from './DevicePermissions';
 
 const names = [fine, coarse, background];
@@ -67,11 +66,9 @@ describe('Device permissions', () => {
     expect(screen.queryByRole('option', { name: 'Allow all the time' })).toBeNull();
   });
 
-  it('recognizes mixed rules, limited precision and the Russian label', async () => {
+  it('recognizes mixed rules, limited precision and English location search', () => {
     expect(locationPolicy(names, n => n === coarse ? 'grant' : 'default').mode).toBe('mixed');
     expect(locationPolicy(names, n => n === fine ? 'deny' : 'grant')).toEqual({ mode: 'always', precise: false });
-    const ru = await CATALOGS.ru();
-    expect(ru['device.locationAccess.title']).toBe('Геоданные');
-    expect(permissionRows(data, 'геоданные', true, 'Геоданные')).toHaveLength(1);
+    expect(permissionRows(data, 'LOCATION', true, 'Location')).toHaveLength(1);
   });
 });

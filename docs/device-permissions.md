@@ -22,9 +22,17 @@ A grant alone does not prove the app can use a resource. AppOps, foreground requ
 
 **Default** removes the administrator override. The current grant may remain unchanged. Use **Deny** to explicitly revoke access. The agent protects its own permissions and rejects changes to rules held by the configuration. Edit those under **Configurations → Applications → Permissions**. Device changes do not edit the shared configuration. Reinstallation, kiosk restrictions or subsequent configuration changes can affect them.
 
+## Editing permissions in a shared configuration
+
+Open **Configurations → select a configuration → Apps**. Find an app set to **Install** and expand **Permissions** below its package name. The count includes **Location** once, even if the app requests several location permissions. The app icon, installation action and removal button stay in the header area when you expand the panel.
+
+Choose a policy in the row for each permission. For **Location**, choose the access mode and use **Precise location** when available. On a wide screen the switch sits beside the mode selector. On narrower screens it moves below the selector, and labels stack above the controls on phones.
+
+Review the devices using this configuration before choosing **Save and apply**. The configuration applies to all of them. To inspect a single device’s reported grants, open its **Permissions** tab and select **Scan now**.
+
 ## Location
 
-Open **Location** (**Геоданные**) in the device report or the configuration editor. Search also matches the individual Android permission names. Photo location is separate.
+Open **Location** in the device report or the configuration editor. Search also matches the individual Android permission names. Photo location is separate.
 
 | Mode | Result |
 | --- | --- |

@@ -1,0 +1,1 @@
+The configuration editor keeps app actions beside the app name when Permissions expands. Permission controls now line up in an English panel, with the precision switch next to the location mode where space allows.

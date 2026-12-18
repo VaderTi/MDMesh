@@ -99,7 +99,8 @@ describe('assigned apps: search, filter and sort', () => {
 
     const row = screen.getByText('Chrome', { selector: '.v2-cfged-app__name' }).closest('tr')!;
     expect(table().tBodies[0].rows).toHaveLength(1);
-    expect(row.querySelector('.v2-cfged-app__text .v2-cfged-permission-app')).toBeTruthy();
+    expect(row.querySelector('.v2-cfged-app + .v2-cfged-app__details .v2-cfged-permission-app')).toBeTruthy();
+    expect(within(row).queryByText(/Default lifts the override/)).toBeNull();
     expect(within(row).getByText('Permissions · 1 available')).toBeTruthy();
 
     fireEvent.click(within(row).getByText('Permissions · 1 available'));

@@ -117,11 +117,12 @@
 .v2 .v2-cfged-apps__loading {
   border-top: var(--hairline) solid var(--line-soft);
 }
-.v2 .v2-cfged-apps .v2-table {
-  min-width: 600px; /* below it the table scrolls sideways; phones stack the rows instead (below) */
-}
 .v2 .v2-cfged-apps .v2-table td {
   padding-block: var(--space-1);
+}
+.v2 .v2-cfged-apps .v2-table tr:has(.v2-cfged-app__details) > td {
+  vertical-align: top;
+  padding-block: var(--space-2);
 }
 .v2 .v2-cfged-app {
   display: flex;
@@ -136,6 +137,7 @@
 }
 .v2 .v2-cfged-app__name {
   font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
 }
 .v2 .v2-cfged-app__ver {
   font-size: var(--text-meta);
@@ -182,31 +184,80 @@
 }
 
 .v2 .v2-cfged-app__details {
-  margin-top: var(--space-1);
-}
-.v2 .v2-cfged-permission-app {
-  max-width: 440px;
+  margin: var(--space-1) 0 0 calc(32px + var(--space-3));
+  container-type: inline-size;
 }
 .v2 .v2-cfged-permission-app summary {
   width: fit-content;
-  padding-bottom: var(--space-1);
+  padding-block: var(--space-1);
   cursor: pointer;
   color: var(--secondary);
   font-size: var(--text-meta);
   line-height: var(--lh-meta);
 }
-.v2 .v2-cfged-permission-app > p {
-  margin: 0 0 var(--space-2);
-  color: var(--secondary);
-  font-size: var(--text-meta);
-  line-height: var(--lh-meta);
+.v2 .v2-cfged-permission-app[open] summary {
+  color: var(--text);
+  margin-bottom: var(--space-1);
 }
 .v2 .v2-cfged-permission-app__row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) 208px minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  background: var(--surface-sunken);
+  padding: var(--space-2) var(--space-4);
+}
+.v2 .v2-cfged-permission-app__row + .v2-cfged-permission-app__row {
+  border-top: var(--hairline) solid var(--line-soft);
+}
+.v2 .v2-cfged-permission-app summary + .v2-cfged-permission-app__row {
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+.v2 .v2-cfged-permission-app__row:last-child {
+  border-bottom-left-radius: var(--radius-control);
+  border-bottom-right-radius: var(--radius-control);
+}
+.v2 .v2-cfged-permission-app__row > span {
+  overflow-wrap: anywhere;
+  align-self: start;
+  min-height: var(--control-sm);
   display: flex;
   align-items: center;
-  justify-content: space-between;
+}
+.v2 .v2-cfged-permission-app__row .v2-select {
+  width: 100%;
+  min-width: 0;
+}
+.v2 .v2-cfged-permission-app__row .v2-location-access {
+  grid-column: 2 / -1;
+  grid-template-columns: subgrid;
+  column-gap: inherit;
+  padding: 0;
+}
+.v2 .v2-cfged-permission-app__row .v2-location-access__precision {
+  justify-content: flex-start;
   gap: var(--space-3);
-  padding: var(--space-1) 0;
+}
+@container (max-width: 700px) {
+  .v2 .v2-cfged-permission-app__row {
+    grid-template-columns: minmax(0, 1fr) 208px;
+    padding-inline: var(--space-3);
+  }
+  .v2 .v2-cfged-permission-app__row .v2-location-access__precision {
+    justify-content: space-between;
+  }
+}
+@container (max-width: 360px) {
+  .v2 .v2-cfged-permission-app__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+  .v2 .v2-cfged-permission-app__row > span {
+    min-height: 0;
+  }
+  .v2 .v2-cfged-permission-app__row .v2-location-access {
+    grid-column: 1;
+  }
 }
 
 /* Legacy launcher settings: dashed card, collapsed by default */
@@ -262,9 +313,6 @@
     flex-basis: 100%;
     max-width: none;
   }
-  .v2 .v2-cfged-apps .v2-table {
-    min-width: 0;
-  }
   .v2 .v2-cfged-apps .v2-table thead {
     position: absolute;
     width: 1px;
@@ -295,8 +343,19 @@
   .v2 .v2-cfged-apps .v2-table td.v2-table__empty {
     grid-column: 1 / -1;
   }
-  .v2 .v2-cfged-apps__app {
+  .v2 .v2-cfged-apps .v2-table tbody tr:has(.v2-cfged-app__details) > td {
+    padding-block: 0;
+  }
+  .v2 .v2-cfged-apps .v2-table tbody td.v2-cfged-apps__app {
+    display: contents;
+  }
+  .v2 .v2-cfged-app {
     grid-area: app;
+  }
+  .v2 .v2-cfged-app__details {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin: 0;
   }
   .v2 .v2-cfged-apps__action {
     grid-area: action;

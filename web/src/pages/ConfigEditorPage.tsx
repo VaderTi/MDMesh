@@ -1182,7 +1182,6 @@ function Editor({
             return (
               <details className="v2-cfged-permission-app">
                 <summary>Permissions · {others.length + (location.length ? 1 : 0)} available</summary>
-                <p>Each device applies what its Android and the app support. Default lifts the override.</p>
                 {location.length > 0 && (
                   <div className="v2-cfged-permission-app__row">
                     <span>{intl.formatMessage(locationMessages.title)}</span>

@@ -236,17 +236,19 @@ type EditProps = Pick<AssignedAppsProps, 'readOnly' | 'onAction' | 'onKioskVisib
 function AppCell({ app: a, details }: { app: ConfigApp; details?: ReactNode }) {
   const name = nameOf(a);
   return (
-    <div className="v2-cfged-app">
-      <AppTile name={name} size={32} />
-      <div className="v2-cfged-app__text">
-        <span className="v2-cfged-app__name">
-          {name}
-          {a.version ? <span className="v2-cfged-app__ver"> {a.version}</span> : null}
-        </span>
-        {a.pkg ? <span className="v2-cfged-app__pkg">{a.pkg}</span> : null}
-        {details ? <div className="v2-cfged-app__details">{details}</div> : null}
+    <>
+      <div className="v2-cfged-app">
+        <AppTile name={name} size={32} />
+        <div className="v2-cfged-app__text">
+          <span className="v2-cfged-app__name">
+            {name}
+            {a.version ? <span className="v2-cfged-app__ver"> {a.version}</span> : null}
+          </span>
+          {a.pkg ? <span className="v2-cfged-app__pkg">{a.pkg}</span> : null}
+        </div>
       </div>
-    </div>
+      {details ? <div className="v2-cfged-app__details">{details}</div> : null}
+    </>
   );
 }
 
