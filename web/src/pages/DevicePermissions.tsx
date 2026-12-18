@@ -91,7 +91,7 @@ export function DevicePermissions({ history, canEdit, queue }: Props) {
       const foreground = app.permissions.some(x => x.granted &&
         ['android.permission.ACCESS_COARSE_LOCATION', 'android.permission.ACCESS_FINE_LOCATION'].includes(x.name));
       return <>
-        <Select native size="sm" aria-label={app.pkg + ' ' + p.name} disabled={pending}
+        <Select size="sm" aria-label={app.pkg + ' ' + p.name} disabled={pending}
           value={selected ? change.state : p.policy}
           onChange={e => setDraft(e.target.value === p.policy ? undefined :
             { pkg: app.pkg, permission: p.name, state: e.target.value, id: scan.id })}>

@@ -27,8 +27,9 @@ describe('Device permissions', () => {
   it('requires foreground access before a grant and explicitly applies a denial', () => {
     const queue = vi.fn(async (_label: string, _request: () => { payload?: string }) => true);
     renderInConsole(<DevicePermissions history={history} queue={queue} canEdit />);
-    expect((screen.getByText('Grant') as HTMLOptionElement).disabled).toBe(true);
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'deny' } });
+    fireEvent.click(screen.getByRole('combobox'));
+    expect(screen.getByRole('option', { name: 'Grant' }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByRole('option', { name: 'Deny' }));
     expect(queue).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Apply'));
     const request = queue.mock.calls[0][1]();
