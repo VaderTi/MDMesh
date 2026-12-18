@@ -4,10 +4,9 @@ import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.NameNotFoundException
-import android.os.Build
 import com.mdmesh.policy.wifi.DpmHandle
 
-/** Per-app runtime permission control used only by the additive `config.apply.appPermissions` section. */
+/** Runtime permission control shared by configuration rules and device commands. */
 interface AppRuntimePermissions {
     fun set(packageName: String, permission: String, state: String): AppPermissionOutcome
 
@@ -36,14 +35,15 @@ object UnsupportedAppRuntimePermissions : AppRuntimePermissions {
         AppPermissionOutcome.Unsupported
 }
 
-/** Android Device Owner implementation. It never manages a permission that the installed package did not request. */
+/** Android Device Owner and Profile Owner implementation. It never manages a permission that the installed package did not request. */
 class DeviceOwnerAppRuntimePermissions(
     private val context: Context,
     private val handle: DpmHandle,
 ) : AppRuntimePermissions {
     @Suppress("ReturnCount") // Each distinct platform result is part of the agent/server contract.
     override fun set(packageName: String, permission: String, state: String): AppPermissionOutcome {
-        if (!handle.dpm.isDeviceOwnerApp(handle.admin.packageName) || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+        val admin = handle.admin.packageName
+        if (!handle.dpm.isDeviceOwnerApp(admin) && !handle.dpm.isProfileOwnerApp(admin)) {
             return AppPermissionOutcome.Unsupported
         }
         val requested = try {

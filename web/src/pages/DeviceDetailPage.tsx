@@ -72,6 +72,7 @@ import {
 } from './DeviceDetailControl';
 import { DeviceKioskBackground } from './configurations/KioskBackground';
 import { ActivityTab, LocationTab, TelemetryTab } from './DeviceDetailTabs';
+import { DevicePermissions } from './DevicePermissions';
 import { AppsTab, useAppScan } from './DeviceDetailApps';
 import { ConfiguredKioskDialog, DeviceKioskDialog } from './DeviceKioskDialog';
 import { CORE_ACTION_ACCESS } from '../ext/core/access';
@@ -1165,6 +1166,7 @@ export function DeviceDetailPage() {
           </>
         ),
         telemetry: <TelemetryTab telemetry={tele} loaded={teleLoaded} reportedAt={ds?.telemetryAt ?? ds?.updatedAt} waitsForSetup={waitsForSetup} />,
+        permissions: <DevicePermissions key={device.number} history={history} canEdit={canEdit && !wiped} queue={queue} />,
         apps: (
           <AppsTab
             number={device.number}

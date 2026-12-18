@@ -461,6 +461,13 @@ exited or credentials cleared while the older agent ran.
 
 ## Version notes
 
+### Device permissions (protocol 1.17)
+
+Update the console and the Android agent in each managed profile to use
+[device permissions](device-permissions.md). Older agents return `unsupported`
+for scans and changes. Existing configuration rules remain in effect.
+The first report is available after **Devices → Permissions → Scan now**.
+
 ### Unreleased
 
 Update the server, then roll out agent 0.7.0 from **Settings → Agent rollout**. Older agents keep working

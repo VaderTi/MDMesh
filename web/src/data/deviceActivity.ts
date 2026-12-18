@@ -1,6 +1,6 @@
 // Device activity wording shared by the Overview feed and the device page: command names, the detail line of a
 // command, and device event labels. Pure, no React.
-import { defineMessages, type IntlShape, type MessageDescriptor } from 'react-intl';
+import { defineMessage, defineMessages, type IntlShape, type MessageDescriptor } from 'react-intl';
 import type { CommandHistoryItem } from '../api/commands';
 import { classifyOutcome, outcomeSummary } from './configOutcomes';
 
@@ -23,6 +23,7 @@ const COMMAND_NAMES: Record<string, string> = {
   'app.install': 'Install app',
   'app.uninstall': 'Uninstall app',
   'apps.scan': 'Scan apps',
+  'apps.permissions': defineMessage({ id: 'device.permissions.title', defaultMessage: 'App permissions' }).defaultMessage,
   'apps.icons': 'Fetch app icons',
   'policy.apply': 'Apply policy',
   'remote.startSession': 'Start remote session',

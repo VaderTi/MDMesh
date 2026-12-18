@@ -249,6 +249,99 @@
   "device.kiosk.setupWait.waiting": {
     "defaultMessage": "Waiting for setup to finish"
   },
+  "device.permissions.access": {
+    "defaultMessage": "On device"
+  },
+  "device.permissions.allowed": {
+    "defaultMessage": "Allowed"
+  },
+  "device.permissions.app": {
+    "defaultMessage": "App"
+  },
+  "device.permissions.apply": {
+    "defaultMessage": "Apply"
+  },
+  "device.permissions.background": {
+    "defaultMessage": "Background location"
+  },
+  "device.permissions.config": {
+    "defaultMessage": "· Configuration"
+  },
+  "device.permissions.count": {
+    "defaultMessage": "{apps} apps · {rows} rows"
+  },
+  "device.permissions.denied": {
+    "defaultMessage": "Denied"
+  },
+  "device.permissions.deny": {
+    "defaultMessage": "Deny"
+  },
+  "device.permissions.empty": {
+    "defaultMessage": "No permission scan yet."
+  },
+  "device.permissions.foreground": {
+    "defaultMessage": "Grant foreground location first"
+  },
+  "device.permissions.grant": {
+    "defaultMessage": "Grant"
+  },
+  "device.permissions.hint": {
+    "defaultMessage": "App, package or permission"
+  },
+  "device.permissions.invalid": {
+    "defaultMessage": "Invalid permission report. Scan again."
+  },
+  "device.permissions.next": {
+    "defaultMessage": "Next"
+  },
+  "device.permissions.noMatch": {
+    "defaultMessage": "No matching apps or permissions"
+  },
+  "device.permissions.none": {
+    "defaultMessage": "None requested"
+  },
+  "device.permissions.permission": {
+    "defaultMessage": "Runtime permission"
+  },
+  "device.permissions.policy": {
+    "defaultMessage": "Admin policy"
+  },
+  "device.permissions.previous": {
+    "defaultMessage": "Previous"
+  },
+  "device.permissions.protected": {
+    "defaultMessage": "· Protected"
+  },
+  "device.permissions.scan": {
+    "defaultMessage": "Scan now"
+  },
+  "device.permissions.search": {
+    "defaultMessage": "Search permissions"
+  },
+  "device.permissions.show": {
+    "defaultMessage": "Show system apps"
+  },
+  "device.permissions.standard": {
+    "defaultMessage": "Default"
+  },
+  "device.permissions.subtitle": {
+    "defaultMessage": "Runtime grants in this Android profile. Default releases the policy and may leave access unchanged."
+  },
+  "device.permissions.system": {
+    "defaultMessage": "· System"
+  },
+  "device.permissions.title": {
+    "defaultMessage": "App permissions"
+  },
+  "device.permissions.unknown": {
+    "defaultMessage": "Unknown"
+  },
+  "device.permissions.update": {
+    "defaultMessage": "Update the Android agent to scan permissions."
+  },
+  "device.permissions.wait": {
+    "defaultMessage": "Waiting for the device…"
+  },
   "device.retryApply.appAccessUnsupported": {
     "defaultMessage": "The device agent cannot suspend apps outside the allowlist. Sending the configuration again changes nothing; update the agent."
   },

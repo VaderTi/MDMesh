@@ -21,6 +21,7 @@ import com.mdmesh.core.action.ResetPasswordTokenStore
 import com.mdmesh.core.action.RingController
 import com.mdmesh.core.command.handlers.AppIconsHandler
 import com.mdmesh.core.command.handlers.AppInstallHandler
+import com.mdmesh.core.command.handlers.AppPermissionsHandler
 import com.mdmesh.core.command.handlers.AppScanHandler
 import com.mdmesh.core.command.handlers.AppUninstallHandler
 import com.mdmesh.core.command.handlers.ConfigApplyHandler
@@ -386,6 +387,16 @@ object AgentModule {
     @Singleton
     fun provideAppInventoryCollector(@ApplicationContext context: Context): AppInventoryCollector =
         AppInventoryCollector(context)
+
+    @Provides
+    @IntoSet
+    fun provideAppPermissionsHandler(
+        @ApplicationContext context: Context,
+        handle: DpmHandle,
+        writer: AppRuntimePermissions,
+        lock: PermissionGrantLock,
+        store: ConfigStateStore,
+    ): CommandHandler = AppPermissionsHandler(context, handle, writer, lock, store)
 
     @Provides
     @IntoSet

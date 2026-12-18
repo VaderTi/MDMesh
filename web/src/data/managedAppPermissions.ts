@@ -1,3 +1,5 @@
+import { defineMessage } from 'react-intl';
+
 /**
  * Curated Android runtime permissions that the Device Owner agent can attempt
  * to apply. An APK manifest is only a candidate list: the installed version
@@ -6,6 +8,7 @@
 export const MANAGED_APP_PERMISSION_LABELS: Record<string, string> = {
   'android.permission.ACCESS_COARSE_LOCATION': 'Approximate location',
   'android.permission.ACCESS_FINE_LOCATION': 'Precise location',
+  'android.permission.ACCESS_BACKGROUND_LOCATION': defineMessage({ id: 'device.permissions.background', defaultMessage: 'Background location' }).defaultMessage,
   'android.permission.CAMERA': 'Camera',
   'android.permission.RECORD_AUDIO': 'Microphone',
   'android.permission.READ_CONTACTS': 'Read contacts',

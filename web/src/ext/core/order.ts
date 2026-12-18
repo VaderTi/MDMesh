@@ -14,6 +14,7 @@ export const ORDER = Object.freeze({
     control: 100,
     telemetry: 200,
     apps: 300,
+    permissions: 350,
     activity: 400,
     location: 500,
   }),
