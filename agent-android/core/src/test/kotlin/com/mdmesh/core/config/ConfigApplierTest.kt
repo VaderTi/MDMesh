@@ -334,9 +334,45 @@ class ConfigAppRulesTest : ConfigApplierTestFixtures() {
             assertEquals(Triple("org.example", "android.permission.CAMERA", "deny"), permissions.calls.last())
             assertEquals(ConfigStateStore.STALE_REVISION, store.reportedRevision())
 
-            assertEquals(ConfigOutcome.APPLIED, a.apply(denyCamera).outcomes[key]) // applied again
+            permissions.calls.clear()
+            assertEquals(ConfigOutcome.APPLIED, a.applyWaitingRules("p1", "org.example")!!.outcomes[key])
+            assertTrue("install hook already applied the rule", permissions.calls.isEmpty())
             assertEquals("p1", store.reportedRevision())
         }
+
+    @Test fun `package reruns keep other waits and preserve independent stale marks`() = runTest {
+        for (markStale in listOf(false, true)) {
+            val permissions = FakeAppPermissions()
+            val store = InMemoryConfigStateStore()
+            val names = listOf("org.example", "org.example.extra")
+            val installs = PendingInstalls().apply { add(names) }
+            val a = ConfigApplier(
+                fixedToggles(), kiosk(FakeController()), {}, store, appPermissions = permissions, installs = installs,
+            )
+            val camera = "android.permission.CAMERA"
+            val doc = denyCamera.copy(appPermissions = names.map { ConfigAppPermissions(it, mapOf(camera to "deny")) })
+            val original = a.apply(doc)
+            permissions.calls.clear()
+            assertNull(a.applyWaitingRules("p1", "unrelated"))
+            assertTrue(permissions.calls.isEmpty())
+            assertNull(a.applyWaitingRules("p1", names.first()))
+            assertEquals(listOf(names.first()), permissions.calls.map { it.first })
+            permissions.calls.clear()
+            permissions.installed.addAll(names)
+            if (markStale) store.markStale()
+            val partial = a.applyWaitingRules("p1", names.first())!!
+            val firstKey = "appPermissions.org.example.$camera"
+            val secondKey = "appPermissions.org.example.extra.$camera"
+            assertEquals(original.outcomes + (firstKey to ConfigOutcome.APPLIED), partial.outcomes)
+            assertEquals(ConfigStateStore.STALE_REVISION, store.reportedRevision())
+            assertNull(a.applyWaitingRules("p1", names.first()))
+            val complete = a.applyWaitingRules("p1")!!
+            assertEquals(partial.outcomes + (secondKey to ConfigOutcome.APPLIED), complete.outcomes)
+            assertEquals(names, permissions.calls.map { it.first })
+            assertEquals(if (markStale) ConfigStateStore.STALE_REVISION else "p1", store.reportedRevision())
+            assertNull(a.applyWaitingRules("p1"))
+        }
+    }
 
     /** The end-of-batch rerun ([ConfigApplier.applyWaitingRules]) never sets a replaced document's rules. */
 

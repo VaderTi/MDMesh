@@ -80,8 +80,7 @@ class AppPermissionsSection(
         const val NAME = "appPermissions"
 
         /**
-         * The document is reported stale until applied again: at the end of the batch (CheckInCoordinator), or else by
-         * the server's re-send.
+         * The document stays stale until each waiting app finishes or the server resends it.
          */
         val INSTALL_PENDING = ConfigOutcome.deferred("install pending")
     }

@@ -206,6 +206,21 @@ public class AgentCheckInConfigResyncTest {
         @Override public void updateConfigAgentVersion(String n, String version) {
             if (state != null) state.setConfigAgentVersion(version);
         }
+        int progressWrites;
+        @Override public void configProgress(String number, AgentCommand c, String status, String detail,
+                                             String applied, long now) {
+            assertEquals(NUMBER, number);
+            progressWrites++;
+            c.setDetail(detail);
+            if (!"accepted".equals(status)) {
+                c.setStatus(status);
+                c.setCompletedAt(now);
+                if ("done".equals(status)) {
+                    recordDone(number, c.getId());
+                    if (applied != null) state.setAppliedConfigRevision(applied);
+                }
+            }
+        }
         @Override public void recordDone(String n, Integer id) {
             // SET configAgentVersion = COALESCE(<the command's agentVersion>, agentVersion)
             // WHERE that IS NOT NULL AND <id is a config.apply>
@@ -342,6 +357,79 @@ public class AgentCheckInConfigResyncTest {
         @Override public void updateAppsRevision(String n, String revision) {
             if (state != null) state.setAppsRevision(revision);
         }
+    }
+
+    private AgentCheckInRequest progressRequest(String status, String revision) {
+        AgentCheckInRequest req = new AgentCheckInRequest();
+        req.setDeviceId(NUMBER);
+        AgentCommandResult result = new AgentCommandResult();
+        result.setCommandId("1");
+        result.setStatus(status);
+        result.setDetail("{\"revision\":\"" + revision + "\",\"outcomes\":{\"kiosk\":\"applied\"}}");
+        req.setResults(Collections.singletonList(result));
+        AgentDeviceState state = new AgentDeviceState();
+        state.setAppliedConfigRevision(revision);
+        req.setState(state);
+        return req;
+    }
+
+    @Test
+    public void progress_does_not_finish_or_reconcile_until_done() throws Exception {
+        assertEquals(1, checkIn("0.3.2", null).size());
+        AgentCommand c = commandDAO.commands.get(0);
+        int reads = unsecureDAO.configurationReads;
+        AgentCheckInRequest partial = progressRequest("accepted", revision);
+        Response response = resource.configProgress("Bearer " + SECRET, partial);
+        assertEquals(Response.ResponseStatus.OK, response.getStatus());
+        assertNull(response.getData());
+        assertEquals("delivered", c.getStatus());
+        assertEquals(partial.getResults().get(0).getDetail(), c.getDetail());
+        assertNull(c.getCompletedAt());
+        assertNull(commandDAO.state.getAppliedConfigRevision());
+        resource.configProgress("Bearer " + SECRET, progressRequest("done", revision));
+        assertEquals("done", c.getStatus());
+        assertEquals(revision, commandDAO.state.getAppliedConfigRevision());
+        assertEquals("0.3.2", commandDAO.state.getConfigAgentVersion());
+        resource.configProgress("Bearer " + SECRET, partial);
+        resource.configProgress("Bearer " + SECRET, progressRequest("failed", revision));
+        assertEquals(2, commandDAO.progressWrites);
+        assertEquals(reads, unsecureDAO.configurationReads);
+        assertEquals(1, commandDAO.commands.size());
+    }
+
+    @Test
+    public void progress_rejects_bad_credentials_unrelated_commands_and_malformed_reports() throws Exception {
+        checkIn("0.3.2", null);
+        String auth = "Bearer " + SECRET;
+        AgentCheckInRequest req = progressRequest("done", revision);
+        assertEquals(Response.ResponseStatus.ERROR, resource.configProgress("Bearer wrong", req).getStatus());
+        req.setDeviceId("unknown");
+        assertEquals(Response.ResponseStatus.ERROR, resource.configProgress(auth, req).getStatus());
+        resource.configProgress(auth, progressRequest("done", String.join("", Collections.nCopies(64, "a"))));
+        resource.configProgress(auth, progressRequest("expired", revision));
+        req = progressRequest("done", revision);
+        AgentCommandResult result = req.getResults().get(0);
+        result.setCommandId("2");
+        resource.configProgress(auth, req);
+        result.setCommandId("1");
+        result.setDetail("{\"outcomes\":{}}");
+        resource.configProgress(auth, req);
+        result.setDetail(new String(new char[AgentResource.MAX_RESULT_DETAIL_CHARS + 1]).replace('\0', 'x'));
+        resource.configProgress(auth, req);
+        assertEquals(0, commandDAO.progressWrites);
+        resource.configProgress(auth, progressRequest("failed", revision));
+        assertEquals("failed", commandDAO.commands.get(0).getStatus());
+        assertNull(commandDAO.state.getAppliedConfigRevision());
+    }
+
+    @Test
+    public void done_does_not_copy_a_different_state_revision() throws Exception {
+        checkIn("0.3.2", null);
+        AgentCheckInRequest req = progressRequest("done", revision);
+        req.getState().setAppliedConfigRevision(String.join("", Collections.nCopies(64, "a")));
+        resource.configProgress("Bearer " + SECRET, req);
+        assertEquals("done", commandDAO.commands.get(0).getStatus());
+        assertNull(commandDAO.state.getAppliedConfigRevision());
     }
 
     private FakeCommandDAO commandDAO;

@@ -219,6 +219,17 @@ public class AgentCommandDAO {
         stateMapper.updateAppsRevision(deviceNumber, revision);
     }
 
+    /** Keep the guarded transition and the final device-state writes in one transaction. */
+    @Transactional
+    public void configProgress(String number, AgentCommand command, String status, String detail, String applied, long now) {
+        int id = command.getId();
+        if (mapper.configProgress(number, id, command.getPayload(), status, detail, now) == 0) return;
+        if ("done".equals(status)) {
+            recordDone(number, id);
+            if (applied != null) mapper.recordAppliedRevision(number, id, applied, now);
+        }
+    }
+
     /** A command was acked done: a config.apply records the agent version; a configured kiosk.enter, the return. */
     public void recordDone(String deviceNumber, Integer commandId) {
         stateMapper.recordConfigApplyDone(deviceNumber, commandId);

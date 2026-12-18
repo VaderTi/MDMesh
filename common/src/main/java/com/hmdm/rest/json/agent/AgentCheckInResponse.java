@@ -46,6 +46,9 @@ public class AgentCheckInResponse {
      */
     private Integer eventsAccepted;
 
+    /** Supports reporting per-install permission outcomes without fetching another batch. */
+    private Boolean configProgress = true;
+
     public AgentCheckInResponse() {
     }
 

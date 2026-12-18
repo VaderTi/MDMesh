@@ -222,6 +222,10 @@ device shows isn't reported yet.
 - **Install configuration apps** on the device page sends every app again (`POST .../syncApps`), e.g. after one was removed on
   the device. An app that can't be queued is skipped and the rest still are; the answer is `{queued, failed}`. Removing
   an app from a configuration doesn't uninstall it.
+- **Permission progress during installation.** With agent and server protocol 1.19, the console can show
+  each app's permission results while other apps are still downloading. The agent saves each updated result
+  locally before sending it. The configuration stays open while any permission waits for installation.
+  Older peers continue to use the regular check-in for reporting.
 - **One open install per app:** a device has at most one pending or delivered `app.install` of an app (its
   `packageName`; a unique index holds it). A check-in or rollout that finds one open queues nothing and waits for it.
   An install sent from the console (a command, Deploy, or Install configuration apps) replaces the open one, which ends

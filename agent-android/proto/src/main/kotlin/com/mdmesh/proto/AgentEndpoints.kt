@@ -108,6 +108,8 @@ data class AgentCheckInResponse(
      * the agent sends the rest on the next check-in. Null (servers before protocol 1.12): the first 100.
      */
     val eventsAccepted: Int? = null,
+    /** Only these servers accept mid-batch permission updates on /config-progress. */
+    val configProgress: Boolean = false,
 ) {
     companion object {
         const val INSTALL_INTEGRITY_REQUIRED: String = "required"

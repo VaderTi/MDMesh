@@ -145,6 +145,21 @@ server takes it that the agent stopped mid-apply (Android ended it, a restart, a
 result that arrives later still counts. Agents must keep this property: never send a check-in while a delivered
 `config.apply` is still running.
 
+## POST /config-progress
+
+A server that returns `configProgress: true` in the check-in response accepts this optional request.
+It uses the same device bearer secret and request format as `/checkin`. Send the device ID, capabilities,
+one result for the current `config.apply`, and optionally the compact state. The result detail contains
+the complete configuration result so far, including the delivered revision and the outcome of each rule.
+
+- `accepted` replaces only the detail of the latest delivered configuration. More installs are pending.
+- `done` or `failed` closes that command. Only a successful report whose state confirms the same revision
+  advances the applied revision.
+
+The response is an ordinary status envelope without commands. This endpoint never reconciles or delivers work.
+A stale or duplicate report can be ignored. The agent retains the updated result for the next ordinary check-in
+even if this request fails. Servers without the flag receive only ordinary check-ins.
+
 ## Auth posture (v1)
 
 - `/enroll` is gated by the `enrollToken` (minted by an authenticated admin via a private

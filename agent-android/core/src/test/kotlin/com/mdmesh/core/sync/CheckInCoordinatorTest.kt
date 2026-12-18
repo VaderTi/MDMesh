@@ -1034,7 +1034,7 @@ class CheckInCoordinatorTest {
                 ran += command.commandId
                 return CommandResults.done(command, answers.removeFirst())
             }
-            override suspend fun rerun(command: CommandEnvelope): CommandResult = handle(command)
+            override suspend fun rerun(command: CommandEnvelope, packageName: String?): CommandResult = handle(command)
         }
         val installs = PendingInstalls()
         val batch = listOf(cmd("1", "config.apply"), cmd("2", "app.install", "com.a"))
@@ -1073,6 +1073,7 @@ class CheckInCoordinatorTest {
         val doc: ConfigApplyPayload,
         after: List<CommandEnvelope>,
         installFails: Boolean = false,
+        progress: Boolean = false,
     ) {
         val installs = PendingInstalls()
         val controller = FakeController(KioskResult.Ok)
@@ -1095,7 +1096,7 @@ class CheckInCoordinatorTest {
             override val type = "app.install"
             override suspend fun handle(command: CommandEnvelope): CommandResult {
                 if (installFails) return CommandResults.failed(command, "apk fetch failed: timeout")
-                installed += "com.a"
+                installed += installPackages(listOf(command)).single()
                 return CommandResults.done(command)
             }
         }
@@ -1112,7 +1113,9 @@ class CheckInCoordinatorTest {
                 commandId = "1", issuedAt = "2026-01-01T00:00:00Z", type = "config.apply", payload = payloadOf(doc),
             )
             val batch = listOf(apply, cmd("2", "app.install", "com.a")) + after
-            checkInResponse = ResponseEnvelope(status = "OK", data = AgentCheckInResponse(commands = batch))
+            checkInResponse = ResponseEnvelope(
+                status = "OK", data = AgentCheckInResponse(commands = batch, configProgress = progress),
+            )
         }
         private val coordinator = scope.coordinator(
             api, PendingResults(), pendingInstalls = installs,
@@ -1164,6 +1167,45 @@ class CheckInCoordinatorTest {
             assertEquals("r1", device.config.reportedRevision())
             assertEquals("the kiosk entered once, by the config.apply", 1, device.controller.enters.size)
         }
+
+    @Test fun `progress resolves each app before another install and keeps the final ack`() = runTest {
+        val doc = waitingDoc().copy(appPermissions = listOf("com.a", "com.b").map {
+            ConfigAppPermissions(it, mapOf(CAMERA to "grant"))
+        })
+        val device = WaitingBatch(this, doc, listOf(cmd("3", "app.install", "com.b")), progress = true)
+        val reports = mutableListOf<Map<String, String>>()
+        device.api.onProgress = { auth, request ->
+            assertEquals("Bearer sek-1", auth)
+            assertEquals("dev-1", request.deviceId)
+            val result = request.results.single()
+            assertEquals("1", result.commandId)
+            reports += ProtocolJson.json.decodeFromString(ConfigApplyResult.serializer(), result.detail!!).outcomes
+            if (reports.size == 1) {
+                assertTrue("the second install has not ended", "com.b" in device.installs)
+                assertEquals(CommandStatus.ACCEPTED, result.status)
+                assertEquals(ConfigStateStore.STALE_REVISION, device.config.reportedRevision())
+            } else {
+                assertEquals(CommandStatus.DONE, result.status)
+                assertEquals("r1", device.config.reportedRevision())
+            }
+        }
+        val reported = device.run()
+        assertEquals(2, reports.size)
+        assertEquals(ConfigOutcome.APPLIED, reports.first()["appPermissions.com.a.$CAMERA"])
+        assertEquals(AppPermissionsSection.INSTALL_PENDING, reports.first()["appPermissions.com.b.$CAMERA"])
+        assertEquals(ConfigOutcome.APPLIED, reports.last()["appPermissions.com.b.$CAMERA"])
+        assertEquals(device.api.progressRequests.last().results.single(), reported["1"])
+        assertEquals(2, device.api.checkInRequests.size)
+    }
+
+    @Test fun `a stalled progress request cannot hold the next install or lose the result`() = runTest {
+        val device = WaitingBatch(this, waitingDoc(), listOf(cmd("3", "app.install", "com.b")), progress = true)
+        device.api.onProgress = { _, _ -> awaitCancellation() }
+        val reported = device.run()
+        assertEquals(1, device.api.progressRequests.size)
+        assertEquals(CommandStatus.DONE, reported["1"]?.status)
+        assertEquals(CommandStatus.DONE, reported["3"]?.status)
+    }
 
     @Test fun `a kiosk exit after the install in the batch of a waiting configuration stays exited`() = runTest {
         val device = WaitingBatch(this, waitingDoc(kiosk = true), after = listOf(cmd("3", "kiosk.exit")))

@@ -20,6 +20,24 @@ import java.util.List;
  */
 public interface AgentCommandMapper {
 
+    /** Compare again on write so a late progress message cannot overwrite a result or a newer command. */
+    @Update({"UPDATE agentCommand SET detail = #{detail}, " +
+            "status = CASE WHEN #{status} = 'accepted' THEN status ELSE #{status} END, " +
+            "completedAt = CASE WHEN #{status} = 'accepted' THEN completedAt ELSE #{now} END " +
+            "WHERE deviceNumber = #{number} AND id = #{id} AND type = 'config.apply' AND status = 'delivered' " +
+            "AND payload = #{payload} AND (#{status} <> 'accepted' OR detail IS DISTINCT FROM #{detail}) " +
+            "AND NOT EXISTS (SELECT 1 FROM agentCommand newer WHERE newer.deviceNumber = #{number} " +
+            "AND newer.type = 'config.apply' AND newer.id > #{id})"})
+    int configProgress(@Param("number") String number, @Param("id") int id, @Param("payload") String payload,
+                       @Param("status") String status, @Param("detail") String detail, @Param("now") long now);
+
+    @Update({"UPDATE device_state SET appliedConfigRevision = #{revision}, appliedConfigAt = #{now} " +
+            "WHERE deviceNumber = #{number} AND appliedConfigRevision IS DISTINCT FROM #{revision} " +
+            "AND NOT EXISTS (SELECT 1 FROM agentCommand newer WHERE newer.deviceNumber = #{number} " +
+            "AND newer.type = 'config.apply' AND newer.id > #{id})"})
+    void recordAppliedRevision(@Param("number") String number, @Param("id") int id,
+                               @Param("revision") String revision, @Param("now") long now);
+
     @Insert({"INSERT INTO agentCommand (deviceNumber, type, payload, requiresCapability, status, createdAt, deliveredAt, " +
             "completedAt, detail, agentVersion, origin, createdBy, createdByLogin, createdAs, configured) " +
             "VALUES (#{deviceNumber}, #{type}, #{payload}, #{requiresCapability}, #{status}, #{createdAt}, #{deliveredAt}, " +

@@ -19,8 +19,8 @@ interface CommandHandler {
     suspend fun handle(command: CommandEnvelope): CommandResult
 
     /**
-     * Runs [command] again at the end of its batch ([CommandDispatcher.rerun]), and returns the result to report in
+     * Retries [command] for [packageName] or all pending installs when null. Returns the result to report in
      * place of the first; null keeps the first. Only `config.apply` has one.
      */
-    suspend fun rerun(command: CommandEnvelope): CommandResult? = null
+    suspend fun rerun(command: CommandEnvelope, packageName: String? = null): CommandResult? = null
 }

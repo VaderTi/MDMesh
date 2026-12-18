@@ -1,0 +1,1 @@
+With an updated agent and server, a configured app's permission results appear as soon as its installation finishes. Other apps can keep downloading. A failed progress report is retried through the normal check-in.

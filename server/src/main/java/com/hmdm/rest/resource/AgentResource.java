@@ -341,6 +341,42 @@ public class AgentResource {
     }
 
     // =================================================================================================================
+    /** A batch still running may report its configuration without claiming work or triggering reconciliation. */
+    @POST
+    @Path("/config-progress")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response configProgress(@HeaderParam("Authorization") String authorization, AgentCheckInRequest request) {
+        String number = request == null ? null : request.getDeviceId();
+        if (number == null || unsecureDAO.getDeviceByNumber(number) == null || !authenticate(authorization, number)) {
+            return Response.ERROR("error.agent.unauthorized");
+        }
+        if (request.getResults() == null || request.getResults().size() != 1) return Response.OK();
+        AgentCommandResult result = request.getResults().get(0);
+        if (result == null) return Response.OK();
+        String status = result.getStatus();
+        if (!"accepted".equals(status) && !"done".equals(status) && !"failed".equals(status)) return Response.OK();
+        Integer id = parseCommandId(result.getCommandId());
+        String detail = result.getDetail();
+        if (id == null || id <= 0 || detail == null || detail.length() > MAX_RESULT_DETAIL_CHARS
+                || detail.indexOf(0) >= 0) return Response.OK();
+        JsonNode report = parsePayload(detail);
+        if (report == null || !report.path("outcomes").isObject()) return Response.OK();
+        String revision = validRevision(number, report.path("revision").textValue());
+        if (revision == null) return Response.OK();
+        for (JsonNode outcome : report.path("outcomes")) {
+            if (!outcome.isTextual()) return Response.OK();
+        }
+        AgentCommand latest = commandDAO.findLatestOfType(number, DesiredConfigBuilder.COMMAND_TYPE);
+        if (latest == null || !id.equals(latest.getId()) || !"delivered".equals(latest.getStatus())) return Response.OK();
+        JsonNode payload = parsePayload(latest.getPayload());
+        if (payload == null || !revision.equals(payload.path("revision").textValue())) return Response.OK();
+        String applied = request.getState() != null && revision.equals(request.getState().getAppliedConfigRevision())
+                ? revision : null;
+        commandDAO.configProgress(number, latest, status, detail, applied, System.currentTimeMillis());
+        return Response.OK();
+    }
+
     @ApiOperation(value = "Agent check-in", notes = "Refreshes capabilities, acks results, returns gated commands.")
     @POST
     @Path("/checkin")

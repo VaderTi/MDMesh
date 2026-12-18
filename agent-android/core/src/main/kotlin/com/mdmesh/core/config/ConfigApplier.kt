@@ -57,7 +57,13 @@ class ConfigApplier(
      * The last delivered document's result while some of its rules wait for an install ([applyWaitingRules]), and the
      * store's [ConfigStateStore.staleMarks] once it was applied.
      */
-    private var waiting: Pair<ConfigApplyResult, Long>? = null
+    private class Waiting(
+        var result: ConfigApplyResult,
+        val marks: Long,
+        val installed: MutableMap<String, String> = mutableMapOf(),
+    )
+
+    private var waiting: Waiting? = null
 
     /**
      * Staff can restore the assigned kiosk locally, including offline. Read the current document under the same
@@ -77,25 +83,36 @@ class ConfigApplier(
     suspend fun apply(doc: ConfigApplyPayload): ConfigApplyResult = locked {
         applyDeliveredLocked(doc).also { r ->
             val waits = AppPermissionsSection.INSTALL_PENDING in r.outcomes.values
-            waiting = if (waits) r to store.staleMarks else null
+            waiting = if (waits) Waiting(r, store.staleMarks) else null
         }
     }
 
     /**
-     * The end of the check-in batch that delivered [revision] (CheckInCoordinator): its rules that waited for the
+     * After [packageName] installs, or for all pending packages when null, only the rules of [revision] waiting for the
      * batch's installs are set again, and nothing else, so the commands after it in the batch (a kiosk exit, a policy
      * change) stand. Returns its result with theirs in place of `install pending`, and reports the revision in sync
      * again when nothing failed, nothing still waits and nothing else marked it stale since (a failed wipe, a wipe hold
-     * that ended). Null when none waited, or a newer document came since.
+     * that ended). Null when no outcome changed or the document was replaced.
      */
-    suspend fun applyWaitingRules(revision: String): ConfigApplyResult? = locked {
-        val (first, marks) = waiting?.takeIf { it.first.revision == revision } ?: return@locked null
-        waiting = null
+    suspend fun applyWaitingRules(revision: String, packageName: String? = null): ConfigApplyResult? = locked {
+        val batch = waiting?.takeIf { it.result.revision == revision } ?: return@locked null
+        val first = batch.result
         val doc = store.delivered?.takeIf { it.revision == revision } ?: return@locked null
-        val keys = first.outcomes.filterValues { it == AppPermissionsSection.INSTALL_PENDING }.keys
-        val result = ConfigApplyResult(revision, first.outcomes + sections.flatMap { it.applyKeys(doc, keys).toList() })
-        val inSync = succeeded(result) && AppPermissionsSection.INSTALL_PENDING !in result.outcomes.values
-        if (inSync && store.staleMarks == marks) {
+        val pending = first.outcomes.filterValues { it == AppPermissionsSection.INSTALL_PENDING }.keys
+        val keys = if (packageName == null) pending else doc.appPermissions.orEmpty()
+            .filter { it.packageName == packageName }
+            .flatMap { app -> app.permissions.keys.map { "${AppPermissionsSection.NAME}.$packageName.$it" } }
+            .intersect(pending)
+        if (keys.isEmpty()) return@locked null
+        // The install handler may already have applied these rules. Never replay a successful write.
+        val applied = batch.installed.filterKeys { it in keys }
+        val remaining = keys - applied.keys
+        val retried = if (remaining.isEmpty()) emptyList() else sections.flatMap { it.applyKeys(doc, remaining).toList() }
+        val result = ConfigApplyResult(revision, first.outcomes + applied + retried)
+        if (result.outcomes == first.outcomes) return@locked null
+        val waits = AppPermissionsSection.INSTALL_PENDING in result.outcomes.values
+        if (waits) batch.result = result else waiting = null
+        if (!waits && succeeded(result) && store.staleMarks == batch.marks) {
             store.load()?.takeIf { it.revision == revision }?.let(store::save)
         }
         result
@@ -146,13 +163,37 @@ class ConfigApplier(
         if (naming.isEmpty() && (!allowUninstall || packageName !in doc.appUninstallPackages)) return@locked null
         // Against the saved document, not revision(): a stale mark (a wipe, storage recovery, the Wi-Fi self-heal) must
         // not cut an unsaved newer document down to this app's rules.
-        if (doc.revision != store.load()?.revision && allowUninstall) return@locked applyDeliveredLocked(doc)
+        val result = if (doc.revision != store.load()?.revision && allowUninstall) {
+            applyDeliveredLocked(doc)
+        } else {
+            applyInstalledPackage(doc, naming, packageName, allowUninstall)
+        }
+        waiting?.takeIf { it.result.revision == doc.revision }?.let { batch ->
+            result.outcomes.forEach { (key, outcome) ->
+                if (allowUninstall && outcome == ConfigOutcome.APPLIED &&
+                    batch.result.outcomes[key] == AppPermissionsSection.INSTALL_PENDING
+                ) {
+                    batch.installed[key] = outcome
+                } else {
+                    batch.installed.remove(key)
+                }
+            }
+        }
+        result
+    }
+
+    private suspend fun applyInstalledPackage(
+        doc: ConfigApplyPayload,
+        naming: List<ConfigSection>,
+        packageName: String,
+        allowUninstall: Boolean,
+    ): ConfigApplyResult {
         val outcomes = naming.flatMap { it.applyPackage(doc, packageName).toList() }.toMap().toMutableMap()
         if (allowUninstall && packageName in doc.appUninstallPackages) {
             outcomes["appUninstall.$packageName"] = safeUninstall(packageName)
         }
         if (outcomes.values.any(ConfigOutcome::isFailed)) store.markStale()
-        ConfigApplyResult(doc.revision, outcomes)
+        return ConfigApplyResult(doc.revision, outcomes)
     }
 
     /**

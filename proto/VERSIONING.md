@@ -51,3 +51,4 @@ version; one cut from `main` would take the open row with it, and the next featu
 | 1.16 | next | config.apply optional `appUninstallPackages` lists packages to keep absent. The server sends it only to agents advertising `app.silentUninstall`; an absent or empty list releases earlier rules. |
 | 1.17 | next | Optional `apps.permissions` command for device runtime permission reports and changes. Older agents return `unsupported`. |
 | 1.18 | next | Optional `locationModes` support flag in `apps.permissions` reports and a grouped location change for one app. |
+| 1.19 | next | Optional check-in response `configProgress` and authenticated `POST /config-progress` for per-install permission results while the same command batch is running. |

@@ -187,13 +187,31 @@ class CommandDispatcherTest {
         assertEquals(CommandStatus.FAILED, result.status)
     }
 
+    @Test fun `rerun forwards the package or defaults to all pending installs`() = runTest {
+        val packages = mutableListOf<String?>()
+        val handler = object : CommandHandler {
+            override val type = "config.apply"
+            override suspend fun handle(command: CommandEnvelope): CommandResult = CommandResults.done(command)
+            override suspend fun rerun(command: CommandEnvelope, packageName: String?): CommandResult? {
+                packages += packageName
+                return null
+            }
+        }
+        val dispatcher = CommandDispatcher(listOf(handler))
+        val command = envelope(handler.type)
+        dispatcher.dispatch(command)
+        dispatcher.rerun(command, "org.example")
+        dispatcher.rerun(command)
+        assertEquals(listOf("org.example", null), packages)
+    }
+
     /** The same in the rerun at the end of the batch: its failure is reported in place of the first result. */
     @Test
     fun `a timeout inside a rerun is that command's failure`() = runTest {
         val timingOut = object : CommandHandler {
             override val type = "config.apply"
             override suspend fun handle(command: CommandEnvelope): CommandResult = CommandResults.done(command)
-            override suspend fun rerun(command: CommandEnvelope): CommandResult =
+            override suspend fun rerun(command: CommandEnvelope, packageName: String?): CommandResult =
                 withTimeout(10) { awaitCancellation() }
         }
         val dispatcher = CommandDispatcher(listOf(timingOut))

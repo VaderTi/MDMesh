@@ -59,8 +59,8 @@ class CommandDispatcher(
      * The [CommandHandler.rerun] of [command], past the once-per-process guard: a `config.apply` whose rules waited for
      * the installs after it in its batch (CheckInCoordinator). The TTL and wipe checks passed when it first ran.
      */
-    suspend fun rerun(command: CommandEnvelope): CommandResult? =
-        handlersByType[command.type]?.let { handler -> guarded(command) { handler.rerun(command) } }
+    suspend fun rerun(command: CommandEnvelope, packageName: String? = null): CommandResult? =
+        handlersByType[command.type]?.let { handler -> guarded(command) { handler.rerun(command, packageName) } }
 
     private suspend fun run(command: CommandEnvelope): CommandResult {
         val handler = handlersByType[command.type]

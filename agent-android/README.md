@@ -212,6 +212,7 @@ the Wi-Fi networks it saved, the setup Wi-Fi included. The restart has been seen
 The kiosk launcher waits on its splash for a pinned app that a running check-in batch is installing
 (`PendingInstalls`, from the batch's start until that install ends) and opens it when it lands. A pinned app that
 isn't installed and isn't on its way gets the grid's "not installed" notice. Permission rules for an app on its way
-report `deferred: install pending` and the revision stale. After the whole batch, the agent sets only those rules
-again and reports that result in place of the first, so the batch's later commands (a kiosk exit, a policy change)
-stand. A batch cut off by a self-update or reboot leaves them to the boot re-apply and the server's re-send.
+report `deferred: install pending` and keep the revision stale. After each installation the agent merges that
+package's permission outcomes into the saved result before starting the next command. It reuses successful
+writes from the installation handler. A server advertising `configProgress` receives this update immediately.
+The next ordinary check-in also carries the saved result, including after an interrupted network request.

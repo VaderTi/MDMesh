@@ -51,7 +51,7 @@ import { capitalise, commandStatus, configNeedsPanel, fmtWhen, isoTime, shortRev
 import type { DeviceView } from '../api/devices';
 import { classifyOutcome, outcomeSummary, unsupportedOutcomeReason, type Outcome } from '../data/configOutcomes';
 import { commandBy, commandDetail, commandName, commandTime, type CommandBy } from '../data/deviceActivity';
-import { parseOutcomes } from '../api/configSync';
+import { configResult } from '../api/configSync';
 import { fmtDateTime } from '../ui/format';
 import { versionAtLeast } from '../data/kiosk';
 
@@ -164,7 +164,8 @@ export function ConfigPanel({
   const titleId = useId();
   const intl = useIntl();
   const verdict = summarizeStatus(status);
-  const parsed = parseOutcomes(status?.lastCommand?.detail);
+  const parsed = configResult(status);
+  const progress = status?.lastCommand?.status === 'delivered' && parsed;
   const outcomes = useMemo(() => Object.entries(parsed?.outcomes ?? {}).map(([k, v]) => {
     const outcome = classifyOutcome(k, String(v));
     return outcome.kind === 'unsupported'
@@ -189,7 +190,7 @@ export function ConfigPanel({
 
   const failed = outcomes.filter((o) => o.kind === 'failed').length;
   const unsupported = outcomes.filter((o) => o.kind === 'unsupported').length;
-  const full = configNeedsPanel(status, outcomes);
+  const full = !!progress || configNeedsPanel(status, outcomes);
 
   // W6: the revisions are detail, not the headline: folded under "Revision", 7-character short forms.
   const appliedWhen =
@@ -280,6 +281,10 @@ export function ConfigPanel({
         enforcement.
       </>
     );
+  } else if (progress || verdict.label === 'Applying…') {
+    tone = 'idle';
+    title = 'Applying configuration';
+    text = progress ? <span role="status">{strongName} · {outcomeSummary(outcomes)}</span> : <>{strongName} is on its way to the device.</>;
   } else if (verdict.label === 'Apply failed' || failed > 0) {
     tone = 'alert';
     title = outcomes.length && outcomes.some((o) => o.kind === 'applied') ? 'Configuration didn’t fully apply' : 'Configuration didn’t apply';
@@ -312,10 +317,6 @@ export function ConfigPanel({
       b: (chunks) => <strong>{chunks}</strong>,
       updates: (chunks) => <Link to={`${paths.settings}#updates`}>{chunks}</Link>,
     });
-  } else if (verdict.label === 'Applying…') {
-    tone = 'idle';
-    title = 'Applying configuration';
-    text = <>{strongName} is on its way to the device.</>;
   } else if (verdict.label === 'Not reported yet') {
     tone = 'idle';
     title = 'Configuration not reported yet';

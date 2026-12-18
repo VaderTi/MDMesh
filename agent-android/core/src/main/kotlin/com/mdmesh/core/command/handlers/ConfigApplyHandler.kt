@@ -30,9 +30,9 @@ class ConfigApplyHandler(private val applier: ConfigApplier) : CommandHandler {
     }
 
     /** Only the rules that waited for the batch's installs, set again ([ConfigApplier.applyWaitingRules]). */
-    override suspend fun rerun(command: CommandEnvelope): CommandResult? {
+    override suspend fun rerun(command: CommandEnvelope, packageName: String?): CommandResult? {
         val revision = (command.payload?.get("revision") as? JsonPrimitive)?.contentOrNull ?: return null
-        return applier.applyWaitingRules(revision)?.let { reported(command, it) }
+        return applier.applyWaitingRules(revision, packageName)?.let { reported(command, it) }
     }
 
     private fun reported(command: CommandEnvelope, result: ConfigApplyResult): CommandResult {

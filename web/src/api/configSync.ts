@@ -114,19 +114,33 @@ export function staleCause(
 /** In sync, but the agent skipped some settings on purpose (e.g. Wi-Fi radio Off while Wi-Fi is the only network). */
 export const SOME_DEFERRED_LABEL = 'In sync (some settings deferred)';
 
+/** In-flight outcomes are partial and only valid for the latest delivered revision. */
+export function configResult(s: ConfigStatus | null): ConfigOutcomes | null {
+  const command = s?.lastCommand;
+  if (!command || command.status === 'pending') return null;
+  const result = parseOutcomes(command.detail);
+  if (command.status !== 'delivered') return result;
+  if (!s?.currentRevision || result?.revision !== s.currentRevision || Array.isArray(result.outcomes)) return null;
+  const values = Object.values(result.outcomes);
+  return values.length && values.every(v => typeof v === 'string') ? result : null;
+}
+
 /** One-line verdict for badges. Pure, so it can be unit-tested. */
 export function summarizeStatus(s: ConfigStatus | null): { tone: 'ok' | 'warn' | 'alert' | 'idle'; label: string } {
   if (!s || s.configurationId == null) return { tone: 'idle', label: 'No configuration' };
   if (!s.supported) return { tone: 'warn', label: 'Agent too old' };
+  const result = configResult(s);
+  const applying = { tone: 'warn', label: 'Applying…' } as const;
+  if (s.lastCommand?.status === 'delivered' && result) return applying;
   if (s.appUninstallUnsupported) return { tone: 'warn', label: outOfSync };
   if (s.inSync) {
     if (s.appAccessUnsupported) return { tone: 'warn', label: appAccessUnsupported };
-    const outcomes = parseOutcomes(s.lastCommand?.detail)?.outcomes ?? {};
-    const deferred = Object.values(outcomes).some((o) => o.startsWith('deferred'));
+    const outcomes = result?.outcomes ?? {};
+    const deferred = Object.values(outcomes).some((o) => typeof o === 'string' && o.startsWith('deferred'));
     return deferred ? { tone: 'warn', label: SOME_DEFERRED_LABEL } : { tone: 'ok', label: 'In sync' };
   }
   const st = s.lastCommand?.status;
-  if (st === 'pending' || st === 'delivered') return { tone: 'warn', label: 'Applying…' };
+  if (st === 'pending' || st === 'delivered') return applying;
   if (st === 'failed') return { tone: 'alert', label: 'Apply failed' };
   if (!s.appliedRevision) return { tone: 'idle', label: 'Not reported yet' };
   if (s.appliedRevision === DEVICE_RESET_REVISION) return { tone: 'warn', label: DEVICE_RESET_LABEL };

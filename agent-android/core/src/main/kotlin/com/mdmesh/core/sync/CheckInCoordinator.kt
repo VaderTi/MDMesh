@@ -14,6 +14,8 @@ import com.mdmesh.core.telemetry.EventSink
 import com.mdmesh.core.telemetry.TelemetrySource
 import com.mdmesh.proto.AgentCheckInRequest
 import com.mdmesh.proto.CommandEnvelope
+import com.mdmesh.proto.CommandResult
+import com.mdmesh.proto.CommandStatus
 import com.mdmesh.proto.DeviceAction
 import com.mdmesh.proto.EventType
 import com.mdmesh.proto.TelemetryEventDto
@@ -27,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import javax.inject.Inject
@@ -223,7 +226,25 @@ class CheckInCoordinator @Inject constructor(
     companion object {
         /** Trailing cycles one holder runs for hand-offs before it lets go. */
         const val MAX_TRAILING_CYCLES = 3
+        private const val PROGRESS_TIMEOUT_MS = 5_000L
         private const val HAND_OFF_RETRY_MS = 10L
+    }
+
+    private fun CommandResult.waitsForInstall() = detail.orEmpty().contains(AppPermissionsSection.INSTALL_PENDING)
+
+    // A normal check-in would abandon the in-flight configuration and claim more commands.
+    // Keep the durable result for the next normal check-in, even when the server got this update.
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun reportProgress(authorization: String, request: AgentCheckInRequest) {
+        try {
+            withTimeoutOrNull(PROGRESS_TIMEOUT_MS) {
+                api.configProgress(authorization, request.copy(state = stateSource.snapshot()))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Offline, server rollback or unreadable response. Continue installing the batch.
+        }
     }
 
     private suspend fun cycle(): Boolean {
@@ -279,14 +300,28 @@ class CheckInCoordinator @Inject constructor(
                 // Its install ended: installed, it opens; failed, the kiosk says it's missing, without waiting for the
                 // rest of the batch. Unless a later install in the batch names it too.
                 val later = installPackages(data.commands.subList(i + 1, data.commands.size)).toSet()
-                pendingInstalls.remove(installPackages(listOf(command)) - later)
+                val installing = installPackages(listOf(command)).singleOrNull()
+                if (installing != null && installing !in later) pendingInstalls.remove(listOf(installing))
+                val config = waiting
                 if (command.type == DeviceAction.CONFIG_APPLY) {
-                    waiting = command.takeIf { result.detail.orEmpty().contains(AppPermissionsSection.INSTALL_PENDING) }
+                    waiting = command.takeIf { result.waitsForInstall() }
+                } else if (config != null && installing != null &&
+                    (result.status == CommandStatus.DONE || installing !in later)
+                ) {
+                    dispatcher.rerun(config, installing)?.let { updated ->
+                        // Persist before the next install can replace the agent or block for minutes.
+                        pending.addNow(updated)
+                        if (!updated.waitsForInstall()) waiting = null
+                        if (data.configProgress) {
+                            val progress = if (waiting == null) updated else updated.copy(status = CommandStatus.ACCEPTED)
+                            reportProgress(authorization, AgentCheckInRequest(
+                                deviceId = deviceId, capabilities = matrix.capabilities, results = listOf(progress),
+                            ))
+                        }
+                    }
                 }
             }
-            // Rules that waited for this batch's installs: only they are set again, after the whole batch, so what the
-            // commands after the configuration changed stands. Their result goes out in place of the first, so the next
-            // check-in reports the configuration applied rather than out of sync for the hour.
+            // A malformed or skipped install may have left a rule unresolved.
             waiting?.let { dispatcher.rerun(it) }?.let { pending.addNow(it) }
         } finally {
             pendingInstalls.remove(installPackages(data.commands))
