@@ -33,7 +33,7 @@ public class AgentCommand extends CreatedByRow implements Serializable {
     /** Device-reported result detail (e.g. a command's JSON output). Mapped from SELECT * so the
      *  command-history endpoint exposes it; without this field MyBatis silently drops the column. */
     private String detail;
-    /** config.apply: the agent version it was queued for (server-side only, never sent or accepted). */
+    /** Agent version targeted by config.apply or a configured self-update (server-side only, never sent or accepted). */
     @JsonIgnore
     private String agentVersion;
     /** kiosk.enter built from the device's configuration (server-side only; primitive for the NOT NULL column). */

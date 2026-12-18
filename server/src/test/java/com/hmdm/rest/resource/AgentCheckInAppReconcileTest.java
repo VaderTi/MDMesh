@@ -24,6 +24,7 @@ import com.hmdm.rest.resource.support.KioskLockoutAlert;
 import com.hmdm.rest.resource.support.RolloutRequeuer;
 import com.hmdm.testsupport.Fakes;
 import com.hmdm.util.AppReconcileDecision;
+import com.hmdm.util.CommandPayloads;
 import com.hmdm.util.CryptoUtil;
 import com.hmdm.util.DesiredConfigBuilder;
 import org.junit.Before;
@@ -52,6 +53,7 @@ public class AgentCheckInAppReconcileTest {
     private final List<Application> apps = new ArrayList<>();
     private final List<AgentCommand> commands = new ArrayList<>();
     private DeviceState state;
+    private String reportedVersion = "0.4.0";
     private AgentResource resource;
     private ConfigAppInstaller installer;
     private final List<AgentCommandResult> outbox = new ArrayList<>();
@@ -84,6 +86,17 @@ public class AgentCheckInAppReconcileTest {
             @Override public String getDeviceSecretHash(String n) { return CryptoUtil.getSHA256String(SECRET); }
             @Override public void touchLastUpdate(String n) { }
             @Override public void updateDeviceCapabilities(String n, String json) { }
+            @Override public int confirmAgentInstall(String n, Integer customer, String version, long at) {
+                for (AgentCommand c : commands) {
+                    if (n.equals(c.getDeviceNumber()) && "app.install".equals(c.getType())
+                            && "delivered".equals(c.getStatus()) && c.getDeliveredAt() < at
+                            && version.equals(c.getAgentVersion())) {
+                        markResultWithTime(n, c.getId(), "done", "agent reports version " + version, at);
+                        return 1;
+                    }
+                }
+                return 0;
+            }
             @Override public void expireStale(String n, long pendingTtl, long deliveredTtl, java.util.Set<String> t) { }
             @Override public void recordDone(String n, Integer id) { }
             @Override public void upsertState(DeviceState row) {
@@ -126,6 +139,12 @@ public class AgentCheckInAppReconcileTest {
         };
         RolloutDAO rolloutDAO = new RolloutDAO(null) {
             @Override public boolean insertIfNotInFlight(AgentCommand cmd) {
+                String pkg = CommandPayloads.packageNameOf(cmd.getPayload());
+                for (AgentCommand c : commands) {
+                    if (("delivered".equals(c.getStatus()) || "pending".equals(c.getStatus()))
+                            && "app.install".equals(c.getType()) && pkg != null
+                            && pkg.equals(CommandPayloads.packageNameOf(c.getPayload()))) return false;
+                }
                 commandDAO.insert(cmd);
                 return true;
             }
@@ -176,7 +195,7 @@ public class AgentCheckInAppReconcileTest {
         req.setDeviceId(NUMBER);
         req.setCapabilities(new AgentCapabilities(new ObjectMapper().readTree(caps)));
         AgentDeviceState s = new AgentDeviceState();
-        s.setAgentVersion("0.4.0");
+        s.setAgentVersion(reportedVersion);
         req.setState(s);
         req.setResults(new ArrayList<>(outbox));
         outbox.clear();
@@ -190,6 +209,57 @@ public class AgentCheckInAppReconcileTest {
             outbox.add(done);
         }
         return got;
+    }
+
+    private Application deliverSelfUpdate() throws Exception {
+        addApp(20, "com.mdmesh.agent");
+        Application agent = apps.get(1);
+        agent.setVersion("0.6.4-custom.20");
+        agent.setVersionCode(60420);
+        assertEquals(1, checkIn(CAN_INSTALL, SECRET).size());
+        assertEquals("0.6.4-custom.20", commands.get(0).getAgentVersion());
+        commands.get(0).setDeliveredAt(1L);
+        return agent;
+    }
+
+    @Test
+    public void lost_self_update_result_releases_the_next_version_in_the_same_check_in() throws Exception {
+        Application agent = deliverSelfUpdate();
+        outbox.clear(); // Android replaced the process before it could acknowledge the install.
+        agent.setVersion("0.6.4-custom.21");
+        agent.setVersionCode(60421);
+        agent.setUsedVersionId(21);
+
+        reportedVersion = "0.6.4-custom.19";
+        assertTrue(checkIn(CAN_INSTALL, SECRET).isEmpty());
+        reportedVersion = null;
+        assertTrue(checkIn(CAN_INSTALL, SECRET).isEmpty());
+        reportedVersion = "0.6.4-custom.20";
+        assertTrue(checkIn(CAN_INSTALL, "wrong").isEmpty());
+        assertEquals("delivered", commands.get(0).getStatus());
+
+        List<com.hmdm.rest.json.agent.AgentCommand> next = checkIn(CAN_INSTALL, SECRET);
+        assertEquals("done", commands.get(0).getStatus());
+        assertEquals(1, next.size());
+        assertEquals(60421, next.get(0).getPayload().get("versionCode").asInt());
+        outbox.clear();
+        commands.get(1).setDeliveredAt(2L);
+        assertTrue(checkIn(CAN_INSTALL, SECRET).isEmpty());
+        assertEquals("delivered", commands.get(1).getStatus());
+        reportedVersion = "0.6.4-custom.21";
+        assertTrue(checkIn(CAN_INSTALL, SECRET).isEmpty());
+        assertEquals("done", commands.get(1).getStatus());
+        assertTrue(checkIn(CAN_INSTALL, SECRET).isEmpty());
+        assertEquals(2, commands.size());
+    }
+
+    @Test
+    public void explicit_failure_wins_over_reported_agent_version() throws Exception {
+        deliverSelfUpdate();
+        outbox.get(0).setStatus("failed");
+        reportedVersion = "0.6.4-custom.20";
+        checkIn(CAN_INSTALL, SECRET);
+        assertEquals("failed", commands.get(0).getStatus());
     }
 
     @Test

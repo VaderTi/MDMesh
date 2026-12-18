@@ -508,6 +508,13 @@ public class AgentResource {
             }
         }
 
+        // Explicit results win. Release the package slot before expiry and app reconciliation so
+        // this same check-in can deliver the next version. Never use a cached device_state here.
+        if (agentVersion != null && commandDAO.confirmAgentInstall(deviceNumber, device.getCustomerId(),
+                agentVersion, receivedAt) > 0) {
+            logger.info("Device {} confirmed agent installation by reporting {}", deviceNumber, agentVersion);
+        }
+
         // Lazily expire commands nobody acted on before delivering more. Undelivered (pending)
         // commands age out by creation (60 min — the doze-proof heartbeat ~10 min reaches a parked
         // device well before that). DELIVERED commands age by delivery time with a much longer

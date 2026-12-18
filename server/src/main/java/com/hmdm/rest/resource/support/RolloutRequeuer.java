@@ -70,7 +70,8 @@ public class RolloutRequeuer {
             AgentCommand latest = null;
             int attempts = 0;   // commands that reached the device
             for (AgentCommand c : rolloutDAO.listInstallsSince(number, r.getCreatedAt() == null ? 0L : r.getCreatedAt())) {
-                if (!RolloutProgress.isFor(r.getPackageName(), c)) continue;
+                // A configured self-update has its own target. Its success must not stop a different rollout.
+                if (c.getAgentVersion() != null || !RolloutProgress.isFor(r.getPackageName(), c)) continue;
                 if (latest == null) latest = c;   // newest first
                 if (c.getDeliveredAt() != null) attempts++;
             }

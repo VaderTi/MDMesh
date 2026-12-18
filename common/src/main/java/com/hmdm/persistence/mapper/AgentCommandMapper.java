@@ -29,6 +29,32 @@ public interface AgentCommandMapper {
             before = false, resultType = int.class)
     void insert(AgentCommand command);
 
+    /**
+     * A self-update can kill the process before it acknowledges delivery. Match the snapshot on the
+     * command, never today's config pin. For pre-snapshot server installs require a unique positive
+     * catalog code for the reported name. A conflicting catalog code vetoes even a snapshot.
+     * Rollout payloads carry runAfterInstall and have their own ACK.
+     * Guard the JSON cast with the same safe package extractor as the open-install index.
+     */
+    @Update({"UPDATE agentCommand SET status = 'done', completedAt = #{receivedAt}, agentVersion = #{version}, " +
+            "detail = 'agent reports version ' || #{version} " +
+            "WHERE deviceNumber = #{deviceNumber} AND type = 'app.install' AND status = 'delivered' " +
+            "AND deliveredAt < #{receivedAt} AND mdmesh_install_package(payload) = 'com.mdmesh.agent' " +
+            "AND (agentVersion = #{version} OR (agentVersion IS NULL AND origin = 'server')) " +
+            "AND CASE WHEN mdmesh_install_package(payload) = 'com.mdmesh.agent' THEN " +
+            "  (payload::json -> 'runAfterInstall') IS NULL AND " +
+            "  (payload::json -> 'versionCode')::text ~ '^[1-9][0-9]*$' AND (" +
+            "    SELECT CASE WHEN count(*) = 0 THEN agentCommand.agentVersion IS NOT NULL " +
+            "      ELSE min(v.versionCode) = max(v.versionCode) AND " +
+            "           min(v.versionCode)::text = (agentCommand.payload::json -> 'versionCode')::text END " +
+            "    FROM applicationVersions v JOIN applications a ON a.id = v.applicationId " +
+            "    JOIN customers c ON c.id = a.customerId " +
+            "    WHERE a.pkg = 'com.mdmesh.agent' AND (a.customerId = #{customerId} OR c.master) " +
+            "    AND v.version = #{version}) " +
+            "ELSE FALSE END"})
+    int confirmAgentInstall(@Param("deviceNumber") String deviceNumber, @Param("customerId") Integer customerId,
+                            @Param("version") String version, @Param("receivedAt") long receivedAt);
+
     /** Ends the device's open app.install of the app {@code payload} installs as 'expired' with {@code detail}: a
      *  late device result still overwrites it ({@link #markResultWithTime}). @return rows ended, 0 or 1. */
     @Update({"UPDATE agentCommand SET status = 'expired', completedAt = #{now}, detail = #{detail} " +

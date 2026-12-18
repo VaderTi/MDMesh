@@ -72,9 +72,9 @@ public interface RolloutMapper {
      *  (agentCommand_one_open_app_install) then makes the second wait for the first and insert nothing.
      *  @return rows inserted, 0 or 1. */
     @Insert({"INSERT INTO agentCommand (deviceNumber, type, payload, requiresCapability, status, createdAt, " +
-            "origin, createdBy, createdByLogin, createdAs) " +
+            "origin, createdBy, createdByLogin, createdAs, agentVersion) " +
             "SELECT #{deviceNumber}, #{type}, #{payload}, #{requiresCapability}, #{status}, #{createdAt}, " +
-            "#{origin}, #{createdBy}, #{createdByLogin}, #{createdAs} " +
+            "#{origin}, #{createdBy}, #{createdByLogin}, #{createdAs}, #{agentVersion} " +
             "WHERE NOT EXISTS (SELECT 1 FROM agentCommand WHERE deviceNumber = #{deviceNumber} AND type = #{type} " +
             "AND payload = #{payload} AND status IN ('pending','delivered')) " +
             "ON CONFLICT (deviceNumber, mdmesh_install_package(payload)) " +

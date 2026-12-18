@@ -1,0 +1,1 @@
+The server now closes a delivered configuration install of the MDMesh agent when the phone reports the target version, even if Android stopped the old agent before it could return a result. The next configured update can be delivered in the same check-in without waiting six hours.

@@ -226,6 +226,16 @@ device shows isn't reported yet.
   `packageName`; a unique index holds it). A check-in or rollout that finds one open queues nothing and waits for it.
   An install sent from the console (a command, Deploy, or Install configuration apps) replaces the open one, which ends
   `expired` with "superseded by a newer install of this app".
+- **Agent self-updates.** Android can stop the old `com.mdmesh.agent` process before it reports the install result.
+  The server saves the target version name on the configuration command when it queues the APK. On a later
+  authenticated check-in, the server processes explicit results first. If the command is still `delivered` and
+  the phone reports that exact version in this request, the server can mark it `done` before expiry and app
+  reconciliation. The same response can then carry the next configured version.
+  The command must contain a positive version code. For older server commands without a saved target name,
+  the customer and shared catalogs must map the reported name to that code unambiguously.
+  A conflicting catalog entry also blocks confirmation for new commands. If the APK has since been removed,
+  a saved target name still suffices. Without confirmation the normal result and expiry rules apply.
+  Agent Rollout tracks its own attempts separately.
 - A hosted APK is hashed once per file (kept until its size or modification time changes), not once per device.
 
 ## Status UI — BUILD-NEW (Views, minSdk 24 friendly)

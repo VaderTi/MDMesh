@@ -150,6 +150,10 @@ public class AgentCommandDAO {
         return claimed;
     }
 
+    public int confirmAgentInstall(String deviceNumber, Integer customerId, String version, long receivedAt) {
+        return mapper.confirmAgentInstall(deviceNumber, customerId, version, receivedAt);
+    }
+
     /**
      * Lazy TTL expiry. Pending commands age out {@code pendingTtlMillis} after creation;
      * delivered ones get their own {@code deliveredTtlMillis} leash from delivery time (the

@@ -131,6 +131,15 @@ public class RolloutRequeuerTest {
     }
 
     @Test
+    public void confirmedConfigUpdateDoesNotBlockNewerRollout() {
+        AgentCommand configured = install(PKG, "done", CREATED + 10);
+        configured.setAgentVersion("0.3.1");
+        installs(configured);
+        assertTrue(requeuer.requeue(device, CREATED + 100));
+        assertEquals(1, inserted.size());
+    }
+
+    @Test
     public void expiredIsQueuedAgain() {
         installs(install(PKG, "expired", CREATED + 10));
         assertTrue(requeuer.requeue(device, CREATED + 100));

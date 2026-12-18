@@ -158,6 +158,11 @@ public class ConfigAppInstaller {
         cmd.setDeviceNumber(device.getNumber());
         cmd.setType(InstallIntegrity.INSTALL_TYPE);
         cmd.setPayload(payload);
+        // Keep the target across config changes and removal of older APKs from the library.
+        if ("com.mdmesh.agent".equals(app.getPkg().trim()) && app.getVersionCode() > 0) {
+            String target = app.getVersion() == null ? "" : app.getVersion().trim();
+            if (!target.isEmpty() && target.length() <= 64) cmd.setAgentVersion(target);
+        }
         cmd.setRequiresCapability(RolloutProgress.INSTALL_CAPABILITY);
         cmd.setCreatedAt(now);
         if (problem != null) {
