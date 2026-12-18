@@ -107,6 +107,23 @@ describe('assigned apps: search, filter and sort', () => {
     expect(table().tBodies[0].rows).toHaveLength(1);
   });
 
+  it('saves a single location choice as requested Android rules and keeps camera intact', async () => {
+    const chrome = assigned(TEN.slice(0, 1));
+    const names = ['ACCESS_BACKGROUND_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION']
+      .map(name => 'android.permission.' + name);
+    const camera = { applicationId: 1, permission: 'android.permission.CAMERA', state: 'deny' };
+    chrome[0].requestedPermissions = [...names, camera.permission].join(',');
+    const { puts } = open(chrome, { managedAppPermissions: [camera] });
+    await loaded();
+    fireEvent.click(screen.getByText('Permissions · 2 available'));
+    chooseOption(screen.getByRole('combobox', { name: 'Location' }), { value: 'foreground' });
+    fireEvent.click(screen.getByRole('switch', { name: 'Precise location' }));
+    await save();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].managedAppPermissions).toEqual([camera, ...names.map((permission, i) =>
+      ({ applicationId: 1, permission, state: i === 0 ? 'deny' : 'grant' }))]);
+  });
+
   it('setting a permission back to what it was leaves no unsaved change', async () => {
     const chrome = assigned(TEN.slice(0, 1));
     chrome[0].requestedPermissions = 'android.permission.CAMERA,android.permission.RECORD_AUDIO';

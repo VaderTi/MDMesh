@@ -35,7 +35,7 @@ object UnsupportedAppRuntimePermissions : AppRuntimePermissions {
         AppPermissionOutcome.Unsupported
 }
 
-/** Android Device Owner and Profile Owner implementation. It never manages a permission that the installed package did not request. */
+/** Device and profile owners only manage permissions requested by the installed package. */
 class DeviceOwnerAppRuntimePermissions(
     private val context: Context,
     private val handle: DpmHandle,

@@ -1,0 +1,125 @@
+{
+  "device.locationAccess.always": {
+    "defaultMessage": "Всегда"
+  },
+  "device.locationAccess.approximate": {
+    "defaultMessage": "Приблизительное местоположение"
+  },
+  "device.locationAccess.default": {
+    "defaultMessage": "По умолчанию"
+  },
+  "device.locationAccess.denied": {
+    "defaultMessage": "Доступ запрещён"
+  },
+  "device.locationAccess.deny": {
+    "defaultMessage": "Запретить"
+  },
+  "device.locationAccess.foreground": {
+    "defaultMessage": "Только при использовании"
+  },
+  "device.locationAccess.mixed": {
+    "defaultMessage": "Особые настройки"
+  },
+  "device.locationAccess.precise": {
+    "defaultMessage": "Точное местоположение"
+  },
+  "device.locationAccess.title": {
+    "defaultMessage": "Геоданные"
+  },
+  "device.locationAccess.unknown": {
+    "defaultMessage": "Неизвестно"
+  },
+  "device.locationAccess.update": {
+    "defaultMessage": "Обновите агент и повторите сканирование"
+  },
+  "device.permissions.access": {
+    "defaultMessage": "На устройстве"
+  },
+  "device.permissions.allowed": {
+    "defaultMessage": "Разрешено"
+  },
+  "device.permissions.app": {
+    "defaultMessage": "Приложение"
+  },
+  "device.permissions.apply": {
+    "defaultMessage": "Применить"
+  },
+  "device.permissions.background": {
+    "defaultMessage": "Геоданные в фоновом режиме"
+  },
+  "device.permissions.config": {
+    "defaultMessage": " · Конфигурация"
+  },
+  "device.permissions.count": {
+    "defaultMessage": "Приложений — {apps} · Строк — {rows}"
+  },
+  "device.permissions.denied": {
+    "defaultMessage": "Запрещено"
+  },
+  "device.permissions.deny": {
+    "defaultMessage": "Запретить"
+  },
+  "device.permissions.empty": {
+    "defaultMessage": "Разрешения ещё не проверялись."
+  },
+  "device.permissions.grant": {
+    "defaultMessage": "Разрешить"
+  },
+  "device.permissions.hint": {
+    "defaultMessage": "Приложение, пакет или разрешение"
+  },
+  "device.permissions.invalid": {
+    "defaultMessage": "Не удалось прочитать отчёт о разрешениях. Повторите сканирование."
+  },
+  "device.permissions.next": {
+    "defaultMessage": "Далее"
+  },
+  "device.permissions.noMatch": {
+    "defaultMessage": "Приложения и разрешения не найдены"
+  },
+  "device.permissions.none": {
+    "defaultMessage": "Разрешения не запрошены"
+  },
+  "device.permissions.permission": {
+    "defaultMessage": "Разрешение"
+  },
+  "device.permissions.policy": {
+    "defaultMessage": "Политика администратора"
+  },
+  "device.permissions.previous": {
+    "defaultMessage": "Назад"
+  },
+  "device.permissions.protected": {
+    "defaultMessage": " · Под защитой"
+  },
+  "device.permissions.scan": {
+    "defaultMessage": "Сканировать"
+  },
+  "device.permissions.search": {
+    "defaultMessage": "Поиск разрешений"
+  },
+  "device.permissions.show": {
+    "defaultMessage": "Показывать системные приложения"
+  },
+  "device.permissions.standard": {
+    "defaultMessage": "По умолчанию"
+  },
+  "device.permissions.subtitle": {
+    "defaultMessage": "Разрешения в этом профиле Android. Выбор «По умолчанию» снимает ограничение администратора. Текущий доступ может сохраниться."
+  },
+  "device.permissions.system": {
+    "defaultMessage": " · Системное"
+  },
+  "device.permissions.title": {
+    "defaultMessage": "Разрешения приложений"
+  },
+  "device.permissions.unknown": {
+    "defaultMessage": "Неизвестно"
+  },
+  "device.permissions.update": {
+    "defaultMessage": "Обновите агент Android для проверки разрешений."
+  },
+  "device.permissions.wait": {
+    "defaultMessage": "Ожидание ответа устройства…"
+  }
+}

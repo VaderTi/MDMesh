@@ -1,5 +1,6 @@
 package com.mdmesh.core.config
 
+import com.mdmesh.core.command.handlers.permissionOrder
 import com.mdmesh.core.install.PendingInstalls
 import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.policy.AppPermissionOutcome
@@ -62,7 +63,7 @@ class AppPermissionsSection(
 
     private fun rulesOf(entries: List<ConfigAppPermissions>): Map<String, Rule> =
         entries.flatMap { entry ->
-            entry.permissions.map { (permission, state) ->
+            entry.permissions.entries.sortedBy { permissionOrder(it.key, it.value) }.map { (permission, state) ->
                 "$name.${entry.packageName}.$permission" to Rule(entry.packageName, permission, state)
             }
         }.toMap()

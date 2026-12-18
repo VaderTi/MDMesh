@@ -1,0 +1,1 @@
+Manage each app’s location access from one row in Permissions and configuration settings. Choose the access mode and switch precise location on or off when the app supports both levels. Update the Android agent and scan again to enable device changes.

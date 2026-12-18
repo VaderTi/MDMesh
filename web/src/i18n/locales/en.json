@@ -249,6 +249,39 @@
   "device.kiosk.setupWait.waiting": {
     "defaultMessage": "Waiting for setup to finish"
   },
+  "device.locationAccess.always": {
+    "defaultMessage": "Allow all the time"
+  },
+  "device.locationAccess.approximate": {
+    "defaultMessage": "Approximate location"
+  },
+  "device.locationAccess.default": {
+    "defaultMessage": "Default"
+  },
+  "device.locationAccess.denied": {
+    "defaultMessage": "Access denied"
+  },
+  "device.locationAccess.deny": {
+    "defaultMessage": "Don’t allow"
+  },
+  "device.locationAccess.foreground": {
+    "defaultMessage": "While using the app"
+  },
+  "device.locationAccess.mixed": {
+    "defaultMessage": "Custom settings"
+  },
+  "device.locationAccess.precise": {
+    "defaultMessage": "Precise location"
+  },
+  "device.locationAccess.title": {
+    "defaultMessage": "Location"
+  },
+  "device.locationAccess.unknown": {
+    "defaultMessage": "Unknown"
+  },
+  "device.locationAccess.update": {
+    "defaultMessage": "Update the agent and scan again"
+  },
   "device.permissions.access": {
     "defaultMessage": "On device"
   },
@@ -278,9 +311,6 @@
   },
   "device.permissions.empty": {
     "defaultMessage": "No permission scan yet."
-  },
-  "device.permissions.foreground": {
-    "defaultMessage": "Grant foreground location first"
   },
   "device.permissions.grant": {
     "defaultMessage": "Grant"

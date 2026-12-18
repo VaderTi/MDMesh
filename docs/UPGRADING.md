@@ -461,6 +461,13 @@ exited or credentials cleared while the older agent ran.
 
 ## Version notes
 
+### Grouped location controls (protocol 1.18)
+
+Update the console and Android agent, then scan each managed profile again.
+The Location row stays read-only for older reports. Configuration settings
+continue to use the individual Android rules. Update agents before applying
+background grants so they apply foreground permissions first.
+
 ### Device permissions (protocol 1.17)
 
 Update the console and the Android agent in each managed profile to use

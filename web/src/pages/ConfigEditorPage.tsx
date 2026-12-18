@@ -41,6 +41,7 @@ import {
 } from '../data/configurationRules';
 import { configuredKiosk } from '../data/kiosk';
 import { kioskAffectingChanges } from '../data/kioskChanges';
+import { isLocation, LocationAccess, locationMessages, locationPolicy, locationState } from './LocationAccess';
 import { manageableAppPermissions, managedAppPermissionLabel } from '../data/managedAppPermissions';
 import {
   Badge,
@@ -1172,11 +1173,32 @@ function Editor({
               .map((rule) => String(rule.permission));
             const permissions = manageableAppPermissions(app.requestedPermissions, configured);
             if (permissions.length === 0) return null;
+            const location = permissions.filter(isLocation);
+            const others = permissions.filter(name => !isLocation(name));
+            const requested = manageableAppPermissions(app.requestedPermissions, []).filter(isLocation);
+            const policy = location.some(name => !requested.includes(name))
+              ? { mode: 'mixed' as const, precise: false }
+              : locationPolicy(location, name => appPermissionState(app.id, name));
             return (
               <details className="v2-cfged-permission-app">
-                <summary>Permissions · {permissions.length} available</summary>
+                <summary>Permissions · {others.length + (location.length ? 1 : 0)} available</summary>
                 <p>Each device applies what its Android and the app support. Default lifts the override.</p>
-                {permissions.map((permission) => (
+                {location.length > 0 && (
+                  <div className="v2-cfged-permission-app__row">
+                    <span>{intl.formatMessage(locationMessages.title)}</span>
+                    <LocationAccess names={requested} value={policy} disabled={readOnly}
+                      onChange={choice => setDraft(d => {
+                        const rules = Array.isArray(d.managedAppPermissions)
+                          ? d.managedAppPermissions as Array<Record<string, unknown>> : [];
+                        const keep = rules.filter(r => r.applicationId !== app.id || !isLocation(String(r.permission)));
+                        const next = choice.mode === 'default' ? [] : requested.map(permission => ({
+                          applicationId: app.id, permission, state: locationState(permission, choice),
+                        }));
+                        return { ...d, managedAppPermissions: [...keep, ...next] };
+                      })} />
+                  </div>
+                )}
+                {others.map((permission) => (
                   <label className="v2-cfged-permission-app__row" key={permission}>
                     <span>{managedAppPermissionLabel(permission)}</span>
                     {/* The shared Select: the 3:1 input border every select has (componentEdges.test.ts). */}
