@@ -31,7 +31,8 @@ function formatjs(...args: string[]) {
 
 /** The structural problems of the translations at `files` against `source` (en.json); '' when there are none. */
 function verify(source: string, files: readonly string[]): string {
-  const run = formatjs('verify', '--source-locale', 'en', '--extra-keys', '--structural-equality', source, ...files);
+  const run = formatjs('verify', '--source-locale', 'en', '--extra-keys', '--structural-equality',
+    ...[source, ...files].map(path => path.replace(/\\/g, '/')));
   return run.ok ? '' : run.output;
 }
 

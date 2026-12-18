@@ -57,7 +57,16 @@ describe('the section of a release, as release/changelog-section.sh cuts it', ()
     const versions = releaseVersions(CHANGELOG);
     expect(versions.length).toBeGreaterThan(5);
     for (const v of versions) {
-      const script = execFileSync('bash', [resolve(ROOT, 'release/changelog-section.sh'), v], { encoding: 'utf8' });
+      const path = resolve(ROOT, 'release/changelog-section.sh');
+      // On Windows feed LF text to Bash so neither a drive path nor CRLF enters the shell.
+      const script = process.platform === 'win32'
+        ? execFileSync('bash', ['-s', '--', v], {
+            cwd: ROOT,
+            env: { ...process.env, CHANGELOG: 'CHANGELOG.md' },
+            encoding: 'utf8',
+            input: readFileSync(path, 'utf8').replace(/\r\n/g, '\n'),
+          })
+        : execFileSync('bash', [path, v], { encoding: 'utf8' });
       expect(`v${v}\n\n${releaseSection(CHANGELOG, v)!.body}\n`).toBe(script);
     }
   });
