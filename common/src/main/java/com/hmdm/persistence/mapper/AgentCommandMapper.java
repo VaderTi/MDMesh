@@ -31,8 +31,8 @@ public interface AgentCommandMapper {
 
     /**
      * A self-update can kill the process before it acknowledges delivery. Match the snapshot on the
-     * command, never today's config pin. For pre-snapshot server installs require a unique positive
-     * catalog code for the reported name. A conflicting catalog code vetoes even a snapshot.
+     * command, never today's config pin. For older server installs with no catalog entry, accept
+     * only the exact custom build code. A conflicting catalog code vetoes even a snapshot.
      * Rollout payloads carry runAfterInstall and have their own ACK.
      * Guard the JSON cast with the same safe package extractor as the open-install index.
      */
@@ -45,6 +45,7 @@ public interface AgentCommandMapper {
             "  (payload::json -> 'runAfterInstall') IS NULL AND " +
             "  (payload::json -> 'versionCode')::text ~ '^[1-9][0-9]*$' AND (" +
             "    SELECT CASE WHEN count(*) = 0 THEN agentCommand.agentVersion IS NOT NULL " +
+            "      OR (agentCommand.payload::json -> 'versionCode')::text = #{customCode,jdbcType=VARCHAR} " +
             "      ELSE min(v.versionCode) = max(v.versionCode) AND " +
             "           min(v.versionCode)::text = (agentCommand.payload::json -> 'versionCode')::text END " +
             "    FROM applicationVersions v JOIN applications a ON a.id = v.applicationId " +
@@ -53,7 +54,8 @@ public interface AgentCommandMapper {
             "    AND v.version = #{version}) " +
             "ELSE FALSE END"})
     int confirmAgentInstall(@Param("deviceNumber") String deviceNumber, @Param("customerId") Integer customerId,
-                            @Param("version") String version, @Param("receivedAt") long receivedAt);
+                            @Param("version") String version, @Param("receivedAt") long receivedAt,
+                            @Param("customCode") String customCode);
 
     /** Ends the device's open app.install of the app {@code payload} installs as 'expired' with {@code detail}: a
      *  late device result still overwrites it ({@link #markResultWithTime}). @return rows ended, 0 or 1. */

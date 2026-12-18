@@ -232,7 +232,10 @@ device shows isn't reported yet.
   the phone reports that exact version in this request, the server can mark it `done` before expiry and app
   reconciliation. The same response can then carry the next configured version.
   The command must contain a positive version code. For older server commands without a saved target name,
-  the customer and shared catalogs must map the reported name to that code unambiguously.
+  the customer and shared catalogs must map the reported name to that code unambiguously. If the name
+  is absent from both catalogs, the server can still verify a fork build named `X.Y.Z-custom.N` by comparing
+  the exact code from the fork's build formula with the delivered command. For example, a report of
+  `0.6.4-custom.20` confirms code `60420` even when only `60421` remains in the library.
   A conflicting catalog entry also blocks confirmation for new commands. If the APK has since been removed,
   a saved target name still suffices. Without confirmation the normal result and expiry rules apply.
   Agent Rollout tracks its own attempts separately.

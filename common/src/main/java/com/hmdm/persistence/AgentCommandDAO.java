@@ -19,6 +19,8 @@ import com.hmdm.security.Actor;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.mybatis.guice.transactional.Transactional;
 
 /**
@@ -151,7 +153,21 @@ public class AgentCommandDAO {
     }
 
     public int confirmAgentInstall(String deviceNumber, Integer customerId, String version, long receivedAt) {
-        return mapper.confirmAgentInstall(deviceNumber, customerId, version, receivedAt);
+        return mapper.confirmAgentInstall(deviceNumber, customerId, version, receivedAt, customVersionCode(version));
+    }
+
+    // Only agent-android/scripts/build-release.ps1 has this unambiguous name/code mapping.
+    // Return decimal text to compare directly to the JSON number without casting untrusted payloads.
+    private static final Pattern CUSTOM_VERSION = Pattern.compile(
+            "(0|[1-9][0-9]{0,3})\\.(0|[1-9][0-9]?)\\.(0|[1-9][0-9]?)-custom\\.([1-9][0-9]?)");
+
+    static String customVersionCode(String version) {
+        if (version == null) return null;
+        Matcher match = CUSTOM_VERSION.matcher(version);
+        if (!match.matches()) return null;
+        long code = Long.parseLong(match.group(1));
+        for (int i = 2; i <= 4; i++) code = code * 100 + Integer.parseInt(match.group(i));
+        return code <= 2_100_000_000L ? Long.toString(code) : null;
     }
 
     /**
