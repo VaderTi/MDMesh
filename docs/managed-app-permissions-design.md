@@ -89,7 +89,7 @@ Add an optional `appPermissions` section to `config.apply`:
 This is additive-only (protocol 1.7): older agents receive a capability-specific document with the section removed
 and a distinct revision. The console compares such a device with that revision when the configuration has no rules
 (it is in sync), and with the full document's when it has some, so a device that can't enforce the rules never shows
-as in sync. A device-reported permission inventory is future work.
+as in sync. The [device permissions](device-permissions.md) scan supplies a separate inventory.
 
 ## Persistence And Server Shape
 
@@ -114,6 +114,18 @@ The console belongs in an application's row or detail panel in the configuration
 section. The device Apps tab can display the last reported declared permissions and per-key apply outcome, but it
 must distinguish *requested*, *configured*, and *Android currently granted* state.
 
+## Device overrides
+
+`deviceAppPermissions` stores explicit choices per device registration, application and permission. The saved
+package must match the current Install assignment. The server overlays those choices after resolving shared
+rules and before computing the document revision. Configuration edits, copies and scan results never write this
+table. Inherit deletes keys, including all three members of a Location override in one transaction.
+
+The private console endpoint `/rest/private/agent/v1/devices/{number}/appPermissions` returns the editable inputs
+and their version. PUT checks access, version, manifest or scan, and the current assignment before changing one
+permission or group. Saving an explicit value equal to the shared one changes the editor version alone. During
+delivery the server checks pending writes under the same device lock. The public agent protocol is unchanged.
+
 ## Deliberately Deferred
 
 - **Ask at runtime** as a rule for an app the agent installed. It is not a first-release option.
@@ -121,7 +133,6 @@ must distinguish *requested*, *configured*, and *Android currently granted* stat
   the initial configured-APK scope.
 - **Permissions added by a later APK version.** Show them as unconfigured after device inventory reports the new
   manifest; never automatically grant them because an old rule had a similarly named group.
-- **Per-device exceptions.** They should compose with the separate profile/override design, not be invented here.
 
 ## Verification
 

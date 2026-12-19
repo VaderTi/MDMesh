@@ -5,6 +5,7 @@ import com.hmdm.extension.ConfigurationExtensions;
 import com.hmdm.extension.DesiredConfigContributor;
 import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.Configuration;
+import com.hmdm.persistence.domain.DeviceAppPermission;
 import com.hmdm.persistence.domain.RequestUpdatesType;
 import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.rest.json.agent.DesiredConnectivity;
@@ -63,7 +64,13 @@ public final class DesiredConfigBuilder {
 
     private static final ObjectMapper PLAIN = new ObjectMapper();
 
-    private DesiredConfigBuilder() {}
+    private final DesiredConfig base;
+    private final Map<Integer, String> installed;
+
+    private DesiredConfigBuilder(DesiredConfig base, Map<Integer, String> installed) {
+        this.base = base;
+        this.installed = installed;
+    }
 
     /**
      * @param contributors server plugins' policy keys ({@link DesiredConfigContributor}), sent as
@@ -72,6 +79,12 @@ public final class DesiredConfigBuilder {
      */
     public static DesiredConfig build(Configuration cfg, List<Application> apps,
                                       Collection<DesiredConfigContributor> contributors) {
+        return prepare(cfg, apps, contributors).base;
+    }
+
+    /** Compute the shared document, including plugin contributions, once per configuration in a sync summary. */
+    public static DesiredConfigBuilder prepare(Configuration cfg, List<Application> apps,
+                                               Collection<DesiredConfigContributor> contributors) {
         DesiredConfig d = new DesiredConfig();
         d.setConfigurationId(cfg.getId());
         List<Application> appList = apps == null ? Collections.<Application>emptyList() : apps;
@@ -87,13 +100,33 @@ public final class DesiredConfigBuilder {
             c.setMode(connectivity);
             d.setConnectivity(c);
         }
-        d.setAppPermissions(appPermissions(cfg, appList));
+        Map<Integer, String> installed = installedPackages(appList);
+        d.setAppPermissions(configPermissions(cfg, installed));
         d.setAppAccess(appAccess(cfg, appList));
         d.setAppUninstallPackages(appUninstallPackages(appList));
         // Last, once core's sections are built from cfg, so a contributor can't change them.
         contribute(policies, cfg, Collections.unmodifiableList(appList), contributors);
         d.setRevision(revision(d));
-        return d;
+        return new DesiredConfigBuilder(d, installed);
+    }
+
+    /** The shared document is read-only. A device's rules must never change another device's revision. */
+    public DesiredConfig forDevice(List<DeviceAppPermission> overrides) {
+        if (overrides.isEmpty()) return base;
+        DesiredConfig doc = PLAIN.convertValue(base, DesiredConfig.class);
+        doc.setAppPermissions(overlay(base.getAppPermissions(), installed, overrides));
+        doc.setRevision(revision(doc));
+        return doc;
+    }
+
+    /** Capability filtering must leave the full document available to status and permission checks. */
+    public static DesiredConfig withoutSections(DesiredConfig full, boolean permissions, boolean access, boolean uninstall) {
+        DesiredConfig doc = PLAIN.convertValue(full, DesiredConfig.class);
+        if (permissions) doc.setAppPermissions(null);
+        if (access) doc.setAppAccess(null);
+        if (uninstall) doc.setAppUninstallPackages(null);
+        doc.setRevision(revision(doc));
+        return doc;
     }
 
     private static List<String> appUninstallPackages(List<Application> apps) {
@@ -126,19 +159,50 @@ public final class DesiredConfigBuilder {
         return access;
     }
 
-    private static List<DesiredAppPermissions> appPermissions(Configuration cfg, List<Application> apps) {
-        if (cfg.getManagedAppPermissions() == null) return null;
-        Map<Integer, Application> installed = new TreeMap<Integer, Application>();
+    /** The console's preview uses the same two layers as config.apply. */
+    public static List<DesiredAppPermissions> appPermissions(Configuration cfg, List<Application> apps,
+                                                              List<DeviceAppPermission> overrides) {
+        Map<Integer, String> installed = installedPackages(apps);
+        return overlay(configPermissions(cfg, installed), installed, overrides);
+    }
+
+    private static Map<Integer, String> installedPackages(List<Application> apps) {
+        Map<Integer, String> installed = new TreeMap<>();
         for (Application app : apps) if (app != null && app.getId() != null && app.getAction() == ACTION_INSTALL
-                && app.getPkg() != null && !app.getPkg().trim().isEmpty()) installed.put(app.getId(), app);
+                && app.getPkg() != null && !app.getPkg().trim().isEmpty()) installed.put(app.getId(), app.getPkg().trim());
+        return installed;
+    }
+
+    private static List<DesiredAppPermissions> configPermissions(Configuration cfg, Map<Integer, String> installed) {
+        if (cfg.getManagedAppPermissions() == null) return null;
         Map<String, Map<String, String>> byPackage = new TreeMap<String, Map<String, String>>();
         for (ManagedAppPermission rule : cfg.getManagedAppPermissions()) {
             if (rule == null || !("grant".equals(rule.getState()) || "deny".equals(rule.getState()))
                     || rule.getPermission() == null || !rule.getPermission().startsWith("android.permission.")) continue;
-            Application app = installed.get(rule.getApplicationId());
-            if (app != null) byPackage.computeIfAbsent(app.getPkg().trim(), k -> new TreeMap<String, String>())
+            String pkg = installed.get(rule.getApplicationId());
+            if (pkg != null) byPackage.computeIfAbsent(pkg, k -> new TreeMap<String, String>())
                     .put(rule.getPermission(), rule.getState());
         }
+        return permissionsByPackage(byPackage);
+    }
+
+    private static List<DesiredAppPermissions> overlay(List<DesiredAppPermissions> shared, Map<Integer, String> installed,
+                                                       List<DeviceAppPermission> overrides) {
+        if (overrides.isEmpty()) return shared;
+        Map<String, Map<String, String>> byPackage = new TreeMap<>();
+        if (shared != null) for (DesiredAppPermissions app : shared) {
+            byPackage.put(app.getPackageName(), new TreeMap<>(app.getPermissions()));
+        }
+        for (DeviceAppPermission rule : overrides) {
+            String pkg = installed.get(rule.getApplicationId());
+            if (pkg != null && pkg.equals(rule.getPackageName())) {
+                byPackage.computeIfAbsent(pkg, k -> new TreeMap<>()).put(rule.getPermission(), rule.getState());
+            }
+        }
+        return permissionsByPackage(byPackage);
+    }
+
+    private static List<DesiredAppPermissions> permissionsByPackage(Map<String, Map<String, String>> byPackage) {
         List<DesiredAppPermissions> result = new ArrayList<DesiredAppPermissions>();
         for (Map.Entry<String, Map<String, String>> entry : byPackage.entrySet()) {
             DesiredAppPermissions value = new DesiredAppPermissions();

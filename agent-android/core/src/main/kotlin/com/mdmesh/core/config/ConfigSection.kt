@@ -59,6 +59,8 @@ abstract class KeyedSection<E : Any>(final override val name: String) : ConfigSe
     abstract fun set(key: String, entry: E): String
     /** Lifts one entry, or null when there is nothing to lift. [entry] is null when only its key is known. */
     abstract fun release(key: String, entry: E?): String?
+    /** Dependent entries can require a different order when removed than when they were set. */
+    protected open fun releaseOrder(entry: E): Int = 0
     /** The entry an unreleased [key] stands for, when no document names it any more. */
     open fun entryOf(key: String): E? = null
     open fun packageOf(key: String, entry: E): String? = null
@@ -81,7 +83,7 @@ abstract class KeyedSection<E : Any>(final override val name: String) : ConfigSe
         run.released += releases.keys
         val kept = LinkedHashMap<String, E>(desired)
         releases.forEach { (key, entry) -> if (entry != null) kept[key] = entry }
-        releases.forEach { (key, entry) ->
+        releases.entries.sortedBy { it.value?.let(::releaseOrder) ?: 0 }.forEach { (key, entry) ->
             releasing {
                 val failed = section(key) { release(key, entry) }?.takeIf(ConfigOutcome::isFailed)
                 if (failed != null) run.outcomes[key] = failed else if (kept.remove(key) != null) saveRecord(kept)

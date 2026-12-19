@@ -13,6 +13,7 @@ import com.hmdm.persistence.UnsecureDAO;
 import com.hmdm.persistence.domain.AgentCommand;
 import com.hmdm.persistence.domain.AgentEnrollmentToken;
 import com.hmdm.persistence.domain.Device;
+import com.hmdm.persistence.domain.DeviceAppPermission;
 import com.hmdm.rest.json.agent.EnrolledDeviceView;
 import com.hmdm.persistence.domain.DeviceState;
 import com.hmdm.persistence.domain.DeviceSyncRow;
@@ -58,6 +59,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * <p>Authenticated admin resource for the from-scratch Android agent v1 protocol: mints enrollment
@@ -604,9 +606,9 @@ public class AgentAdminResource {
         if (!deviceDAO.isAccessibleToUser(device)) return Response.PERMISSION_DENIED();
 
         ConfigStatusView v = new ConfigStatusView();
-        v.setConfigurationId(device.getConfigurationId());
         Set<String> tokens = AgentCapabilityTokens.flatten(commandDAO.getDeviceCapabilities(deviceId));
         DesiredConfig doc = configReconciler.statusDocument(device);
+        v.setConfigurationId(doc == null ? device.getConfigurationId() : doc.getConfigurationId());
         v.setCurrentRevision(ConfigReconciler.statusRevision(doc, tokens));
         v.setKioskBackgroundImageFrom(doc);
         DeviceState state = commandDAO.getState(deviceId);
@@ -632,11 +634,20 @@ public class AgentAdminResource {
     public Response getSyncSummary() {
         Optional<Integer> customerId = SecurityContext.get().getCurrentCustomerId();
         if (!customerId.isPresent()) return Response.PERMISSION_DENIED();
-        Map<Integer, DesiredConfig> documentByConfig = new HashMap<>();
+        return unsecureDAO.inOneSnapshot(() -> syncSummary(customerId.get()));
+    }
+
+    private Response syncSummary(Integer customerId) {
+        Map<Integer, DesiredConfigBuilder> baseByConfig = new HashMap<>();
         Map<Integer, ConfigSyncSummary> out = new LinkedHashMap<>();
         Set<String> accessible = deviceDAO.getDeviceNumbersAccessibleToUser();
-        for (DeviceSyncRow row : commandDAO.listDevicesForSync(customerId.get())) {
-            if (!accessible.contains(row.getDeviceNumber())) continue;
+        List<DeviceSyncRow> rows = commandDAO.listDevicesForSync(customerId).stream()
+                .filter(row -> accessible.contains(row.getDeviceNumber())).collect(Collectors.toList());
+        Integer[] ids = rows.stream().filter(row -> !row.isWiped()).map(DeviceSyncRow::getDeviceId).toArray(Integer[]::new);
+        Map<Integer, List<DeviceAppPermission>> overrides = ids.length == 0 ? Collections.emptyMap()
+                : unsecureDAO.getDeviceAppPermissionsForDevices(ids).stream()
+                        .collect(Collectors.groupingBy(DeviceAppPermission::getDeviceId));
+        for (DeviceSyncRow row : rows) {
             Integer cfgId = row.getConfigurationId();
             ConfigSyncSummary s = out.computeIfAbsent(cfgId, id -> { ConfigSyncSummary x = new ConfigSyncSummary(); x.setConfigurationId(id); return x; });
             if (row.isWiped()) {
@@ -646,13 +657,14 @@ public class AgentAdminResource {
             s.setTotal(s.getTotal() + 1);
             // containsKey/put, not computeIfAbsent: a configuration whose plugin fails has a null document, which
             // computeIfAbsent wouldn't keep, so the document would be rebuilt (and fail again) for every device on it.
-            if (!documentByConfig.containsKey(cfgId)) {
-                Device probe = new Device(); probe.setConfigurationId(cfgId); probe.setCustomerId(customerId.get());
-                documentByConfig.put(cfgId, configReconciler.statusDocument(probe));
+            if (!baseByConfig.containsKey(cfgId)) {
+                baseByConfig.put(cfgId, configReconciler.summaryBase(cfgId));
             }
+            DesiredConfigBuilder base = baseByConfig.get(cfgId);
+            DesiredConfig doc = base == null ? null : base.forDevice(overrides.getOrDefault(row.getDeviceId(), Collections.emptyList()));
             Set<String> tokens = AgentCapabilityTokens.flatten(row.getCapabilitiesJson());
             // Per device: an agent without app permission support is compared with what it can apply.
-            String current = ConfigReconciler.statusRevision(documentByConfig.get(cfgId), tokens);
+            String current = ConfigReconciler.statusRevision(doc, tokens);
             boolean supported = AgentCapabilityTokens.isAllowed(DesiredConfigBuilder.CAPABILITY, tokens);
             if (!supported) {
                 s.setUnsupported(s.getUnsupported() + 1);

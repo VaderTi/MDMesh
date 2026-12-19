@@ -1,9 +1,14 @@
 package com.mdmesh.policy
 
+import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
+import android.Manifest.permission.ACCESS_COARSE_LOCATION
+import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.NameNotFoundException
+import android.content.pm.PermissionInfo
 import com.mdmesh.policy.wifi.DpmHandle
 
 /** Runtime permission control shared by configuration rules and device commands. */
@@ -35,37 +40,82 @@ object UnsupportedAppRuntimePermissions : AppRuntimePermissions {
         AppPermissionOutcome.Unsupported
 }
 
+/** Null when an APK declares a permission this Android version does not know. */
+@Suppress("DEPRECATION")
+fun PackageManager.isRuntimePermission(name: String): Boolean? = try {
+    getPermissionInfo(name, 0).protection == PermissionInfo.PROTECTION_DANGEROUS
+} catch (_: NameNotFoundException) {
+    null
+}
+
 /** Device and profile owners only manage permissions requested by the installed package. */
 class DeviceOwnerAppRuntimePermissions(
     private val context: Context,
     private val handle: DpmHandle,
 ) : AppRuntimePermissions {
-    @Suppress("ReturnCount") // Each distinct platform result is part of the agent/server contract.
-    override fun set(packageName: String, permission: String, state: String): AppPermissionOutcome {
+    private val pm get() = context.packageManager
+
+    // A rejected self-rule can still be in the delivered document. Dropping it must leave provisioning grants alone.
+    override fun release(packageName: String, permission: String): AppPermissionOutcome =
+        if (packageName == context.packageName) AppPermissionOutcome.Applied else super.release(packageName, permission)
+
+    override fun set(packageName: String, permission: String, state: String): AppPermissionOutcome = runCatching {
         val admin = handle.admin.packageName
-        if (!handle.dpm.isDeviceOwnerApp(admin) && !handle.dpm.isProfileOwnerApp(admin)) {
-            return AppPermissionOutcome.Unsupported
+        if (packageName == context.packageName ||
+            (!handle.dpm.isDeviceOwnerApp(admin) && !handle.dpm.isProfileOwnerApp(admin))
+        ) {
+            AppPermissionOutcome.Unsupported
+        } else {
+            applyRequested(packageName, permission, state)
         }
-        val requested = try {
-            @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS)
-                .requestedPermissions.orEmpty().contains(permission)
+    }.getOrElse { AppPermissionOutcome.Failed(it.message ?: "permission policy failed") }
+
+    @Suppress("DEPRECATION", "ReturnCount")
+    private fun applyRequested(packageName: String, permission: String, state: String): AppPermissionOutcome {
+        // A hidden package is still installed. Only a package absent for this user has nothing left to release.
+        val info = try {
+            pm.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS or PackageManager.MATCH_UNINSTALLED_PACKAGES)
         } catch (_: NameNotFoundException) {
             return AppPermissionOutcome.NotInstalled
-        } catch (e: SecurityException) {
-            return AppPermissionOutcome.Failed(e.message ?: "package lookup failed")
         }
-        if (!requested) return AppPermissionOutcome.NotRequested
+        val app = checkNotNull(info.applicationInfo) { "Could not inspect the installed app" }
+        if (app.flags and ApplicationInfo.FLAG_INSTALLED == 0) return AppPermissionOutcome.NotInstalled
+        if (permission !in info.requestedPermissions.orEmpty()) return AppPermissionOutcome.NotRequested
+        val runtime = pm.isRuntimePermission(permission)
+        if (runtime == null) {
+            // A newer APK can name permissions absent on an older OS. No policy can be held for one there.
+            return if (state == AppRuntimePermissions.DEFAULT) AppPermissionOutcome.NotRequested
+            else AppPermissionOutcome.Unsupported
+        }
+        if (!runtime) {
+            // An invalid rule may still be in the last document. Never write a non-runtime permission.
+            if (state == AppRuntimePermissions.DEFAULT &&
+                handle.dpm.getPermissionGrantState(handle.admin, packageName, permission) ==
+                DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
+            ) return AppPermissionOutcome.Applied
+            return AppPermissionOutcome.Failed("Not a runtime permission")
+        }
+        if (permission == ACCESS_BACKGROUND_LOCATION && state == AppRuntimePermissions.GRANT) {
+            require(listOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION).any {
+                pm.checkPermission(it, packageName) == PackageManager.PERMISSION_GRANTED
+            }) { "Grant foreground location first" }
+        }
+        return write(packageName, permission, state)
+    }
+
+    private fun write(packageName: String, permission: String, state: String): AppPermissionOutcome {
         val grantState = when (state) {
             AppRuntimePermissions.GRANT -> DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
             AppRuntimePermissions.DENY -> DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED
             AppRuntimePermissions.DEFAULT -> DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
             else -> return AppPermissionOutcome.Failed("invalid state")
         }
-        return runCatching {
-            if (handle.writes.grantState(packageName, permission, grantState)) {
-                AppPermissionOutcome.Applied
-            } else AppPermissionOutcome.Failed("Android rejected the permission change")
-        }.getOrElse { AppPermissionOutcome.Failed(it.message ?: "permission policy failed") }
+        check(handle.writes.grantState(packageName, permission, grantState)) {
+            "Android rejected the permission change"
+        }
+        check(handle.dpm.getPermissionGrantState(handle.admin, packageName, permission) == grantState) {
+            "Android did not confirm this policy"
+        }
+        return AppPermissionOutcome.Applied
     }
 }

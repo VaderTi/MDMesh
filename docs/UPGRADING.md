@@ -461,6 +461,17 @@ exited or credentials cleared while the older agent ran.
 
 ## Version notes
 
+### Individual app permissions
+
+Update the Device Owner agents for verified writes and reliable retries when removing a rule. Update the server and
+console together. Liquibase creates the empty `deviceAppPermissions` table. The existing configuration rules and
+revisions stay unchanged until a device's effective policy changes. Existing one-time changes are never imported.
+The server uses the existing `device.configApply` and `app.runtimePermissions` capabilities. Check the first changes
+on a test device, wait for configuration sync and [scan again](device-permissions.md).
+
+Before reverting the server, back up device rules and review individual denials. Earlier servers send only shared
+rules, which can restore grants on the next sync. Keep the table if you plan to upgrade again.
+
 ### Grouped location controls (protocol 1.18)
 
 Update the console and Android agent, then scan each managed profile again.

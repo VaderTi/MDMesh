@@ -7,8 +7,8 @@ import com.hmdm.persistence.domain.AgentCommand;
 import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.Configuration;
 import com.hmdm.persistence.domain.Device;
+import com.hmdm.persistence.domain.DeviceAppPermission;
 import com.hmdm.rest.json.agent.DesiredAppPermissions;
-import com.hmdm.rest.json.agent.DesiredAppAccess;
 import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.util.AgentCapabilityTokens;
 import com.hmdm.util.ConfigReconcileDecision;
@@ -23,12 +23,12 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 /**
  * Desired-state reconciliation for the command-driven agent. Called from every check-in: if the device's
  * reported applied revision differs from its configuration's current revision, queue ONE {@code config.apply}.
- * The document is rebuilt from the Configuration row each time (no stored revision to drift), using the
- * optimized app query (two plain selects per capable check-in — no temp table).
+ * The document is rebuilt from the current assignment, shared settings and device overrides each time.
  *
  * <p>It is also re-sent when the device runs a different agent version than the one the last completed
  * config.apply was queued for (a newer agent may support policy keys the old one reported {@code unsupported}),
@@ -71,44 +71,71 @@ public class ConfigReconciler {
 
     /** The desired-state document for the device's configuration, or null when it has none. */
     public DesiredConfig currentDocument(Device device) {
-        Snapshot s = read(device);
-        if (s == null) return null;
-        return DesiredConfigBuilder.build(s.cfg, s.apps, extensionPoints.contributors(s.cfg.getCustomerId()));
+        Snapshot s = unsecureDAO.inOneSnapshot(() -> {
+            // The device may have moved since authentication. Read its assignment and both layers together.
+            Device current = device == null || device.getId() == null ? device : unsecureDAO.getDeviceById(device.getId());
+            return snapshot(current);
+        });
+        return s == null ? null : prepare(s).forDevice(s.overrides);
     }
 
-    /** A configuration with its app permission rules, and its apps. */
-    private static final class Snapshot {
-        final Configuration cfg;
-        final List<Application> apps;
-
-        Snapshot(Configuration cfg, List<Application> apps) {
-            this.cfg = cfg;
-            this.apps = apps;
-        }
+    private Snapshot snapshot(Device current) {
+        if (current == null || current.getConfigurationId() == null) return null;
+        List<DeviceAppPermission> overrides = current.getId() == null ? Collections.emptyList()
+                : unsecureDAO.getDeviceAppPermissions(current.getId());
+        return read(current.getConfigurationId(), overrides);
     }
 
-    /**
-     * The device's configuration and its apps, null when it has none. Read in one snapshot: a save that commits
-     * meanwhile is in all of it or none, never the old configuration with the new apps.
-     */
-    private Snapshot read(Device device) {
-        return unsecureDAO.inOneSnapshot(() -> {
-            Configuration cfg = configurationOf(device);
-            if (cfg == null) return null;
-            // Null means a legacy server did not understand the section; an empty list deliberately means release
-            // every explicit app-permission override the agent applied previously.
-            cfg.setManagedAppPermissions(unsecureDAO.getManagedAppPermissions(cfg.getId()));
-            return new Snapshot(cfg, unsecureDAO.getPlainConfigurationAppsOptimized(cfg.getId()));
+    /** Read after any concurrent edit commits and hold the registration lock through the pending command update. */
+    public AgentCommand withDeliveryPolicy(Device device, Function<DesiredConfig, AgentCommand> claim) {
+        return unsecureDAO.withLockedPolicy(device.getNumber(), current -> {
+            if (current == null || !current.getId().equals(device.getId())) {
+                throw new DeviceGoneException(device.getNumber(), null);
+            }
+            if (current.getConfigurationId() == null) return claim.apply(null);
+            Snapshot s = snapshot(current);
+            return s == null ? null : claim.apply(prepare(s).forDevice(s.overrides));
         });
     }
 
-    private Configuration configurationOf(Device device) {
-        if (device == null || device.getConfigurationId() == null) return null;
-        Configuration cfg = unsecureDAO.getConfigurationById(device.getConfigurationId());
+    private DesiredConfigBuilder prepare(Snapshot s) {
+        return DesiredConfigBuilder.prepare(s.cfg, s.apps, extensionPoints.contributors(s.cfg.getCustomerId()));
+    }
+
+    /** Once per configuration, within the summary's snapshot. Overrides are loaded in bulk by the caller. */
+    public DesiredConfigBuilder summaryBase(Integer configurationId) {
+        try {
+            Snapshot s = read(configurationId, Collections.emptyList());
+            return s == null ? null : prepare(s);
+        } catch (IllegalStateException e) {
+            logBuildFailed(configurationId, e);
+            return null;
+        }
+    }
+
+    private static final class Snapshot {
+        final Configuration cfg;
+        final List<Application> apps;
+        final List<DeviceAppPermission> overrides;
+
+        Snapshot(Configuration cfg, List<Application> apps, List<DeviceAppPermission> overrides) {
+            this.cfg = cfg;
+            this.apps = apps;
+            this.overrides = overrides;
+        }
+    }
+
+    /** Always called in one snapshot so concurrent saves are visible to all reads or none. */
+    private Snapshot read(Integer configurationId, List<DeviceAppPermission> overrides) {
+        if (configurationId == null) return null;
+        Configuration cfg = unsecureDAO.getConfigurationById(configurationId);
+        if (cfg == null) return null;
         // Built now, not when the image was picked: a later base.url change (HTTP -> HTTPS, a new domain) reaches the
         // devices as a new revision instead of a URL the agent refuses.
-        if (cfg != null && backgroundImageUrls != null) cfg.setBackgroundImageUrl(backgroundImageUrls.current(cfg));
-        return cfg;
+        if (backgroundImageUrls != null) cfg.setBackgroundImageUrl(backgroundImageUrls.current(cfg));
+        // Empty explicitly releases previous rules. A missing section leaves the agent's rules alone.
+        cfg.setManagedAppPermissions(unsecureDAO.getManagedAppPermissions(cfg.getId()));
+        return new Snapshot(cfg, unsecureDAO.getPlainConfigurationAppsOptimized(cfg.getId()), overrides);
     }
 
     /**
@@ -116,7 +143,8 @@ public class ConfigReconciler {
      * when there is none to give; any other error (the database) is thrown as it is.
      */
     public String configuredKiosk(Device device) throws ConfiguredKioskUnavailable {
-        Snapshot s = read(device);
+        Snapshot s = device == null ? null
+                : unsecureDAO.inOneSnapshot(() -> read(device.getConfigurationId(), Collections.emptyList()));
         if (s == null) throw new ConfiguredKioskUnavailable(NO_CONFIGURATION);
         if (!s.cfg.isKioskMode()) throw new ConfiguredKioskUnavailable(NO_CONFIGURED_KIOSK);
         return DesiredConfigBuilder.toPayloadJson(DesiredConfigBuilder.kiosk(s.cfg, s.apps));
@@ -145,10 +173,8 @@ public class ConfigReconciler {
         if (doc != null && ((doc.getAppPermissions() != null && !managesAppPermissions(deviceTokens))
                 || (doc.getAppAccess() != null && !managesAppAccess(deviceTokens))
                 || (doc.getAppUninstallPackages() != null && !managesAppUninstall(deviceTokens)))) {
-            if (!managesAppPermissions(deviceTokens)) doc.setAppPermissions(null);
-            if (!managesAppAccess(deviceTokens)) doc.setAppAccess(null);
-            if (!managesAppUninstall(deviceTokens)) doc.setAppUninstallPackages(null);
-            doc.setRevision(DesiredConfigBuilder.revision(doc));
+            return DesiredConfigBuilder.withoutSections(doc, !managesAppPermissions(deviceTokens),
+                    !managesAppAccess(deviceTokens), !managesAppUninstall(deviceTokens));
         }
         return doc;
     }
@@ -219,33 +245,24 @@ public class ConfigReconciler {
         boolean stripUninstall = doc.getAppUninstallPackages() != null && doc.getAppUninstallPackages().isEmpty()
                 && !managesAppUninstall(deviceTokens);
         if (!stripPermissions && !stripAccess && !stripUninstall) return doc.getRevision();
-        return revisionWithout(doc, stripPermissions, stripAccess, stripUninstall);
+        return DesiredConfigBuilder.withoutSections(doc, stripPermissions, stripAccess, stripUninstall).getRevision();
     }
 
     /** Revision of the document after removing only sections this agent cannot apply. */
     private static String revisionForAgent(DesiredConfig doc, Set<String> deviceTokens) {
-        List<DesiredAppPermissions> permissions = doc.getAppPermissions();
-        DesiredAppAccess access = doc.getAppAccess();
-        boolean stripPermissions = permissions != null && !managesAppPermissions(deviceTokens);
-        boolean stripAccess = access != null && !managesAppAccess(deviceTokens);
-        return revisionWithout(doc, stripPermissions, stripAccess,
-                doc.getAppUninstallPackages() != null && !managesAppUninstall(deviceTokens));
+        return forAgent(doc, deviceTokens).getRevision();
     }
 
-    private static String revisionWithout(DesiredConfig doc, boolean stripPermissions, boolean stripAccess, boolean stripUninstall) {
-        List<DesiredAppPermissions> permissions = doc.getAppPermissions();
-        DesiredAppAccess access = doc.getAppAccess();
-        List<String> uninstall = doc.getAppUninstallPackages();
-        if (stripPermissions) doc.setAppPermissions(null);
-        if (stripAccess) doc.setAppAccess(null);
-        if (stripUninstall) doc.setAppUninstallPackages(null);
-        try {
-            return DesiredConfigBuilder.revision(doc);
-        } finally {
-            doc.setAppPermissions(permissions);
-            doc.setAppAccess(access);
-            doc.setAppUninstallPackages(uninstall);
+    /** Check even an in-sync device: an offline A → B → A can leave B pending after the admin undoes the edit. */
+    public AgentCommand claimConfig(AgentCommand pending, DesiredConfig full, Set<String> tokens, String appliedRevision,
+                                    boolean agentChanged, long now) {
+        if (!AgentCapabilityTokens.isAllowed(DesiredConfigBuilder.CAPABILITY, tokens)) return null;
+        DesiredConfig current = forAgent(full, tokens);
+        if (current.getRevision().equals(appliedRevision) && !agentChanged) {
+            commandDAO.supersedeConfig(pending, now);
+            return null;
         }
+        return commandDAO.claimCheckedForDelivery(pending, now, DesiredConfigBuilder.toPayloadJson(current));
     }
 
     /**
@@ -257,14 +274,13 @@ public class ConfigReconciler {
         try {
             return currentDocument(device);
         } catch (IllegalStateException e) {
-            logBuildFailed(device, e);
+            logBuildFailed(device.getConfigurationId(), e);
             return null;
         }
     }
 
     /** Why the device's configuration can't be built: WARN at most once a minute per configuration, DEBUG otherwise. */
-    private void logBuildFailed(Device device, IllegalStateException e) {
-        Integer cfgId = device.getConfigurationId();
+    private void logBuildFailed(Integer cfgId, IllegalStateException e) {
         if (shouldWarn(cfgId == null ? Integer.valueOf(-1) : cfgId, System.currentTimeMillis())) {
             logger.warn("no current revision for configuration {}", cfgId, e);
         } else {
@@ -380,7 +396,7 @@ public class ConfigReconciler {
         try {
             full = currentDocument(device);
         } catch (IllegalStateException e) {
-            logBuildFailed(device, e);
+            logBuildFailed(device.getConfigurationId(), e);
             return Retry.BUILD_FAILED;
         }
         if (full == null) return Retry.NO_CONFIGURATION;

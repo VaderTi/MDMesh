@@ -154,6 +154,37 @@ public interface DeviceMapper {
     /** An Integer[] bound as one PostgreSQL array: one parameter however many ids (no bind-parameter limit). */
     String IDS = "#{ids,typeHandler=org.apache.ibatis.type.ArrayTypeHandler}";
 
+    @Select("SELECT deviceId, applicationId, packageName, permission, state FROM deviceAppPermissions " +
+            "WHERE deviceId = ANY(" + IDS + ") ORDER BY deviceId, applicationId, permission")
+    List<DeviceAppPermission> getDeviceAppPermissions(@Param("ids") Integer[] ids);
+
+    @Delete("DELETE FROM deviceAppPermissions WHERE deviceId = #{deviceId} AND applicationId = #{applicationId} " +
+            "AND packageName = #{packageName} AND permission = #{permission}")
+    int deleteDeviceAppPermission(DeviceAppPermission rule);
+
+    @Insert("INSERT INTO deviceAppPermissions(deviceId, applicationId, packageName, permission, state) " +
+            "VALUES (#{deviceId}, #{applicationId}, #{packageName}, #{permission}, #{state}) " +
+            "ON CONFLICT (deviceId, applicationId, permission) DO UPDATE SET state = EXCLUDED.state " +
+            "WHERE deviceAppPermissions.packageName = EXCLUDED.packageName")
+    int saveDeviceAppPermission(DeviceAppPermission rule);
+
+    @Select("SELECT detail FROM agentCommand WHERE deviceNumber = #{number} AND type = 'apps.permissions' " +
+            "AND status = 'done' ORDER BY id DESC LIMIT 1")
+    String latestPermissionScan(@Param("number") String number);
+
+    @Select("<script>SELECT id, number, customerId, configurationId, wipedAt FROM devices " +
+            "WHERE number = #{number} AND agentSecretHash IS NOT NULL <if test='lock'>FOR UPDATE</if></script>")
+    Device permissionDevice(@Param("number") String number, @Param("lock") boolean lock);
+
+    // Hold assignment, catalog and manifest stable from the version check until the edit commits.
+    @Select("SELECT id FROM configurations WHERE id = #{id} FOR SHARE")
+    Integer lockPermissionConfiguration(@Param("id") int id);
+
+    @Select("SELECT a.id FROM configurationApplications ca JOIN applications a ON a.id = ca.applicationId " +
+            "JOIN applicationVersions v ON v.id = ca.applicationVersionId AND v.applicationId = a.id " +
+            "WHERE ca.configurationId = #{id} ORDER BY a.id FOR SHARE OF ca, a, v")
+    List<Integer> lockPermissionAssignments(@Param("id") int id);
+
     /** Locks the devices' rows, in id order. @return the ids that exist, in that order */
     @Select({"SELECT id FROM devices WHERE id = ANY(" + IDS + ") ORDER BY id FOR UPDATE"})
     List<Integer> lockDevices(@Param("ids") Integer[] ids);

@@ -2,6 +2,29 @@
 
 Use **Devices → select a device → Permissions → Scan now** to inspect the Android user or profile in which the agent runs. Each profile reports separately. A scan covers all packages visible to the agent, including system services without launcher icons. The existing Apps tab and kiosk picker still list launchable apps.
 
+## Override a shared rule on one device
+
+Open **Devices → select a device → Permissions**. The managed list contains the apps set to **Install** in the
+device's current configuration. To edit, you need device editing rights and access to the device and configuration.
+The agent must report support for configuration and runtime permission management. Use the Device Owner registration.
+
+1. Find an app. **Configuration** shows the shared rule. An assigned APK with known permissions can be configured
+   before installation. If its manifest is unavailable, install the app and choose **Scan now**.
+2. Under **This device**, choose **Grant** or **Deny** and **Save**. This pins the choice even if it matches the
+   shared value today. For example, denying Camera on one phone leaves its microphone and every other phone alone.
+3. Check **Effective policy** and wait for a successful configuration sync. An unchanged effective value needs no
+   new sync. A change can reapply the whole configuration, including kiosk and Wi-Fi settings. An offline device or
+   an app installed by an earlier command may still use the previous policy until the device applies the new one.
+4. Select **Scan now** to verify actual access. **On device** is the last report and can predate your edit.
+
+Choose **Inherit** and **Save** to remove the device rule. The current shared value takes effect. With no shared
+rule the agent releases the policy and resumes its normal behavior. Android may keep a previous grant, and the
+agent may grant access automatically in kiosk or for an app it installed. Use **Deny** to require a refusal.
+
+Rules follow the same catalog app and package through APK updates and configuration changes. Removing **Install**
+or changing the package leaves an inactive rule you can clear. Restoring the same assignment reactivates it.
+Resolve duplicate assignments before adding rules. Deleting a device or catalog app deletes its rules.
+
 ## Reading a report
 
 The console shows the last successful report available in command history and its completion time. A device editor can request a scan or apply a change. Other viewers with access to that history can read the saved report. Search by application label, package name or permission. Clear **Show system apps** to hide system packages.
@@ -14,13 +37,18 @@ The console shows the last successful report available in command history and it
 
 A grant alone does not prove the app can use a resource. AppOps, foreground requirements and device settings such as the location switch can still restrict access. Special access such as drawing over other apps is outside this report.
 
-## Changing a permission
+## One-time changes
+
+For apps outside **Install**, changes use the last scan and a one-time command. To release an old one-time policy
+on an assigned app, clear competing rules first, wait for sync, scan again and select **Use Default once**.
 
 1. Find the package and permission. Check the profile and scan time before editing a system service.
 2. Choose **Grant**, **Deny** or **Default** and click **Apply**. Each command changes one permission or one location group on one device.
 3. Wait for the updated report. The agent checks the policy Android returned after the write and rescans the packages. If the command fails, scan again before retrying. A failed report can follow a successful policy change.
 
-**Default** removes the administrator override. The current grant may remain unchanged. Use **Deny** to explicitly revoke access. The agent protects its own permissions and rejects changes to rules held by the configuration. Edit those under **Configurations → Applications → Permissions**. Device changes do not edit the shared configuration. Reinstallation, kiosk restrictions or subsequent configuration changes can affect them.
+**Default** releases the one-time policy. The current grant may remain unchanged. The agent protects its own
+permissions and rejects one-time changes to managed permissions. Reinstallation, kiosk restrictions and subsequent
+configuration changes can affect one-time settings.
 
 ## Editing permissions in a shared configuration
 
@@ -28,7 +56,8 @@ Open **Configurations → select a configuration → Apps**. Find an app set to 
 
 Choose a policy in the row for each permission. For **Location**, choose the access mode and use **Precise location** when available. On a wide screen the switch sits beside the mode selector. On narrower screens it moves below the selector, and labels stack above the controls on phones.
 
-Review the devices using this configuration before choosing **Save and apply**. The configuration applies to all of them. To inspect a single device’s reported grants, open its **Permissions** tab and select **Scan now**.
+Review the devices using this configuration before choosing **Save and apply**. Each device inherits changes except
+where it has a pinned rule. To inspect its reported grants, open **Permissions** and select **Scan now**.
 
 ## Location
 
@@ -43,7 +72,11 @@ Open **Location** in the device report or the configuration editor. Search also 
 
 **Precise location** is available for apps requesting both coarse and fine location. Turn it off for approximate access. Apps with only one precision level use that level. A new grant defaults to approximate when both are available. **Custom settings** indicates an existing combination that does not match a mode. It stays unchanged until you choose a replacement.
 
-Choose **Apply** on a device or save the configuration. A direct device change requires a fresh report from an agent supporting protocol 1.18. If any member of the group is configured, edit the group in the configuration. Android applies the permissions individually. On failure the device command attempts to restore the previous state. Scan again to check the result.
+For an individual rule, **Save** changes the whole group. The server also pins a denial for any missing member,
+so a future APK adding background or precise access cannot inherit a grant. **Inherit** clears all three choices.
+Android applies them individually. If one fails, review the individual results and retry after correcting the cause.
+Scan again to check the result. A one-time **Apply** requires a fresh report from an agent supporting protocol 1.18
+and attempts to restore the previous state on failure.
 
 Profile owners on Android 12 and later can deny location but cannot force location grants. Android can reject changes to protected system packages. Verify the **On device** column after each change.
 
@@ -66,4 +99,6 @@ For example, to let a navigation app use accurate location only while in use, ch
 
 Protocol 1.17 adds [apps.permissions](../proto/registry.md) to the existing command queue. An empty request scans without writing. A change carries the package, permission and policy. The returned report contains package names, labels, system flags and runtime permission states. Treat command history as sensitive device inventory.
 
-Agents predating the scan command return `unsupported`. An agent that can scan but omits `locationModes: true` still supplies a readable report. The console enables grouped writes only after a supporting agent reports that flag. Protocol 1.18 adds this flag and the grouped request while preserving single-permission commands. Update the console and the agent in the target profile, then request a fresh scan. No database migration is required.
+Agents predating the scan command return `unsupported`. Protocol 1.18 adds `locationModes: true` for grouped one-time
+changes. Persistent rules use the existing `config.apply` section. The server stores device choices separately from
+configuration rules and reports. See [upgrade notes](UPGRADING.md#individual-app-permissions).

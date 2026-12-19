@@ -27,7 +27,10 @@ import com.hmdm.rest.json.agent.AgentEnrollRequest;
 import com.hmdm.rest.json.agent.AgentEnrollResponse;
 import com.hmdm.rest.json.agent.AgentProtocol;
 import com.hmdm.rest.json.agent.AgentTelemetryEvent;
+import com.hmdm.rest.json.agent.DesiredAppPermissions;
+import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.util.AgentCapabilityTokens;
+import com.hmdm.util.ConfigReconcileDecision;
 import com.hmdm.util.CryptoUtil;
 import com.hmdm.util.WindowLimiter;
 import com.hmdm.util.DesiredConfigBuilder;
@@ -56,11 +59,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import static com.hmdm.rest.resource.support.DevicePermissionPolicy.LOCATION_PERMISSIONS;
+
 /**
  * <p>Public-facing resource for the from-scratch Android agent v1 protocol. Mirrors
- * {@code proto/endpoints.md}. Command {@code type}/{@code payload} are entirely opaque: this
- * resource never switches on them. Delivery is gated only by capability-token set membership
- * (see {@link AgentCapabilityTokens}).</p>
+ * {@code proto/endpoints.md}. Delivery checks capabilities and revalidates pending policy changes.</p>
  */
 @Singleton
 @Path("/public/agent/v1")
@@ -598,6 +601,8 @@ public class AgentResource {
         commandDAO.touchLastUpdate(deviceNumber);
 
         List<AgentCommand> pending = commandDAO.listPending(deviceNumber);
+        String reportedRevision = appliedRevision;
+        boolean agentChanged = ConfigReconcileDecision.agentChanged(agentVersion, configAgentVersion);
         // Return to configured kiosk: the kiosk the configuration defines now, built once before any claim. A refusal
         // fails those rows with the reason; any other error (the database) holds them.
         String configuredKiosk = null;
@@ -614,6 +619,28 @@ public class AgentResource {
         List<com.hmdm.rest.json.agent.AgentCommand> commands = new ArrayList<>();
         for (AgentCommand stored : pending) {
             if (!AgentCapabilityTokens.isAllowed(stored.getRequiresCapability(), deviceTokens)) {
+                continue;
+            }
+            JsonNode change = permissionChange(stored);
+            if (DesiredConfigBuilder.COMMAND_TYPE.equals(stored.getType()) || change != null) {
+                try {
+                    AgentCommand claimed = configReconciler.withDeliveryPolicy(device, policy -> {
+                        if (change == null) {
+                            return policy == null ? null : configReconciler.claimConfig(stored, policy, deviceTokens,
+                                    reportedRevision, agentChanged, now);
+                        }
+                        if (policy != null && managesPermission(policy, change)) {
+                            refuse(stored.getDeviceNumber(), stored, "Managed permission: edit the policy instead", now);
+                            return null;
+                        }
+                        return commandDAO.claimCheckedForDelivery(stored, now, stored.getPayload());
+                    });
+                    if (claimed != null) commands.add(toWire(claimed));
+                } catch (DeviceGoneException e) {
+                    throw e;
+                } catch (RuntimeException e) {
+                    logger.warn("Policy command {} for device {} held back: {}", stored.getId(), deviceNumber, e.toString());
+                }
                 continue;
             }
             String read = stored.getPayload();
@@ -637,9 +664,7 @@ public class AgentResource {
                 if (configuredKiosk == null) continue;
                 stored.setPayload(configuredKiosk);
             }
-            // Atomically claim it so a concurrent check-in can't deliver the same command twice. A payload sent as
-            // stored is sent as claimed: a queued config.apply brought up to date since the read above
-            // (ConfigReconciler.refreshQueued) goes out as the row now holds it.
+            // Atomically claim it so a concurrent check-in can't deliver the same command twice.
             AgentCommand claimed = commandDAO.claimForDelivery(stored, now);
             if (claimed != null) {
                 if (Objects.equals(stored.getPayload(), read)) {
@@ -657,6 +682,26 @@ public class AgentResource {
         response.setResultsAccepted(resultsAccepted);
         response.setEventsAccepted(eventsAccepted);
         return Response.OK(response);
+    }
+
+    /** Empty apps.permissions requests only scan. A single or bulk write can predate the current rules. */
+    private static JsonNode permissionChange(AgentCommand command) {
+        if (!"apps.permissions".equals(command.getType())) return null;
+        JsonNode payload = parsePayload(command.getPayload());
+        return payload != null && payload.isObject() && payload.size() > 0 ? payload : null;
+    }
+
+    private static boolean managesPermission(DesiredConfig policy, JsonNode change) {
+        if (policy.getAppPermissions() == null) return false;
+        String pkg = change.path("pkg").asText();
+        for (DesiredAppPermissions app : policy.getAppPermissions()) {
+            if (!app.getPackageName().equals(pkg)) continue;
+            if (change.has("locationMode")) {
+                return app.getPermissions().keySet().stream().anyMatch(LOCATION_PERMISSIONS::contains);
+            }
+            return app.getPermissions().containsKey(change.path("permission").asText());
+        }
+        return false;
     }
 
     /**

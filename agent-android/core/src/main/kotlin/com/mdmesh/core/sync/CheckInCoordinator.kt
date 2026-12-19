@@ -286,47 +286,49 @@ class CheckInCoordinator @Inject constructor(
         // Before this batch runs: its installs are judged by what this server guarantees.
         installIntegrity.update(data.installIntegrity)
 
+        runCommands(data.commands) { progress ->
+            if (data.configProgress) {
+                reportProgress(authorization, AgentCheckInRequest(
+                    deviceId = deviceId, capabilities = matrix.capabilities, results = listOf(progress),
+                ))
+            }
+        }
+        return data.commands.isNotEmpty()
+    }
+
+    private suspend fun runCommands(commands: List<CommandEnvelope>, report: suspend (CommandResult) -> Unit) {
         // Every app the batch installs is on its way until its own install ends; the kiosk waits on its splash for one.
-        pendingInstalls.add(installPackages(data.commands))
+        val packages = installPackages(commands)
+        pendingInstalls.add(packages)
         var waiting: CommandEnvelope? = null
         try {
-            data.commands.forEachIndexed { i, command ->
+            commands.forEachIndexed { i, command ->
                 val result = dispatcher.dispatch(command)
                 // Saved one by one: a later command can end the process (an agent self-update does), and the results
                 // before it must still reach the server.
                 pending.add(listOf(result))
                 // Record each command outcome as a timeline event (flushed next cycle).
                 eventSink.record(EventType.COMMAND_RESULT, "${result.commandId}:${result.status}")
-                // Its install ended: installed, it opens; failed, the kiosk says it's missing, without waiting for the
-                // rest of the batch. Unless a later install in the batch names it too.
-                val later = installPackages(data.commands.subList(i + 1, data.commands.size)).toSet()
-                val installing = installPackages(listOf(command)).singleOrNull()
-                if (installing != null && installing !in later) pendingInstalls.remove(listOf(installing))
-                val config = waiting
                 if (command.type == DeviceAction.CONFIG_APPLY) {
                     waiting = command.takeIf { result.waitsForInstall() }
-                } else if (config != null && installing != null &&
-                    (result.status == CommandStatus.DONE || installing !in later)
-                ) {
-                    dispatcher.rerun(config, installing)?.let { updated ->
-                        // Persist before the next install can replace the agent or block for minutes.
-                        pending.addNow(updated)
-                        if (!updated.waitsForInstall()) waiting = null
-                        if (data.configProgress) {
-                            val progress = if (waiting == null) updated else updated.copy(status = CommandStatus.ACCEPTED)
-                            reportProgress(authorization, AgentCheckInRequest(
-                                deviceId = deviceId, capabilities = matrix.capabilities, results = listOf(progress),
-                            ))
-                        }
-                    }
                 }
+                val installing = installPackages(listOf(command)).singleOrNull() ?: return@forEachIndexed
+                // The kiosk stops waiting after the last install of this package, successful or not.
+                val last = installing !in installPackages(commands.subList(i + 1, commands.size))
+                if (last) pendingInstalls.remove(listOf(installing))
+                if (!last && result.status != CommandStatus.DONE) return@forEachIndexed
+                val config = waiting ?: return@forEachIndexed
+                val updated = dispatcher.rerun(config, installing) ?: return@forEachIndexed
+                // Persist before the next install can replace the agent or block for minutes.
+                pending.addNow(updated)
+                if (!updated.waitsForInstall()) waiting = null
+                report(if (waiting == null) updated else updated.copy(status = CommandStatus.ACCEPTED))
             }
             // A malformed or skipped install may have left a rule unresolved.
             waiting?.let { dispatcher.rerun(it) }?.let { pending.addNow(it) }
         } finally {
-            pendingInstalls.remove(installPackages(data.commands))
+            pendingInstalls.remove(packages)
         }
-        return data.commands.isNotEmpty()
     }
 }
 

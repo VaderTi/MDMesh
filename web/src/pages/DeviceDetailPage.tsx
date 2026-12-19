@@ -465,6 +465,7 @@ export function DeviceDetailPage() {
      Self-scheduling and never overlapping; every answer is dropped once the page shows another device. A refresh
      (after an action) runs the next round now, or right after the one in flight. Paused while the tab is hidden. */
   const kickRef = useRef<() => void>(() => undefined);
+  const configStatusGeneration = useRef(0);
   useEffect(() => {
     if (!number) return;
     let on = true;
@@ -474,6 +475,7 @@ export function DeviceDetailPage() {
     const run = async () => {
       running = true;
       clearTimeout(t);
+      const generation = configStatusGeneration.current;
       await Promise.all([
         getTelemetry(number)
           .then((v) => {
@@ -492,7 +494,7 @@ export function DeviceDetailPage() {
           .catch(() => undefined),
         getConfigStatus(number)
           .then((v) => {
-            if (!on) return;
+            if (!on || generation !== configStatusGeneration.current) return;
             setCfgStatus(v);
             setCfgLoaded(true);
           })
@@ -544,6 +546,13 @@ export function DeviceDetailPage() {
     };
   }, [number]);
   const refresh = useCallback(() => kickRef.current(), []);
+  function permissionsSaved() {
+    // The next poll must start after the write. A quick undo can restore the old revision.
+    configStatusGeneration.current++;
+    setCfgStatus(null);
+    setCfgLoaded(false);
+    refresh();
+  }
 
   /* ---- location history: reloaded on every new state report, and on demand ---- */
   const loadFixes = useCallback(async () => {
@@ -1166,7 +1175,9 @@ export function DeviceDetailPage() {
           </>
         ),
         telemetry: <TelemetryTab telemetry={tele} loaded={teleLoaded} reportedAt={ds?.telemetryAt ?? ds?.updatedAt} waitsForSetup={waitsForSetup} />,
-        permissions: <DevicePermissions key={device.number} history={history} canEdit={canEdit && !wiped} queue={queue} />,
+        permissions: <DevicePermissions key={device.number} number={device.number} history={history}
+          canEdit={canEdit && !wiped} queue={queue} status={cfgStatus} refresh={permissionsSaved}
+          retry={canEdit && !wiped && !busy ? () => void retryApply() : undefined} />,
         apps: (
           <AppsTab
             number={device.number}

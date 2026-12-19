@@ -1080,13 +1080,17 @@ class CheckInCoordinatorTest {
         val savedKiosk = InMemoryKioskStateStore()
         val config = InMemoryConfigStateStore()
         val camera = Toggle("camera")
+        val applied = mutableListOf<Pair<String, String>>()
         private val installed = mutableSetOf<String>()
         private val kiosk = KioskApplier(
             controller, savedKiosk, FakeHome(), ComponentName("com.mdmesh.agent", "b"),
         ) { false }
         private val permissions = object : AppRuntimePermissions {
-            override fun set(packageName: String, permission: String, state: String) =
-                if (packageName in installed) AppPermissionOutcome.Applied else AppPermissionOutcome.NotInstalled
+            override fun set(packageName: String, permission: String, state: String): AppPermissionOutcome {
+                if (packageName !in installed) return AppPermissionOutcome.NotInstalled
+                applied += packageName to state
+                return AppPermissionOutcome.Applied
+            }
         }
         private val applier = ConfigApplier(
             { ResolvedToggles(mapOf(camera.capabilityKey to camera)) }, kiosk, {}, config,
@@ -1096,7 +1100,9 @@ class CheckInCoordinatorTest {
             override val type = "app.install"
             override suspend fun handle(command: CommandEnvelope): CommandResult {
                 if (installFails) return CommandResults.failed(command, "apk fetch failed: timeout")
-                installed += installPackages(listOf(command)).single()
+                val pkg = installPackages(listOf(command)).single()
+                installed += pkg
+                applier.applyAfterInstall(pkg)
                 return CommandResults.done(command)
             }
         }
@@ -1169,10 +1175,12 @@ class CheckInCoordinatorTest {
         }
 
     @Test fun `progress resolves each app before another install and keeps the final ack`() = runTest {
-        val doc = waitingDoc().copy(appPermissions = listOf("com.a", "com.b").map {
-            ConfigAppPermissions(it, mapOf(CAMERA to "grant"))
-        })
+        val doc = waitingDoc().copy(appPermissions = listOf(
+            ConfigAppPermissions("com.a", mapOf(CAMERA to "deny")),
+            ConfigAppPermissions("com.b", mapOf(CAMERA to "grant")),
+        ))
         val device = WaitingBatch(this, doc, listOf(cmd("3", "app.install", "com.b")), progress = true)
+        device.config.save(waitingDoc(revision = "shared"))
         val reports = mutableListOf<Map<String, String>>()
         device.api.onProgress = { auth, request ->
             assertEquals("Bearer sek-1", auth)
@@ -1191,6 +1199,7 @@ class CheckInCoordinatorTest {
         }
         val reported = device.run()
         assertEquals(2, reports.size)
+        assertEquals(listOf("com.a" to "deny", "com.b" to "grant"), device.applied)
         assertEquals(ConfigOutcome.APPLIED, reports.first()["appPermissions.com.a.$CAMERA"])
         assertEquals(AppPermissionsSection.INSTALL_PENDING, reports.first()["appPermissions.com.b.$CAMERA"])
         assertEquals(ConfigOutcome.APPLIED, reports.last()["appPermissions.com.b.$CAMERA"])

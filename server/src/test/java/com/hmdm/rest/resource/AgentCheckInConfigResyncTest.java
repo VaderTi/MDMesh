@@ -9,6 +9,7 @@ import com.hmdm.persistence.domain.AgentCommand;
 import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.Configuration;
 import com.hmdm.persistence.domain.Device;
+import com.hmdm.persistence.domain.DeviceAppPermission;
 import com.hmdm.persistence.domain.DeviceState;
 import com.hmdm.persistence.domain.ManagedAppPermission;
 import com.hmdm.rest.json.Response;
@@ -56,12 +57,24 @@ public class AgentCheckInConfigResyncTest {
         Device device;
         Configuration configuration;
         List<Application> apps = new ArrayList<>();
+        List<DeviceAppPermission> overrides = new ArrayList<>();
+        boolean overridesReadFails;
 
         FakeUnsecureDAO() {
             super(null, null, null, null, null, null, null, null, null, null, null, null, null, null, "/tmp", 0, "x");
         }
 
         @Override public Device getDeviceByNumber(String number) { return NUMBER.equals(number) ? device : null; }
+        @Override public Device getDeviceById(Integer id) {
+            assertEquals(true, inSnapshot);
+            return device.getId().equals(id) ? device : null;
+        }
+        @Override public List<DeviceAppPermission> getDeviceAppPermissions(Integer id) {
+            assertEquals(true, inSnapshot);
+            assertEquals(device.getId(), id);
+            if (overridesReadFails) throw new org.apache.ibatis.exceptions.PersistenceException("connection lost");
+            return overrides;
+        }
         /** Set to make reading the configuration fail like a lost database connection. */
         boolean configurationReadFails;
         int configurationReads;
@@ -76,6 +89,9 @@ public class AgentCheckInConfigResyncTest {
         private Runnable committedDuringSnapshot;
         private boolean inSnapshot;
 
+        @Override public <T> T withLockedPolicy(String number, java.util.function.Function<Device, T> work) {
+            return inOneSnapshot(() -> work.apply(getDeviceByNumber(number)));
+        }
         @Override public <T> T inOneSnapshot(java.util.function.Supplier<T> reads) {
             inSnapshot = true;
             try {
@@ -96,7 +112,7 @@ public class AgentCheckInConfigResyncTest {
             return apps;
         }
         @Override public List<ManagedAppPermission> getManagedAppPermissions(Integer configurationId) {
-            return Collections.emptyList();
+            return configuration.getManagedAppPermissions();
         }
         @Override public List<Application> getPlainConfigurationApplications(Integer customerId, Integer id) {
             return apps;
@@ -278,10 +294,30 @@ public class AgentCheckInConfigResyncTest {
         }
         /** Runs once, just before the next claim: what another request does between a check-in's read and claim. */
         Runnable beforeClaim;
-        @Override public AgentCommand claimForDelivery(Integer id, Long at) {
+        private void runBeforeClaim() {
             Runnable hook = beforeClaim;
             beforeClaim = null;
             if (hook != null) hook.run();
+        }
+        @Override protected AgentCommand claimChecked(AgentCommand command, long at, String payload) {
+            runBeforeClaim();
+            AgentCommand row = commands.get(command.getId() - 1);
+            if (!"pending".equals(row.getStatus()) || !java.util.Objects.equals(command.getPayload(), row.getPayload())) {
+                return null;
+            }
+            row.setPayload(payload);
+            return claimForDelivery(command.getId(), at);
+        }
+        @Override public void supersedeConfig(AgentCommand command, long now) {
+            AgentCommand row = commands.get(command.getId() - 1);
+            if ("pending".equals(row.getStatus()) && java.util.Objects.equals(command.getPayload(), row.getPayload())) {
+                row.setStatus("expired");
+                row.setCompletedAt(now);
+                row.setDetail(ConfigReconcileDecision.SUPERSEDED_DETAIL);
+            }
+        }
+        @Override public AgentCommand claimForDelivery(Integer id, Long at) {
+            runBeforeClaim();
             AgentCommand c = commands.get(id - 1);
             if (!"pending".equals(c.getStatus())) return null;
             c.setStatus("delivered");
@@ -446,6 +482,7 @@ public class AgentCheckInConfigResyncTest {
     public void setUp() {
         unsecureDAO = new FakeUnsecureDAO();
         Device device = new Device();
+        device.setId(7);
         device.setNumber(NUMBER);
         device.setCustomerId(1);
         device.setConfigurationId(3);
@@ -614,6 +651,115 @@ public class AgentCheckInConfigResyncTest {
 
     private ConfigReconciler.Retry retry() {
         return reconciler.retryNow(unsecureDAO.device, System.currentTimeMillis());
+    }
+
+    private static final String CAMERA_APP = "org.example.camera";
+    private static final String CAMERA = "android.permission.CAMERA";
+
+    private void assignCamera() {
+        Application app = installed(CAMERA_APP);
+        app.setId(9);
+        unsecureDAO.apps.add(app);
+    }
+
+    private DeviceAppPermission deny(String name) {
+        DeviceAppPermission rule = new DeviceAppPermission();
+        rule.setDeviceId(unsecureDAO.device.getId());
+        rule.setApplicationId(9);
+        rule.setPackageName(CAMERA_APP);
+        rule.setPermission(name);
+        rule.setState("deny");
+        return rule;
+    }
+
+    @Test
+    public void device_permission_overrides_the_shared_rule_until_reset_and_then_tracks_the_latest_base() throws Exception {
+        assignCamera();
+        ManagedAppPermission shared = deny(CAMERA);
+        shared.setState("grant");
+        unsecureDAO.configuration.setManagedAppPermissions(Collections.singletonList(shared));
+        String base = revisionOf(checkIn("0.5.0", null).get(0));
+        assertEquals(0, checkIn("0.5.0", base).size());
+        unsecureDAO.overrides.add(deny(CAMERA));
+        assertEquals(ConfigReconciler.Retry.QUEUED, retry());
+        com.hmdm.rest.json.agent.AgentCommand command = checkIn("0.5.0", base).get(0);
+        String overridden = revisionOf(command);
+        assertNotEquals(base, overridden);
+        assertEquals("deny", command.getPayload().path("appPermissions").get(0).path("permissions").path(CAMERA).asText());
+        assertEquals(overridden, reconciler.statusDocument(unsecureDAO.device).getRevision());
+        assertEquals(0, checkIn("0.5.0", overridden).size());
+        shared.setState("deny");
+        assertEquals(0, checkIn("0.5.0", overridden).size());
+        shared.setState("grant");
+        assertEquals(0, checkIn("0.5.0", overridden).size());
+        unsecureDAO.overrides.clear();
+        assertEquals(base, revisionOf(checkIn("0.5.0", overridden).get(0)));
+        unsecureDAO.configuration.setManagedAppPermissions(Collections.emptyList());
+        command = checkIn("0.5.0", base).get(0);
+        assertEquals("[]", command.getPayload().path("appPermissions").toString());
+    }
+
+    @Test
+    public void undo_before_delivery_ends_the_pending_command_without_delivering_or_delaying_a_later_edit() throws Exception {
+        assignCamera();
+        checkIn("0.5.0", revision);
+        unsecureDAO.overrides.add(deny(CAMERA));
+        assertEquals(ConfigReconciler.Retry.QUEUED, retry());
+        AgentCommand pending = commandDAO.commands.get(0);
+        unsecureDAO.overrides.clear();
+        assertEquals(0, checkIn("0.5.0", revision).size());
+        assertEquals("expired", pending.getStatus());
+        assertEquals(ConfigReconcileDecision.SUPERSEDED_DETAIL, pending.getDetail());
+        assertNull(pending.getDeliveredAt());
+        unsecureDAO.overrides.add(deny(CAMERA));
+        assertEquals(ConfigReconcileDecision.revisionOf(pending), revisionOf(checkIn("0.5.0", revision).get(0)));
+    }
+
+    @Test
+    public void a_failed_policy_read_holds_pending_writes_but_allows_scans_and_other_commands() throws Exception {
+        assignCamera();
+        checkIn("0.5.0", revision);
+        unsecureDAO.overrides.add(deny(CAMERA));
+        assertEquals(ConfigReconciler.Retry.QUEUED, retry());
+        AgentCommand write = queue("apps.permissions");
+        write.setPayload("{\"pkg\":\"org.example.camera\",\"permission\":\"android.permission.CAMERA\",\"state\":\"grant\"}");
+        queue("apps.permissions").setPayload("{}");
+        queue("ring");
+        unsecureDAO.overridesReadFails = true;
+        List<com.hmdm.rest.json.agent.AgentCommand> got = checkIn("0.5.0", revision);
+        assertEquals(2, got.size());
+        assertEquals("{}", got.get(0).getPayload().toString());
+        assertEquals("ring", got.get(1).getType());
+        assertEquals("pending", commandDAO.commands.get(0).getStatus());
+        assertEquals("pending", write.getStatus());
+        unsecureDAO.overridesReadFails = false;
+        got = checkIn("0.5.0", revision);
+        assertEquals(1, got.size());
+        assertEquals("config.apply", got.get(0).getType());
+        assertEquals("failed", write.getStatus());
+    }
+
+    @Test
+    public void older_agent_cannot_override_managed_location_with_a_delayed_group_command() throws Exception {
+        assignCamera();
+        agentCaps = "{\"device\":[\"configApply\"]}";
+        AgentCommand group = queue("apps.permissions");
+        group.setPayload("{\"pkg\":\"org.example.camera\",\"locationMode\":\"foreground\",\"precise\":false,"
+                + "\"permissions\":[\"android.permission.ACCESS_COARSE_LOCATION\"]}");
+        AgentCommand other = queue("apps.permissions");
+        other.setPayload("{\"pkg\":\"org.example.camera\",\"permission\":\"android.permission.ACCESS_MEDIA_LOCATION\","
+                + "\"state\":\"default\"}");
+        unsecureDAO.overrides.add(deny("android.permission.ACCESS_COARSE_LOCATION"));
+        List<com.hmdm.rest.json.agent.AgentCommand> sent = checkIn("0.5.0", null);
+        assertEquals(2, sent.size());
+        assertEquals("failed", group.getStatus());
+        assertEquals("delivered", other.getStatus());
+        com.hmdm.rest.json.agent.AgentCommand apply = ofType(sent, "config.apply");
+        assertEquals(false, apply.getPayload().has("appPermissions"));
+        assertEquals(0, checkIn("0.5.0", revisionOf(apply)).size());
+        assertEquals(ConfigReconciler.Retry.APP_PERMISSIONS_UNSUPPORTED, retry());
+        agentCaps = CAPS;
+        assertEquals(1, checkIn("0.5.0", revisionOf(apply)).get(0).getPayload().path("appPermissions").size());
     }
 
     @Test
@@ -1266,7 +1412,7 @@ public class AgentCheckInConfigResyncTest {
     }
 
     @Test
-    public void a_config_apply_brought_up_to_date_between_the_read_and_the_claim_is_sent_as_claimed() throws Exception {
+    public void a_config_apply_replaced_between_validation_and_claim_waits_for_validation_again() throws Exception {
         checkIn("0.5.0", null);
         assertEquals(0, checkIn("0.5.0", revision).size()); // applied, in sync
         String queued = changeConfiguration();
@@ -1282,6 +1428,9 @@ public class AgentCheckInConfigResyncTest {
         String latest = DesiredConfigBuilder.build(unsecureDAO.configuration, Collections.<Application>emptyList(),
                 NO_CONTRIBUTORS).getRevision();
         assertNotEquals(queued, latest);
+        assertEquals("a concurrent replacement was never validated by this check-in", 0, got.size());
+        assertEquals("pending", commandDAO.commands.get(1).getStatus());
+        got = checkIn("0.5.0", revision);
         assertEquals(1, got.size());
         assertEquals("the device gets the payload the claim took, the one the command history shows",
                 latest, revisionOf(got.get(0)));

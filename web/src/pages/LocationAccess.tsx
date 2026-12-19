@@ -10,6 +10,7 @@ export const isLocation = (name: string) => [coarse, fine, background].includes(
 export const locationMessages = defineMessages({
   title: { id: 'device.locationAccess.title', defaultMessage: 'Location' },
   default: { id: 'device.locationAccess.default', defaultMessage: 'Default' },
+  inherit: { id: 'device.permissions.inherit', defaultMessage: 'Inherit' },
   deny: { id: 'device.locationAccess.deny', defaultMessage: 'Don’t allow' },
   foreground: { id: 'device.locationAccess.foreground', defaultMessage: 'While using the app' },
   always: { id: 'device.locationAccess.always', defaultMessage: 'Allow all the time' },
@@ -51,29 +52,32 @@ export function locationSummary(intl: IntlShape, access: Access, actual = false)
     : mode;
 }
 
-export function LocationAccess({ names, value, disabled, onChange, label }: {
+export function LocationAccess({ names, value, disabled, onChange, label, inherit = false }: {
   names: string[];
   value: Access;
   disabled: boolean;
   onChange: (choice: Choice) => void;
   label?: string;
+  /** The device editor removes an override to follow the configuration. */
+  inherit?: boolean;
 }) {
   const intl = useIntl();
   const canAllow = names.includes(coarse) || names.includes(fine);
   const both = names.includes(coarse) && names.includes(fine);
   const precision = intl.formatMessage(locationMessages.precise);
   const named = (text: string) => label ? label + ' · ' + text : text;
+  const reset = inherit ? 'inherit' : 'default';
   return <div className="v2-location-access">
-    <Select size="sm" aria-label={named(intl.formatMessage(locationMessages.title))} value={value.mode}
+    <Select size="sm" aria-label={named(intl.formatMessage(locationMessages.title))} value={value.mode === 'default' ? reset : value.mode}
       disabled={disabled} onChange={e => {
-        const mode = e.target.value as Mode;
+        const mode = e.target.value === reset ? 'default' : e.target.value as Mode;
         onChange({ mode, precise: allowed(mode) && names.includes(fine) && (!both || value.precise) });
       }}>
       {value.mode === 'mixed' && <option disabled value="mixed">{intl.formatMessage(locationMessages.mixed)}</option>}
       {canAllow && names.includes(background) && <option value="always">{intl.formatMessage(locationMessages.always)}</option>}
       {canAllow && <option value="foreground">{intl.formatMessage(locationMessages.foreground)}</option>}
       <option value="deny" disabled={!names.length}>{intl.formatMessage(locationMessages.deny)}</option>
-      <option value="default">{intl.formatMessage(locationMessages.default)}</option>
+      <option value={reset}>{intl.formatMessage(locationMessages[reset])}</option>
     </Select>
     {both && <div className="v2-location-access__precision">
       <span>{precision}</span>

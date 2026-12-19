@@ -192,6 +192,7 @@
 
     <select id="getPlainConfigurationAppsOptimized" resultType="Application">
         SELECT applications.id, applications.name, applications.pkg, applications.runAfterInstall, applications.runAtBoot,
+               EXISTS (SELECT 1 FROM customers c WHERE c.id = applications.customerId AND c.master) AS commonApplication,
                applications.type, applications.iconText, applications.iconId,
                applicationVersions.version, applicationVersions.url, applicationVersions.requestedPermissions,
                configurationApplications.applicationVersionId AS usedVersionId,

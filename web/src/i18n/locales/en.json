@@ -285,6 +285,9 @@
   "device.permissions.access": {
     "defaultMessage": "On device"
   },
+  "device.permissions.agent": {
+    "defaultMessage": "Protected"
+  },
   "device.permissions.allowed": {
     "defaultMessage": "Allowed"
   },
@@ -294,11 +297,17 @@
   "device.permissions.apply": {
     "defaultMessage": "Apply"
   },
+  "device.permissions.applying": {
+    "defaultMessage": "Applying configuration…"
+  },
   "device.permissions.background": {
     "defaultMessage": "Background location"
   },
-  "device.permissions.config": {
-    "defaultMessage": "· Configuration"
+  "device.permissions.configuration": {
+    "defaultMessage": "Configuration"
+  },
+  "device.permissions.conflict": {
+    "defaultMessage": "Resolve the conflicting app assignments first."
   },
   "device.permissions.count": {
     "defaultMessage": "{apps} apps · {rows} rows"
@@ -309,8 +318,20 @@
   "device.permissions.deny": {
     "defaultMessage": "Deny"
   },
+  "device.permissions.device": {
+    "defaultMessage": "This device"
+  },
+  "device.permissions.drift": {
+    "defaultMessage": "Location requests differ. Check the app version and scan again."
+  },
+  "device.permissions.effective": {
+    "defaultMessage": "Effective policy"
+  },
   "device.permissions.empty": {
     "defaultMessage": "No permission scan yet."
+  },
+  "device.permissions.failed": {
+    "defaultMessage": "The configuration did not fully apply. Check the permission results below."
   },
   "device.permissions.grant": {
     "defaultMessage": "Grant"
@@ -318,8 +339,26 @@
   "device.permissions.hint": {
     "defaultMessage": "App, package or permission"
   },
+  "device.permissions.inSync": {
+    "defaultMessage": "Configuration in sync. Scan again to check actual access."
+  },
+  "device.permissions.inactive": {
+    "defaultMessage": "Inactive · no matching Install assignment"
+  },
+  "device.permissions.inherit": {
+    "defaultMessage": "Inherit"
+  },
   "device.permissions.invalid": {
     "defaultMessage": "Invalid permission report. Scan again."
+  },
+  "device.permissions.kiosk": {
+    "defaultMessage": "Kiosk mode may restart."
+  },
+  "device.permissions.lastScan": {
+    "defaultMessage": "Last scan"
+  },
+  "device.permissions.managed": {
+    "defaultMessage": "· Managed"
   },
   "device.permissions.next": {
     "defaultMessage": "Next"
@@ -327,20 +366,53 @@
   "device.permissions.noMatch": {
     "defaultMessage": "No matching apps or permissions"
   },
+  "device.permissions.noMetadata": {
+    "defaultMessage": "No known permissions. Scan the device after installation."
+  },
   "device.permissions.none": {
     "defaultMessage": "None requested"
   },
+  "device.permissions.once": {
+    "defaultMessage": "Admin policy · one-time changes"
+  },
   "device.permissions.permission": {
     "defaultMessage": "Runtime permission"
-  },
-  "device.permissions.policy": {
-    "defaultMessage": "Admin policy"
   },
   "device.permissions.previous": {
     "defaultMessage": "Previous"
   },
   "device.permissions.protected": {
     "defaultMessage": "· Protected"
+  },
+  "device.permissions.reapply": {
+    "defaultMessage": "Changing the effective policy reapplies the entire configuration."
+  },
+  "device.permissions.refused": {
+    "defaultMessage": "Check the current assignment, permission and your access before retrying."
+  },
+  "device.permissions.release": {
+    "defaultMessage": "Use Default once"
+  },
+  "device.permissions.reported": {
+    "defaultMessage": "Admin policy · {policy}"
+  },
+  "device.permissions.restricted": {
+    "defaultMessage": "The shared configuration is restricted. Only scan results are shown."
+  },
+  "device.permissions.retry": {
+    "defaultMessage": "Retry apply"
+  },
+  "device.permissions.rules": {
+    "defaultMessage": "App permission rules"
+  },
+  "device.permissions.save": {
+    "defaultMessage": "Save"
+  },
+  "device.permissions.saveError": {
+    "defaultMessage": "Could not save permissions for {number}"
+  },
+  "device.permissions.saved": {
+    "defaultMessage": "Permissions saved for {number}"
   },
   "device.permissions.scan": {
     "defaultMessage": "Scan now"
@@ -351,11 +423,17 @@
   "device.permissions.show": {
     "defaultMessage": "Show system apps"
   },
+  "device.permissions.stale": {
+    "defaultMessage": "The rules changed. Review the latest settings and try again."
+  },
   "device.permissions.standard": {
     "defaultMessage": "Default"
   },
   "device.permissions.subtitle": {
-    "defaultMessage": "Runtime grants in this Android profile. Default releases the policy and may leave access unchanged."
+    "defaultMessage": "Inherit follows the shared configuration. Default releases the policy and may leave access unchanged. Choose Deny to block access."
+  },
+  "device.permissions.sync": {
+    "defaultMessage": "The device will apply the configuration at check-in. Scan again afterwards to verify access."
   },
   "device.permissions.system": {
     "defaultMessage": "· System"
@@ -363,14 +441,29 @@
   "device.permissions.title": {
     "defaultMessage": "App permissions"
   },
+  "device.permissions.unavailable": {
+    "defaultMessage": "Could not load permission rules. Changes are paused until the next successful refresh."
+  },
+  "device.permissions.unchanged": {
+    "defaultMessage": "The effective policy is unchanged."
+  },
   "device.permissions.unknown": {
     "defaultMessage": "Unknown"
+  },
+  "device.permissions.unsupported": {
+    "defaultMessage": "This agent has not reported support for app permission rules."
   },
   "device.permissions.update": {
     "defaultMessage": "Update the Android agent to scan permissions."
   },
   "device.permissions.wait": {
     "defaultMessage": "Waiting for the device…"
+  },
+  "device.permissions.waiting": {
+    "defaultMessage": "Waiting for configuration sync."
+  },
+  "device.permissions.wifi": {
+    "defaultMessage": "Wi-Fi may turn off."
   },
   "device.retryApply.appAccessUnsupported": {
     "defaultMessage": "The device agent cannot suspend apps outside the allowlist. Sending the configuration again changes nothing; update the agent."

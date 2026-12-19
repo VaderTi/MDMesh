@@ -372,6 +372,25 @@ public class UnsecureDAO {
         return this.configurationMapper.getManagedAppPermissions(configurationId);
     }
 
+    public List<DeviceAppPermission> getDeviceAppPermissions(Integer deviceId) {
+        return getDeviceAppPermissionsForDevices(new Integer[]{deviceId});
+    }
+
+    public List<DeviceAppPermission> getDeviceAppPermissionsForDevices(Integer[] deviceIds) {
+        return deviceIds.length == 0 ? Collections.emptyList() : deviceMapper.getDeviceAppPermissions(deviceIds);
+    }
+
+    /** Serialize console edits with the final policy check and command claim, always locking the device first. */
+    @Transactional
+    public <T> T withLockedPolicy(String number, Function<Device, T> work) {
+        Device device = deviceMapper.permissionDevice(number, true);
+        if (device != null && device.getConfigurationId() != null) {
+            deviceMapper.lockPermissionConfiguration(device.getConfigurationId());
+            deviceMapper.lockPermissionAssignments(device.getConfigurationId());
+        }
+        return work.apply(device);
+    }
+
     /**
      * Runs {@code reads} in one read-only REPEATABLE READ transaction, so a save that commits meanwhile is seen by all
      * of them or by none. SET TRANSACTION rather than {@code @Transactional(isolation)}: that one changes the pooled

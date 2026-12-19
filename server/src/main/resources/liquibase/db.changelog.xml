@@ -3479,4 +3479,21 @@
         </rollback>
     </changeSet>
 
+    <changeSet id="26.12.19-deviceAppPermissions" author="mdmesh" context="common">
+        <comment>Device overrides survive version changes. The package at save time prevents retargeting a rule.</comment>
+        <sql>
+            CREATE TABLE deviceAppPermissions (
+                deviceId INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+                applicationId INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+                packageName TEXT NOT NULL,
+                permission VARCHAR(128) NOT NULL,
+                state VARCHAR(8) NOT NULL CHECK (state IN ('grant', 'deny')),
+                PRIMARY KEY (deviceId, applicationId, permission),
+                UNIQUE (deviceId, packageName, permission)
+            );
+            CREATE INDEX deviceAppPermissions_application_idx ON deviceAppPermissions (applicationId);
+        </sql>
+        <rollback>DROP TABLE deviceAppPermissions;</rollback>
+    </changeSet>
+
 </databaseChangeLog>

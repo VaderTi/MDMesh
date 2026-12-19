@@ -66,17 +66,21 @@ class LocationChangeTest {
         assertEquals(original, actual)
     }
 
-    @Test fun configurationAndPostInstallReplayOrderLocationGrantsAndDenials() {
-        val writes = mutableListOf<String>()
+    private fun recordingSection(writes: MutableList<String>): AppPermissionsSection {
         val writer = object : AppRuntimePermissions {
             override fun set(packageName: String, permission: String, state: String): AppPermissionOutcome {
                 writes += permission
                 return AppPermissionOutcome.Applied
             }
         }
-        val section = AppPermissionsSection(
+        return AppPermissionsSection(
             InMemoryConfigStateStore(), writer, PermissionGrantLock(), PendingInstalls(),
         )
+    }
+
+    @Test fun configurationAndPostInstallReplayOrderLocationGrantsAndDenials() {
+        val writes = mutableListOf<String>()
+        val section = recordingSection(writes)
         for (state in listOf("grant", "deny")) {
             val rules = ConfigAppPermissions(pkg, names.associateWith { state }.toSortedMap())
             val doc = ConfigApplyPayload(revision = state, appPermissions = listOf(rules))
@@ -86,5 +90,19 @@ class LocationChangeTest {
             assertEquals(expected + expected, writes)
             writes.clear()
         }
+    }
+
+    @Test fun inheritedPartialLocationPolicyReleasesBackgroundBeforeFine() {
+        val writes = mutableListOf<String>()
+        val section = recordingSection(writes)
+        fun apply(revision: String, names: List<String>) {
+            val rules = ConfigAppPermissions(pkg, names.associateWith { "grant" })
+            val doc = ConfigApplyPayload(revision, appPermissions = listOf(rules))
+            section.apply(SectionRun(doc, emptyList(), emptySet(), mutableMapOf()))
+        }
+        apply("device", names)
+        writes.clear()
+        apply("inherited", listOf(COARSE))
+        assertEquals(listOf(COARSE, BACKGROUND, FINE), writes)
     }
 }

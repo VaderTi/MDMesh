@@ -27,7 +27,7 @@ internal data class LocationChange(
         require(names.isNotEmpty() && names.size == permissions.size && names == permissions.toSet()) {
             "Location permissions changed. Scan again."
         }
-        require(names.none { (pkg to it) in managed }) { "Edit location in the configuration" }
+        require(names.none { (pkg to it) in managed }) { "Edit location on the device or in its configuration" }
         require(locationMode in setOf("default", "deny", "foreground", "always")) { "Invalid location mode" }
         if (locationMode == "always") require(BACKGROUND in names) { "Background location not requested" }
         if (locationMode in setOf("always", "foreground")) {

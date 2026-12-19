@@ -10,6 +10,7 @@ import lombok.Setter;
 @Getter
 @Setter
 public class DeviceSyncRow {
+    private Integer deviceId;
     private String deviceNumber;
     private Integer configurationId;
     private String capabilitiesJson;

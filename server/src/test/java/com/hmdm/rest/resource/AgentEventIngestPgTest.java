@@ -626,6 +626,33 @@ public class AgentEventIngestPgTest {
     }
 
     @Test
+    public void aCheckedConfigClaimOrCancellationCannotConsumeAReplacement() throws Exception {
+        AgentCommandDAO dao = injector.getInstance(AgentCommandDAO.class);
+        AgentCommand cmd = new AgentCommand();
+        cmd.setDeviceNumber(AgentCheckInLimitsTest.DEVICE);
+        cmd.setType("config.apply");
+        cmd.setPayload("{\"revision\":\"r1\"}");
+        cmd.setStatus("pending");
+        cmd.setCreatedAt(System.currentTimeMillis());
+        dao.insert(cmd);
+        String updated = "{\"revision\":\"r2\"}";
+        assertTrue(dao.refreshPending(cmd.getDeviceNumber(), cmd.getType(), updated));
+        dao.supersedeConfig(cmd, 1L);
+        assertNull(dao.claimCheckedForDelivery(cmd, 2L, cmd.getPayload()));
+        assertEquals("pending", commandValue("status", cmd));
+
+        cmd.setPayload(updated);
+        String checked = "{\"revision\":\"r3\"}";
+        AgentCommand claimed = dao.claimCheckedForDelivery(cmd, 3L, checked);
+        assertEquals(checked, claimed.getPayload());
+        assertEquals(checked, commandValue("payload", cmd));
+        cmd.setPayload(checked);
+        dao.supersedeConfig(cmd, 4L);
+        assertEquals("delivered", commandValue("status", cmd));
+        assertEquals("3", commandValue("deliveredAt", cmd));
+    }
+
+    @Test
     public void theClaimHandsOutThePayloadTheRowHoldsAndClaimsItOnce() throws Exception {
         AgentCommandDAO dao = injector.getInstance(AgentCommandDAO.class);
         AgentCommand cmd = new AgentCommand();

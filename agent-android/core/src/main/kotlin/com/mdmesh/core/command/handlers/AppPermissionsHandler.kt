@@ -1,18 +1,17 @@
 package com.mdmesh.core.command.handlers
 
-import android.Manifest.permission
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.content.pm.PermissionInfo
 import com.mdmesh.core.command.CommandHandler
 import com.mdmesh.core.command.CommandResults
 import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.policy.AppPermissionOutcome
 import com.mdmesh.policy.AppRuntimePermissions
 import com.mdmesh.policy.PermissionGrantLock
+import com.mdmesh.policy.isRuntimePermission
 import com.mdmesh.policy.wifi.DpmHandle
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
@@ -37,7 +36,7 @@ internal data class PermissionChange(val pkg: String, val name: String, val stat
     }
 }
 
-/** An explicit device command. Never replace a configuration rule with a local override. */
+/** A scan or a one-time command. A one-time command cannot replace a managed rule. */
 @Suppress("DEPRECATION")
 class AppPermissionsHandler(
     private val context: Context,
@@ -64,20 +63,18 @@ class AppPermissionsHandler(
         CommandResults.done(command, snapshot().toString())
     }.getOrElse { CommandResults.failed(command, it.message ?: "Permission scan failed") }
 
-    private fun configured() = (store.activeAppPermissions + store.delivered?.appPermissions.orEmpty())
-        .flatMap { rule -> rule.permissions.keys.map { rule.packageName to it } }.toSet()
-
-    private fun runtime(name: String): Boolean = try {
-        pm.getPermissionInfo(name, 0).protection == PermissionInfo.PROTECTION_DANGEROUS
-    } catch (_: PackageManager.NameNotFoundException) {
-        false
+    private fun configured(): Set<Pair<String, String>> {
+        val latest = (store.delivered ?: store.load())?.appPermissions.orEmpty()
+        return (store.activeAppPermissions + latest)
+            .flatMap { rule -> rule.permissions.keys.map { rule.packageName to it } }.toSet()
     }
 
     private fun changeLocation(change: LocationChange) {
         val pkg = change.pkg
         require(pkg != context.packageName) { "The management agent is protected" }
         val requested = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
-        val plan = change.plan(requested.filterTo(mutableSetOf(), ::runtime), configured())
+        val runtime = requested.filterTo(mutableSetOf()) { pm.isRuntimePermission(it) == true }
+        val plan = change.plan(runtime, configured())
         applyLocation(
             plan,
             { name ->
@@ -90,15 +87,9 @@ class AppPermissionsHandler(
     private fun applyChange(change: PermissionChange) {
         val (pkg, name, state) = change
         require(pkg != context.packageName) { "The management agent is protected" }
-        require((pkg to name) !in configured()) { "Edit this rule in the configuration" }
-        require(runtime(name)) { "Not a runtime permission" }
-        if (name == permission.ACCESS_BACKGROUND_LOCATION && state == "grant") {
-            require(listOf(permission.ACCESS_COARSE_LOCATION, permission.ACCESS_FINE_LOCATION).any {
-                pm.checkPermission(it, pkg) == PackageManager.PERMISSION_GRANTED
-            }) { "Grant foreground location first" }
-        }
+        require((pkg to name) !in configured()) { "Edit this permission on the device or in its configuration" }
         when (val result = writer.set(pkg, name, state)) {
-            AppPermissionOutcome.Applied -> check(policy(pkg, name) == state) { "Android did not confirm this policy" }
+            AppPermissionOutcome.Applied -> Unit
             AppPermissionOutcome.NotInstalled -> error("App no longer installed")
             AppPermissionOutcome.NotRequested -> error("Permission not requested")
             AppPermissionOutcome.Unsupported -> error("Unsupported owner or Android version")
@@ -132,7 +123,7 @@ class AppPermissionsHandler(
                     put("system", flags and systemFlags != 0)
                     put("permissions", buildJsonArray {
                         info.requestedPermissions?.forEachIndexed { index, name ->
-                            if (types.getOrPut(name) { runtime(name) }) {
+                            if (types.getOrPut(name) { pm.isRuntimePermission(name) == true }) {
                                 add(buildJsonObject {
                                     put("name", name)
                                     info.requestedPermissionsFlags?.getOrNull(index)?.let {

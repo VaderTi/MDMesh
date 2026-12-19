@@ -35,16 +35,24 @@ class AppPermissionsSection(
         } else {
             val outcome = grantLock.withLock { appPermissions.set(entry.packageName, entry.permission, entry.state) }
             val onItsWay = outcome == AppPermissionOutcome.NotInstalled && entry.packageName in installs
-            if (onItsWay) INSTALL_PENDING else outcomeOf(outcome)
+            if (onItsWay) INSTALL_PENDING else outcome.asConfigOutcome()
         }
 
     /** A rule's release to default, under the same lock as its write ([releasing]). */
     override fun release(key: String, entry: Rule?): String? = entry?.let {
-        outcomeOf(appPermissions.release(it.packageName, it.permission))
+        when (val result = appPermissions.release(it.packageName, it.permission)) {
+            // A removed app or a permission dropped by an update has no policy left to release.
+            AppPermissionOutcome.NotInstalled, AppPermissionOutcome.NotRequested -> ConfigOutcome.APPLIED
+            // Losing owner privileges is not confirmation that the earlier policy was removed.
+            AppPermissionOutcome.Unsupported -> ConfigOutcome.failed("cannot release permission without owner access")
+            else -> result.asConfigOutcome()
+        }
     }
 
     /** The release and the record write under one hold of the lock the kiosk guard reads the record under. */
     override fun <T> releasing(block: () -> T): T = grantLock.withLock(block)
+
+    override fun releaseOrder(entry: Rule): Int = permissionOrder(entry.permission, AppRuntimePermissions.DEFAULT)
 
     override fun entryOf(key: String): Rule? {
         val parts = key.removePrefix("$name.").split(".android.permission.", limit = 2)
@@ -68,14 +76,6 @@ class AppPermissionsSection(
             }
         }.toMap()
 
-    private fun outcomeOf(outcome: AppPermissionOutcome): String = when (outcome) {
-        AppPermissionOutcome.Applied -> ConfigOutcome.APPLIED
-        AppPermissionOutcome.Unsupported -> ConfigOutcome.UNSUPPORTED
-        AppPermissionOutcome.NotRequested -> "not-requested"
-        AppPermissionOutcome.NotInstalled -> ConfigOutcome.failed("app not installed")
-        is AppPermissionOutcome.Failed -> ConfigOutcome.failed(outcome.reason)
-    }
-
     companion object {
         const val NAME = "appPermissions"
 
@@ -84,4 +84,12 @@ class AppPermissionsSection(
          */
         val INSTALL_PENDING = ConfigOutcome.deferred("install pending")
     }
+}
+
+private fun AppPermissionOutcome.asConfigOutcome(): String = when (this) {
+    AppPermissionOutcome.Applied -> ConfigOutcome.APPLIED
+    AppPermissionOutcome.Unsupported -> ConfigOutcome.UNSUPPORTED
+    AppPermissionOutcome.NotRequested -> "not-requested"
+    AppPermissionOutcome.NotInstalled -> ConfigOutcome.failed("app not installed")
+    is AppPermissionOutcome.Failed -> ConfigOutcome.failed(reason)
 }

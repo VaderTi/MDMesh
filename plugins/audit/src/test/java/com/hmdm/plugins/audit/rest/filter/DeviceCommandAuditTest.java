@@ -71,6 +71,25 @@ public class DeviceCommandAuditTest {
     }
 
     @Test
+    public void auditsPermissionChangesButNotPermissionReads() throws Exception {
+        String path = "/rest/private/agent/v1/devices/h0001/appPermissions";
+        assertFalse(ResourceAuditInfo.findAuditInfo("GET", path).isPresent());
+        AuditLogRecord record = audit("PUT", path, "{\"applicationId\":42,\"state\":\"deny\"}", null);
+        assertEquals("plugin.audit.action.device.app.permissions", record.getAction());
+        assertTrue(record.getPayload().contains(path));
+        assertEquals("deny", storedBody(record).get("state").asText());
+        byte[] refused = "{\"state\":\"grant\"}".getBytes(StandardCharsets.UTF_8);
+        ResourceAuditor auditor = ResourceAuditInfo.DEVICE_APP_PERMISSIONS.getResourceAuditor(
+                request("PUT", path, refused, null), response(), (req, res) -> {
+                    assertArrayEquals(refused, readAll(req.getInputStream()));
+                    ((HttpServletResponse) res).setStatus(200);
+                    res.getOutputStream().write("{\"status\":\"ERROR\"}".getBytes(StandardCharsets.UTF_8));
+                }, "", "X-Real-IP");
+        auditor.doProcess();
+        assertEquals(Integer.valueOf(1), auditor.getAuditLogRecord().getErrorCode());
+    }
+
+    @Test
     public void doesNotAuditOtherRoutes() {
         // Reading the command history is not an action.
         assertFalse(ResourceAuditInfo.findAuditInfo("GET", "/rest/private/agent/v1/devices/h0001/commands").isPresent());

@@ -19,6 +19,8 @@ public final class ConfigReconcileDecision {
      * agent restarted mid-apply or never got the response. A late result from the device still overwrites it.
      */
     public static final String ABANDONED_DETAIL = "no result: the agent checked in again without finishing it";
+    /** Superseded while pending: the agent never attempted it, so there is no failure to back off from. */
+    public static final String SUPERSEDED_DETAIL = "not delivered: the current configuration is already applied";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private ConfigReconcileDecision() {}
@@ -53,6 +55,9 @@ public final class ConfigReconcileDecision {
         if (currentRevision == null) return Action.NONE;
         if (currentRevision.equals(appliedRevision) && !agentChanged) return Action.NONE;
         if (hasOpenCommand) return Action.NONE;
+        if (latest != null && "expired".equals(latest.getStatus()) && SUPERSEDED_DETAIL.equals(latest.getDetail())) {
+            return Action.ENQUEUE;
+        }
         boolean doneByOldAgent = agentChanged && latest != null && "done".equals(latest.getStatus());
         boolean firstAbandoned = abandoned(latest) && !(abandoned(previous) && currentRevision.equals(revisionOf(previous)));
         if (latest != null && currentRevision.equals(revisionOf(latest)) && !doneByOldAgent && !firstAbandoned) {

@@ -107,7 +107,9 @@ class ConfigApplier(
         // The install handler may already have applied these rules. Never replay a successful write.
         val applied = batch.installed.filterKeys { it in keys }
         val remaining = keys - applied.keys
-        val retried = if (remaining.isEmpty()) emptyList() else sections.flatMap { it.applyKeys(doc, remaining).toList() }
+        val retried = if (remaining.isEmpty()) emptyList() else sections.flatMap {
+            it.applyKeys(doc, remaining).toList()
+        }
         val result = ConfigApplyResult(revision, first.outcomes + applied + retried)
         if (result.outcomes == first.outcomes) return@locked null
         val waits = AppPermissionsSection.INSTALL_PENDING in result.outcomes.values
@@ -142,6 +144,9 @@ class ConfigApplier(
         endWifiRadioHold(doc.revision, policies)
         store.delivered = doc
         val result = applyLocked(doc, policies, previous, store.unreleased)
+        // A partially applied B can leave a grant behind. If reverting to the saved A fails, delivered and
+        // saved now both say A, so reportedRevision needs an explicit stale mark to request another attempt.
+        if (!succeeded(result) && doc.revision == store.revision()) store.markStale()
         // A release or kiosk exit that failed is retried with the next document, whatever that one says.
         store.unreleased = result.outcomes.filter { (k, o) -> ConfigOutcome.isFailed(o) && !manages(doc, k) }.keys
         return result

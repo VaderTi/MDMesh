@@ -462,6 +462,20 @@
 .v2 .v2-device-apps__name {
   overflow-wrap: anywhere;
 }
+.v2 .v2-device-permission-name {
+  width: 22%;
+  overflow-wrap: anywhere;
+  font-weight: var(--weight-medium);
+}
+.v2 .v2-device-permission-name .v2-device-meta {
+  font-weight: var(--weight-regular);
+}
+.v2 .v2-device-permission-edit {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 168px;
+  padding-block: var(--space-1);
+}
 
 /* ---- telemetry tab: a bento of fact cards on the page grid (DeviceDetailTabs telemetryLayout) ---- */
 .v2 .v2-device-tele {

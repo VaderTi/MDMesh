@@ -15,10 +15,12 @@ import com.hmdm.persistence.mapper.AgentDeviceMapper;
 import com.hmdm.persistence.mapper.DeviceEventMapper;
 import com.hmdm.persistence.mapper.DeviceStateMapper;
 import com.hmdm.security.Actor;
+import com.hmdm.util.ConfigReconcileDecision;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.mybatis.guice.transactional.Transactional;
@@ -141,10 +143,28 @@ public class AgentCommandDAO {
      */
     @Transactional
     public AgentCommand claimForDelivery(AgentCommand command, Long deliveredAt) {
+        return claim(command, deliveredAt, () -> claimForDelivery(command.getId(), deliveredAt));
+    }
+
+    /** The command was checked against the current policy. Only claim it if its stored payload still matches. */
+    @Transactional
+    public AgentCommand claimCheckedForDelivery(AgentCommand command, long deliveredAt, String payload) {
+        return claim(command, deliveredAt, () -> claimChecked(command, deliveredAt, payload));
+    }
+
+    protected AgentCommand claimChecked(AgentCommand command, long deliveredAt, String payload) {
+        return mapper.claimChecked(command, deliveredAt, payload);
+    }
+
+    public void supersedeConfig(AgentCommand command, long now) {
+        mapper.supersedeConfig(command, ConfigReconcileDecision.SUPERSEDED_DETAIL, now);
+    }
+
+    private AgentCommand claim(AgentCommand command, long deliveredAt, Supplier<AgentCommand> update) {
         if (changesKiosk(command.getType()) && deviceMapper.lockDeviceKeyShare(command.getDeviceNumber()) == null) {
             throw new DeviceGoneException(command.getDeviceNumber(), null);
         }
-        AgentCommand claimed = claimForDelivery(command.getId(), deliveredAt);
+        AgentCommand claimed = update.get();
         if (claimed != null && changesKiosk(command.getType())) {
             DeviceGoneException.guard(command.getDeviceNumber(),
                     () -> stateMapper.advanceKioskGeneration(command.getDeviceNumber(), deliveredAt, command.getId()));

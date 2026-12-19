@@ -53,6 +53,10 @@ configuration.
   the console's plugin sections. A section sets every entry the document has. It releases every entry that an earlier
   document, its record or a failed release had and this document doesn't. Location and connectivity release nothing.
   A document without `appPermissions` leaves the app permission rules alone.
+  Before computing the revision the server overlays the registration's stored permission choices on the shared
+  rules for current Install assignments. The agent receives one effective list. Empty releases all managed pairs.
+  On release, removed apps and dropped permissions need no further work. A failed policy write or loss of owner
+  access leaves the release pending. The agent checks the policy Android reports after a write.
 - It saves the new revision only when nothing failed. After a boot or self-update it re-applies the newest document
   the server delivered, saved or not (one with a failed section may still have changed the device), so a reboot can't
   silently undo it or bring back an older setting.

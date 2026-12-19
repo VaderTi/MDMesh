@@ -32,7 +32,7 @@ cleanup(){
   # Every secret the run sent, even after an abort; a new one joins this list. ADMIN_PW is empty unless set, so the
   # default "admin" (in every line that names the admin) is left out.
   [ -z "${E2E_SECRETS_FILE:-}" ] || (umask 077; for v in ADMIN_PW MD5 OPW QRKEY TOK TOK2 TOK3 TOK4 TOK5 TOK6 TOK7 TOK8 \
-    SEC OLDSEC RSEC SEC8; do [ -z "${!v:-}" ] || printf '%s=%s\n' "$v" "${!v}"; done >> "$E2E_SECRETS_FILE")
+    SEC OLDSEC RSEC SEC8 SEC9; do [ -z "${!v:-}" ] || printf '%s=%s\n' "$v" "${!v}"; done >> "$E2E_SECRETS_FILE")
   # A rollout exists before its id is known: if the create's response was lost, find it again by its targetVersion.
   [ -n "$LIVE_RID" ] || [ -z "$LIVE_RVER" ] || LIVE_RID=$(rid_of "$LIVE_RVER" || true)
   [ -z "$LIVE_RID" ] || curl -s -b "$CJ" -X POST "$BASE/rest/private/agent/v1/rollout/$LIVE_RID/cancel" >/dev/null || true
@@ -413,9 +413,64 @@ chk "resume-only after the first check-in: nothing to resume" "$(enroll_resume "
 chk "resume-only for an unknown attempt: nothing to resume" "$(enroll_resume "$TOK8" "${ATT8}x" | field "d['message']")" \
   "error.agent.enrollment.notResumable"
 chk "resume-only made no device" "$(device_count)" "$COUNT8"
-chk "resume-only took no use: the code's second device still enrolls" \
-  "$(enroll_attempt "$TOK8" "${ATT8}second" | field "d['status']")" "OK"
+E9=$(enroll_attempt "$TOK8" "${ATT8}second")
+chk "resume-only took no use: the code's second device still enrolls" "$(echo "$E9" | field "d['status']")" "OK"
+DEV9=$(echo "$E9" | field "d['data']['deviceId']"); SEC9=$(echo "$E9" | field "d['data']['deviceSecret']")
 chk "and then the code is used up" "$(enroll_attempt "$TOK8" "${ATT8}third" | field "d['message']")" "error.agent.token.used"
+
+echo "== device permission override and inheritance on two new registrations =="
+PERM_API="$BASE/rest/private/agent/v1/devices"
+perm_view(){ curl -s -b "$CJ" "$PERM_API/$1/appPermissions"; }
+perm_poll(){ curl -s -X POST -H "Authorization: Bearer $2" -H 'Content-Type: application/json' \
+  -d "{\"deviceId\":\"$1\",\"capabilities\":{\"device\":[\"configApply\"],\"appManagement\":[\"runtimePermissions\"]}${3:-}}" \
+  "$BASE/rest/public/agent/v1/checkin"; }
+# Seeded system apps have no stored APK. Supply an inventory as the first simulated agent would.
+PAPP=$(perm_view "$DEV8" | field "json.dumps(next(a for a in d['data']['apps'] if not a['inactive'] and not a['conflict']))")
+PSCAN=$(echo "$PAPP" | field "json.dumps({'agent':'com.mdmesh.agent','apps':[{'pkg':d['packageName'],'label':'Test','system':True,'permissions':[{'name':'android.permission.CAMERA','policy':'default'}]}]})")
+curl -s -b "$CJ" -X POST -H 'Content-Type: application/json' -d '{"type":"apps.permissions"}' \
+  "$PERM_API/$DEV8/commands" | field "d['data']['id']" >/dev/null
+perm_ack(){ # stdin is the check-in response, argument 3 is the optional inventory
+  local ack
+  ack=$(SCAN="${3:-}" python3 -c '
+import json,os,sys
+commands=json.load(sys.stdin)["data"]["commands"]
+revision=next(c["payload"]["revision"] for c in commands if c["type"]=="config.apply")
+results=[dict(commandId=c["commandId"],status="done",detail=os.environ["SCAN"] if c["type"]=="apps.permissions" else "{}")
+         for c in commands if c["type"] in ("config.apply","apps.permissions")]
+print(",\"results\":"+json.dumps(results)+",\"state\":"+json.dumps({"appliedConfigRevision":revision}))')
+  perm_poll "$1" "$2" "$ack" | field "sum(c['type']=='config.apply' for c in d['data']['commands'])"
+}
+PBASE=$(perm_poll "$DEV8" "$SEC8")
+POTHER=$(perm_poll "$DEV9" "$SEC9")
+PREV=$(echo "$PBASE" | field "$KPAY['revision']")
+chk "first agent accepts the shared rules and reports its inventory" "$(echo "$PBASE" | perm_ack "$DEV8" "$SEC8" "$PSCAN")" "0"
+chk "second agent accepts the same revision" "$(echo "$POTHER" | field "$KPAY['revision']")" "$PREV"
+chk "second agent needs no further apply" "$(echo "$POTHER" | perm_ack "$DEV9" "$SEC9")" "0"
+perm_edit(){
+  local payload
+  payload=$(perm_view "$DEV8" | APP="$PAPP" EDIT="$1" python3 -c '
+import json,os,sys
+app=json.loads(os.environ["APP"])
+print(json.dumps(dict(version=json.load(sys.stdin)["data"]["version"],applicationId=app["applicationId"],
+    packageName=app["packageName"],permission="android.permission.CAMERA",state=os.environ["EDIT"])))')
+  curl -s -b "$CJ" -X PUT -H 'Content-Type: application/json' -d "$payload" "$PERM_API/$DEV8/appPermissions" | field "d['data']['changed']"
+}
+PSTATE=$(echo "$PAPP" | field "'grant' if d['configuration'].get('android.permission.CAMERA')=='deny' else 'deny'")
+chk "pin camera on one registration" "$(perm_edit "$PSTATE")" "True"
+PPIN=$(perm_poll "$DEV8" "$SEC8")
+chk "first agent receives the pinned value" "$(echo "$PPIN" | APP="$PAPP" python3 -c '
+import json,os,sys
+pkg=json.loads(os.environ["APP"])["packageName"]
+print(next(a["permissions"]["android.permission.CAMERA"] for c in json.load(sys.stdin)["data"]["commands"]
+           if c["type"]=="config.apply" for a in c["payload"]["appPermissions"] if a["packageName"]==pkg))')" "$PSTATE"
+chk "second agent gets no config change" "$(perm_poll "$DEV9" "$SEC9" | field "sum(c['type']=='config.apply' for c in d['data']['commands'])")" "0"
+chk "pinned revision stays applied" "$(echo "$PPIN" | perm_ack "$DEV8" "$SEC8")" "0"
+PCFG=$(perm_view "$DEV8" | field "d['data']['configurationId']")
+chk "summary counts both revisions" "$(curl -s -b "$CJ" "$BASE/rest/private/agent/v1/configurations/syncSummary" | field "next(s['inSync'] for s in d['data'] if s['configurationId']==$PCFG)>=2")" "True"
+chk "inherit removes the pin" "$(perm_edit inherit)" "True"
+PBACK=$(perm_poll "$DEV8" "$SEC8")
+chk "first agent returns to the shared revision" "$(echo "$PBACK" | field "$KPAY['revision']")" "$PREV"
+chk "inheritance stays applied" "$(echo "$PBACK" | perm_ack "$DEV8" "$SEC8")" "0"
 
 echo "===== RESULT: PASS=$PASS FAIL=$FAIL ====="
 [ "$FAIL" -eq 0 ]

@@ -103,6 +103,20 @@ public interface AgentCommandMapper {
     @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
     AgentCommand claimForDelivery(@Param("id") Integer id, @Param("deliveredAt") Long deliveredAt);
 
+    /** Deliver the checked payload only if the row is still the one we validated. */
+    @Select(affectData = true, value = {"UPDATE agentCommand SET status = 'delivered', deliveredAt = #{at}, " +
+            "payload = #{payload,jdbcType=VARCHAR} WHERE id = #{command.id} AND deviceNumber = #{command.deviceNumber} " +
+            "AND status = 'pending' AND type = #{command.type} " +
+            "AND payload IS NOT DISTINCT FROM #{command.payload,jdbcType=VARCHAR} RETURNING *"})
+    @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
+    AgentCommand claimChecked(@Param("command") AgentCommand command, @Param("at") long at,
+                              @Param("payload") String payload);
+
+    @Update({"UPDATE agentCommand SET status = 'expired', detail = #{reason}, completedAt = #{now} " +
+            "WHERE id = #{command.id} AND deviceNumber = #{command.deviceNumber} AND type = 'config.apply' " +
+            "AND status = 'pending' AND payload IS NOT DISTINCT FROM #{command.payload,jdbcType=VARCHAR}"})
+    int supersedeConfig(@Param("command") AgentCommand command, @Param("reason") String reason, @Param("now") long now);
+
     /**
      * Record a terminal result, but only if the command isn't already GENUINELY terminal — first
      * real result wins; a late/duplicate ack can't overwrite a done/failed (+ its detail). A

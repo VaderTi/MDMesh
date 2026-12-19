@@ -17,6 +17,7 @@ import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.AgentRollout;
 import com.hmdm.persistence.domain.Configuration;
 import com.hmdm.persistence.domain.Device;
+import com.hmdm.persistence.domain.DeviceAppPermission;
 import com.hmdm.persistence.domain.DeviceSyncRow;
 import com.hmdm.persistence.domain.DeviceState;
 import com.hmdm.persistence.domain.RolloutDeviceRow;
@@ -34,6 +35,7 @@ import com.hmdm.security.Actor;
 import com.hmdm.security.SecurityContext;
 import com.hmdm.testsupport.Fakes;
 import com.hmdm.testsupport.Fakes.FakeMapper;
+import com.hmdm.util.DesiredConfigBuilder;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -87,7 +89,11 @@ public class AgentDeviceAccessTest {
     private String insertFailsFor;
     private boolean installQueuedMeanwhile;
     private final Set<String> wiped = new HashSet<>();
-    private String appliedRevision = "rev";
+    private String appliedRevision;
+    private final Map<String, String> appliedByDevice = new HashMap<>();
+    private final List<DeviceAppPermission> overrides = new ArrayList<>();
+    private final List<List<Integer>> overrideReads = new ArrayList<>();
+    private final List<Application> apps = new ArrayList<>();
     /** What Sync apps' installer answers, or throws when set. */
     private ConfigAppInstaller.Queued installerResult = new ConfigAppInstaller.Queued(1, 0);
     private RuntimeException installerFails;
@@ -98,7 +104,6 @@ public class AgentDeviceAccessTest {
     /** The connection mode the device last reported; the device has no state row when {@link #noState}. */
     private String statePowerMode;
     private boolean noState;
-    private int revisionReads;
     private final List<String> enrolledQuery = new ArrayList<>();
 
     private static Device device(int id, String number) {
@@ -110,10 +115,21 @@ public class AgentDeviceAccessTest {
         return d;
     }
 
+    private Configuration configuration(int id) {
+        Configuration c = new Configuration();
+        c.setId(id);
+        c.setCustomerId(CUSTOMER);
+        // Kiosk exit PINs saved before the 6-to-12-digit rule: the devices' own, and another configuration's.
+        c.setPassword(id == OWN_CONFIG ? "4931" : "7777");
+        c.setKioskMode(kioskMode);
+        return c;
+    }
+
     @Before
     public void setUp() throws Exception {
         devices.put(VISIBLE, device(VISIBLE_ID, VISIBLE));
         devices.put(HIDDEN, device(HIDDEN_ID, HIDDEN));
+        appliedRevision = DesiredConfigBuilder.build(configuration(OWN_CONFIG), apps, Collections.emptyList()).getRevision();
 
         // What the group-aware SQL answers for the logged-in user.
         deviceMapper = new FakeMapper<>(DeviceMapper.class)
@@ -132,18 +148,19 @@ public class AgentDeviceAccessTest {
             @Override public Configuration getConfigurationById(Integer id) {
                 configurationReads++;
                 if (id == null || (id != OWN_CONFIG && id != OTHER_OWN_CONFIG)) return null;
-                Configuration c = new Configuration();
-                c.setId(id);
-                c.setCustomerId(CUSTOMER);
-                // Kiosk exit PINs saved before the 6-to-12-digit rule: the devices' own, and another configuration's.
-                c.setPassword(id == OWN_CONFIG ? "4931" : "7777");
-                c.setKioskMode(kioskMode);
-                return c;
+                return configuration(id);
             }
             @Override public List<com.hmdm.persistence.domain.ManagedAppPermission> getManagedAppPermissions(Integer id) {
                 return Collections.emptyList();
             }
-            @Override public List<Application> getPlainConfigurationAppsOptimized(Integer id) { return new ArrayList<>(); }
+            @Override public List<Application> getPlainConfigurationAppsOptimized(Integer id) { return new ArrayList<>(apps); }
+            @Override public List<DeviceAppPermission> getDeviceAppPermissionsForDevices(Integer[] ids) {
+                List<Integer> requested = Arrays.asList(ids);
+                overrideReads.add(requested);
+                List<DeviceAppPermission> out = new ArrayList<>();
+                for (DeviceAppPermission rule : overrides) if (requested.contains(rule.getDeviceId())) out.add(rule);
+                return out;
+            }
         };
         AgentCommandDAO commandDAO = new AgentCommandDAO(null, null, null, null) {
             @Override public void insert(AgentCommand c) {
@@ -186,10 +203,11 @@ public class AgentDeviceAccessTest {
                 List<DeviceSyncRow> rows = new ArrayList<>();
                 for (String n : Arrays.asList(VISIBLE, HIDDEN)) {
                     DeviceSyncRow r = new DeviceSyncRow();
+                    r.setDeviceId(devices.get(n).getId());
                     r.setDeviceNumber(n);
                     r.setConfigurationId(5);
-                    r.setCapabilitiesJson("{\"device\":[\"configApply\"]}");
-                    r.setAppliedConfigRevision(appliedRevision);
+                    r.setCapabilitiesJson(deviceCapabilities == null ? "{\"device\":[\"configApply\"]}" : deviceCapabilities);
+                    r.setAppliedConfigRevision(appliedByDevice.getOrDefault(n, appliedRevision));
                     r.setLastApplyDeferred(true);
                     r.setWiped(wiped.contains(n));
                     rows.add(r);
@@ -218,8 +236,8 @@ public class AgentDeviceAccessTest {
         ConfigReconciler reconciler = new ConfigReconciler(unsecureDAO, commandDAO, Fakes.extensionPoints(
                 Collections.<ConfigurationExtensionValidator>emptySet(), Collections.singleton(plugin))) {
             @Override public com.hmdm.rest.json.agent.DesiredConfig statusDocument(Device d) {
-                revisionReads++;
                 com.hmdm.rest.json.agent.DesiredConfig doc = new com.hmdm.rest.json.agent.DesiredConfig();
+                doc.setConfigurationId(d.getConfigurationId());
                 doc.setRevision("rev");
                 doc.setAppPermissions(statusRules);
                 return doc;
@@ -877,6 +895,48 @@ public class AgentDeviceAccessTest {
         List<ConfigSyncSummary> rows = (List<ConfigSyncSummary>) r.getData();
         assertEquals(1, rows.size());
         assertEquals(1, rows.get(0).getTotal());
+        assertEquals(Collections.singletonList(Collections.singletonList(VISIBLE_ID)), overrideReads);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void syncSummaryComparesEachDeviceToItsOwnDocumentAndLoadsOverridesTogether() throws Exception {
+        login(true);
+        Application app = new Application();
+        app.setId(3);
+        app.setPkg("org.example.camera");
+        app.setAction(DesiredConfigBuilder.ACTION_INSTALL);
+        apps.add(app);
+        DeviceAppPermission deny = new DeviceAppPermission();
+        deny.setDeviceId(VISIBLE_ID);
+        deny.setApplicationId(app.getId());
+        deny.setPackageName(app.getPkg());
+        deny.setPermission("android.permission.CAMERA");
+        deny.setState("deny");
+        overrides.add(deny);
+        deviceCapabilities = "{\"device\":[\"configApply\"],\"appManagement\":[\"runtimePermissions\"]}";
+        ConfigReconciler reconciler = (ConfigReconciler) deps.get(ConfigReconciler.class);
+        for (String number : Arrays.asList(VISIBLE, HIDDEN)) {
+            appliedByDevice.put(number, reconciler.currentDocument(devices.get(number)).getRevision());
+        }
+        assertNotEquals(appliedByDevice.get(VISIBLE), appliedByDevice.get(HIDDEN));
+        configurationReads = 0;
+        overrideReads.clear();
+
+        ConfigSyncSummary summary = ((List<ConfigSyncSummary>) resource.getSyncSummary().getData()).get(0);
+        assertEquals(2, summary.getTotal());
+        assertEquals(2, summary.getInSync());
+        assertEquals(2, summary.getDeferred());
+        assertEquals(1, configurationReads);
+        assertEquals(Collections.singletonList(Arrays.asList(VISIBLE_ID, HIDDEN_ID)), overrideReads);
+
+        // Only the device with a real permission requirement must remain out of sync on an older agent.
+        deviceCapabilities = "{\"device\":[\"configApply\"]}";
+        appliedByDevice.clear();
+        appliedRevision = DesiredConfigBuilder.build(configuration(OWN_CONFIG), apps, Collections.emptyList()).getRevision();
+        summary = ((List<ConfigSyncSummary>) resource.getSyncSummary().getData()).get(0);
+        assertEquals(1, summary.getInSync());
+        assertEquals(1, summary.getOutOfSync());
     }
 
     @Test
@@ -911,7 +971,8 @@ public class AgentDeviceAccessTest {
         assertEquals(1, s.getWiped());
         assertEquals(0, s.getTotal());
         assertEquals(0, s.getInSync() + s.getOutOfSync() + s.getUnsupported() + s.getNeverSeen());
-        assertEquals("nothing to compare a wiped device with", 0, revisionReads);
+        assertEquals("nothing to compare a wiped device with", 0, configurationReads);
+        assertTrue(overrideReads.isEmpty());
     }
 
     @Test
@@ -1166,6 +1227,7 @@ public class AgentDeviceAccessTest {
         statusRules = Collections.singletonList(rule);
         deviceCapabilities = "{\"device\":[\"configApply\"]}";  // no app.runtimePermissions
         com.hmdm.rest.json.agent.DesiredConfig withoutRules = new com.hmdm.rest.json.agent.DesiredConfig();
+        withoutRules.setConfigurationId(devices.get(VISIBLE).getConfigurationId());
         stateApplied = com.hmdm.util.DesiredConfigBuilder.revision(withoutRules);
 
         com.hmdm.rest.json.agent.ConfigStatusView status = configStatus();

@@ -41,6 +41,10 @@ configuration as **Apply failed**. A device that is installing the app at the ti
 the install instead (agent 0.7.0 or later): once its installs end, it applies those rules and reports at its next
 check-in, so the rules show as applied, or failed if the install failed.
 
+To override a shared choice for one device, open **Devices → select a device → Permissions** and save a rule under
+**This device**. **Inherit** restores the current shared choice. Copying a configuration copies only shared rules.
+See [device permissions](device-permissions.md) for inactive assignments, Location and actual grant checks.
+
 The **Main app** and the **Show in kiosk** column (shown once Kiosk mode is on) are kiosk settings: see
 [Kiosk mode](KIOSK.md).
 

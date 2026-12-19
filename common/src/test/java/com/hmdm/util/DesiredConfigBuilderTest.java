@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.extension.DesiredConfigContributor;
 import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.Configuration;
+import com.hmdm.persistence.domain.DeviceAppPermission;
 import com.hmdm.persistence.domain.IconSize;
+import com.hmdm.persistence.domain.ManagedAppPermission;
 import com.hmdm.persistence.domain.RequestUpdatesType;
 import com.hmdm.rest.json.agent.DesiredConfig;
 import org.junit.Test;
@@ -47,6 +49,66 @@ public class DesiredConfigBuilderTest {
     /** Application ids and version ids are deliberately distinct: mainAppId is an applicationVersions.id. */
     private static Application app(int id, int versionId, String pkg, int action) {
         Application a = new Application(); a.setId(id); a.setUsedVersionId(versionId); a.setPkg(pkg); a.setAction(action); a.setShowIcon(true); return a;
+    }
+
+    private static DeviceAppPermission override(int id, String pkg, String permission, String state) {
+        DeviceAppPermission rule = new DeviceAppPermission();
+        rule.setApplicationId(id);
+        rule.setPackageName(pkg);
+        rule.setPermission("android.permission." + permission);
+        rule.setState(state);
+        return rule;
+    }
+
+    @Test public void device_permissions_win_per_key_after_all_shared_rules_and_do_not_change_the_shared_document() {
+        Configuration cfg = kioskConfig();
+        ManagedAppPermission camera = override(2, "org.example.cam", "CAMERA", "grant");
+        cfg.setManagedAppPermissions(Arrays.asList(camera, override(1, "org.example.cam", "RECORD_AUDIO", "grant")));
+        List<Application> apps = Arrays.asList(app(1, 505, " org.example.cam ", 1),
+                app(2, 506, "org.example.cam", 1), app(3, 507, "org.example.a", 1));
+        DesiredConfigBuilder base = DesiredConfigBuilder.prepare(cfg, apps, Collections.singleton(
+                contributor("fixture", map("enabled", true))));
+        DesiredConfig shared = base.forDevice(Collections.emptyList());
+        String unchanged = DesiredConfigBuilder.toPayloadJson(shared);
+        List<DeviceAppPermission> rules = Arrays.asList(override(1, "org.example.cam", "CAMERA", "deny"),
+                override(3, "org.example.a", "READ_CONTACTS", "grant"));
+        DesiredConfig device = base.forDevice(rules);
+        assertNotEquals(shared.getRevision(), device.getRevision());
+        assertEquals("org.example.a", device.getAppPermissions().get(0).getPackageName());
+        assertEquals("grant", device.getAppPermissions().get(0).getPermissions().get("android.permission.READ_CONTACTS"));
+        Map<String, String> cameraRules = device.getAppPermissions().get(1).getPermissions();
+        assertEquals("deny", cameraRules.get("android.permission.CAMERA"));
+        assertEquals("grant", cameraRules.get("android.permission.RECORD_AUDIO"));
+        assertEquals(DesiredConfigBuilder.toPayloadJson(device.getAppPermissions()),
+                DesiredConfigBuilder.toPayloadJson(DesiredConfigBuilder.appPermissions(cfg, apps, rules)));
+        assertEquals(shared.getPolicies(), device.getPolicies());
+        assertEquals(DesiredConfigBuilder.toPayloadJson(shared.getKiosk()), DesiredConfigBuilder.toPayloadJson(device.getKiosk()));
+        Collections.reverse(rules);
+        assertEquals(DesiredConfigBuilder.toPayloadJson(device), DesiredConfigBuilder.toPayloadJson(base.forDevice(rules)));
+        assertEquals(unchanged, DesiredConfigBuilder.toPayloadJson(base.forDevice(Collections.emptyList())));
+        assertEquals("grant", camera.getState());
+        assertEquals(unchanged, DesiredConfigBuilder.toPayloadJson(base.forDevice(
+                Collections.singletonList(override(1, "org.example.cam", "CAMERA", "grant")))));
+    }
+
+    @Test public void device_rule_survives_version_and_configuration_changes_but_only_for_the_same_install_identity() {
+        Configuration cfg = new Configuration();
+        cfg.setId(1);
+        cfg.setManagedAppPermissions(Collections.emptyList());
+        List<DeviceAppPermission> rules = Collections.singletonList(override(1, "org.example.cam", "CAMERA", "deny"));
+        List<Application> active = Collections.singletonList(app(1, 10, "org.example.cam", 1));
+        assertEquals(1, DesiredConfigBuilder.appPermissions(cfg, active, rules).size());
+        for (Application changed : Arrays.asList(app(1, 11, "org.example.cam", 0), app(1, 11, "org.example.cam", 2),
+                app(1, 11, "org.example.cam", 4), app(2, 11, "org.example.cam", 1), app(1, 11, "org.other", 1))) {
+            List<Application> apps = Collections.singletonList(changed);
+            DesiredConfig device = DesiredConfigBuilder.prepare(cfg, apps, Collections.emptyList()).forDevice(rules);
+            assertEquals(Collections.emptyList(), device.getAppPermissions());
+            assertEquals(build(cfg, apps).getRevision(), device.getRevision());
+        }
+        cfg.setId(2);
+        active.get(0).setUsedVersionId(17);
+        assertEquals(1, DesiredConfigBuilder.appPermissions(cfg, active, rules).size());
+        assertEquals(Collections.emptyList(), DesiredConfigBuilder.appPermissions(cfg, active, Collections.emptyList()));
     }
 
     private static Configuration kioskConfig() {

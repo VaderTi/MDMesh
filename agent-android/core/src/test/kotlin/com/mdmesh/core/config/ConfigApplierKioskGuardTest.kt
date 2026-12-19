@@ -220,6 +220,19 @@ class ConfigApplierKioskGuardTest {
         ConfigAppPermissions("com.b", mapOf(CAMERA to AppRuntimePermissions.DENY)),
     )
 
+    @Test fun `the guard never grants a reinstalled app a camera denied by its latest document`() = runTest {
+        val rig = ReleaseRig()
+        val pair = KioskGuard.pair("com.a", CAMERA)
+        rig.applier.apply(doc("shared", listOf(ConfigAppPermissions("com.a", mapOf(CAMERA to "grant")))))
+        rig.applier.apply(doc("device", deny3))
+        rig.d.fixed.remove(pair)
+        rig.d.log.clear()
+        rig.applier.reapplyPersisted()
+        rig.applier.applyAfterInstall("com.a")
+        assertEquals(PERMISSION_GRANT_STATE_DENIED, rig.state("com.a", CAMERA))
+        assertFalse("grant:$pair:$PERMISSION_GRANT_STATE_GRANTED" in rig.d.log)
+    }
+
     @Test fun `several rules released in one apply run the guard once more, and MDMesh's apps get them all`() =
         runTest {
             val rig = ReleaseRig()

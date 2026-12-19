@@ -438,6 +438,93 @@ class ConfigAppRulesTest : ConfigApplierTestFixtures() {
         }
 }
 
+class ConfigPermissionLifecycleTest : ConfigApplierTestFixtures() {
+    private val store = InMemoryConfigStateStore()
+    private val permissions = FakeAppPermissions().apply { installed += "org.example" }
+    private fun instance() = applier(fixedToggles(), kiosk(FakeController()), {}, store, permissions)
+    private val release = ConfigApplyPayload(revision = "p2", appPermissions = emptyList())
+    private val grant = ConfigApplyPayload(revision = "shared", appPermissions = listOf(
+        ConfigAppPermissions("org.example", mapOf("android.permission.CAMERA" to "grant")),
+    ))
+
+    @Test fun `release finishes when the application or its permission is gone`() = runTest {
+        val agent = instance()
+        for (gone in listOf(AppPermissionOutcome.NotInstalled, AppPermissionOutcome.NotRequested)) {
+            permissions.answer = AppPermissionOutcome.Applied
+            agent.apply(denyCamera)
+            permissions.answer = gone
+            assertTrue(ConfigApplier.succeeded(agent.apply(release)))
+            assertTrue(store.activeAppPermissions.isEmpty())
+            assertTrue(store.unreleased.isEmpty())
+            assertEquals("p2", store.reportedRevision())
+        }
+    }
+
+    @Test fun `a release without owner access or confirmation stays managed until a successful retry`() = runTest {
+        val agent = instance()
+        agent.apply(denyCamera)
+        for (failure in listOf(AppPermissionOutcome.Unsupported, AppPermissionOutcome.Failed("read failed"))) {
+            permissions.answer = failure
+            assertFalse(ConfigApplier.succeeded(agent.apply(release)))
+            assertEquals(denyCamera.appPermissions, store.activeAppPermissions)
+            assertEquals(setOf("appPermissions.org.example.android.permission.CAMERA"), store.unreleased)
+            assertEquals(ConfigStateStore.STALE_REVISION, store.reportedRevision())
+        }
+        permissions.answer = AppPermissionOutcome.Applied
+        assertTrue(ConfigApplier.succeeded(instance().apply(release)))
+        assertTrue(store.activeAppPermissions.isEmpty())
+        assertTrue(store.unreleased.isEmpty())
+        assertEquals("p2", store.reportedRevision())
+    }
+
+    @Test fun `reboot and reinstall keep the latest Deny until inheritance restores Grant directly`() = runTest {
+        val agent = instance()
+        agent.apply(grant)
+        permissions.installed.clear()
+        assertFalse(ConfigApplier.succeeded(agent.apply(denyCamera)))
+        val restarted = instance()
+        assertFalse(ConfigApplier.succeeded(restarted.reapplyPersisted()!!))
+        permissions.installed += "org.example"
+        assertTrue(ConfigApplier.succeeded(restarted.applyAfterInstall("org.example")!!))
+        assertEquals(denyCamera.revision, store.reportedRevision())
+        assertTrue(ConfigApplier.succeeded(restarted.apply(grant)))
+        assertEquals(listOf("grant", "deny", "deny", "deny", "grant"), permissions.calls.map { it.third })
+    }
+
+    @Test fun `a failed return to the saved Deny after a partial Grant stays stale`() = runTest {
+        failedRevert(denyCamera, "deny")
+    }
+
+    @Test fun `a failed release on return to the saved empty rules stays stale`() = runTest {
+        failedRevert(release, "default")
+    }
+
+    private suspend fun failedRevert(saved: ConfigApplyPayload, restoredState: String) {
+        val agent = applier(fixedToggles(), kiosk(FakeController()), { error("location failed") }, store, permissions)
+        assertTrue(ConfigApplier.succeeded(agent.apply(saved)))
+        val key = "appPermissions.org.example.android.permission.CAMERA"
+        val partial = agent.apply(grant.copy(location = ConfigLocation("active")))
+        assertFalse(ConfigApplier.succeeded(partial))
+        assertEquals(ConfigOutcome.APPLIED, partial.outcomes[key])
+        assertEquals(ConfigStateStore.STALE_REVISION, store.reportedRevision())
+
+        permissions.answer = AppPermissionOutcome.Failed("rejected")
+        assertFalse(ConfigApplier.succeeded(agent.apply(saved)))
+        assertEquals(saved, store.load())
+        assertEquals(saved, store.delivered)
+        assertEquals(ConfigStateStore.STALE_REVISION, store.reportedRevision())
+        assertEquals(if (saved == release) setOf(key) else emptySet<String>(), store.unreleased)
+        assertEquals(restoredState, permissions.calls.last().third)
+
+        permissions.answer = AppPermissionOutcome.Applied
+        assertTrue(ConfigApplier.succeeded(instance().apply(saved)))
+        assertEquals(restoredState, permissions.calls.last().third)
+        assertEquals(saved.appPermissions, store.activeAppPermissions)
+        assertTrue(store.unreleased.isEmpty())
+        assertEquals(saved.revision, store.reportedRevision())
+    }
+}
+
 class ConfigPolicyApplicationTest : ConfigApplierTestFixtures() {
     @Test fun `an update of an app with rules gets them again and a failure has the server re-send`() = runTest {
         val permissions = FakeAppPermissions().apply { installed += "org.example" }

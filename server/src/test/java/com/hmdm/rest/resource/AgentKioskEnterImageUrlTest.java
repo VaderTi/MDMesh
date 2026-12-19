@@ -12,6 +12,7 @@ import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.Configuration;
 import com.hmdm.persistence.domain.Customer;
 import com.hmdm.persistence.domain.Device;
+import com.hmdm.persistence.domain.DeviceAppPermission;
 import com.hmdm.persistence.domain.ManagedAppPermission;
 import com.hmdm.persistence.domain.UploadedFile;
 import com.hmdm.persistence.mapper.CommonMapper;
@@ -123,6 +124,7 @@ public class AgentKioskEnterImageUrlTest {
                 return c;
             }
             @Override public List<ManagedAppPermission> getManagedAppPermissions(Integer id) { return null; }
+            @Override public List<DeviceAppPermission> getDeviceAppPermissions(Integer id) { return Collections.emptyList(); }
             @Override public List<Application> getPlainConfigurationAppsOptimized(Integer id) { return new ArrayList<>(); }
         };
         AgentCommandDAO commandDAO = new AgentCommandDAO(null, null, null, null) {

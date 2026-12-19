@@ -15,6 +15,7 @@ import com.hmdm.rest.json.agent.AgentCheckInRequest;
 import com.hmdm.rest.json.agent.AgentCheckInResponse;
 import com.hmdm.rest.json.agent.AgentCommandResult;
 import com.hmdm.rest.json.agent.AgentDeviceState;
+import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.rest.resource.support.ApkHashResolver;
 import com.hmdm.rest.resource.support.AppReconciler;
 import com.hmdm.rest.resource.support.ConfigAppInstaller;
@@ -125,6 +126,10 @@ public class AgentCheckInAppReconcileTest {
             @Override public AgentCommand claimForDelivery(AgentCommand c, Long at) {
                 return claimForDelivery(c.getId(), at);
             }
+            @Override public AgentCommand claimCheckedForDelivery(AgentCommand c, long at, String payload) {
+                c.setPayload(payload);
+                return claimForDelivery(c.getId(), at);
+            }
             @Override public AgentCommand claimForDelivery(Integer id, Long at) {
                 AgentCommand c = commands.get(id - 1);
                 c.setStatus("delivered");
@@ -154,7 +159,13 @@ public class AgentCheckInAppReconcileTest {
         };
         installer = new ConfigAppInstaller(unsecureDAO, commandDAO, null, hashes);
         resource = new AgentResource(unsecureDAO, null, commandDAO,
-                new ConfigReconciler(null, null, Fakes.noExtensionPoints()) {
+                new ConfigReconciler(null, commandDAO, Fakes.noExtensionPoints()) {
+                    @Override public AgentCommand withDeliveryPolicy(Device device,
+                            java.util.function.Function<DesiredConfig, AgentCommand> claim) {
+                        DesiredConfig doc = new DesiredConfig();
+                        doc.setRevision("new");
+                        return claim.apply(doc);
+                    }
                     @Override public boolean reconcile(Device d, Set<String> t, String rev, String av, String cav,
                                                        long now, long receivedAt) {
                         if (!configDrifted) return false;

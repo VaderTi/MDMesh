@@ -382,9 +382,7 @@ public class ConfigurationResource {
         Set<String> seen = new HashSet<String>();
         java.util.Map<Integer, Integer> perApp = new java.util.HashMap<Integer, Integer>();
         for (ManagedAppPermission rule : rules) {
-            if (rule == null || rule.getApplicationId() == null || rule.getPermission() == null
-                    || rule.getPermission().length() > MAX_PERMISSION_LENGTH
-                    || !PERMISSION_NAME.matcher(rule.getPermission()).matches()
+            if (rule == null || rule.getApplicationId() == null || !validPermissionName(rule.getPermission())
                     || !("grant".equals(rule.getState()) || "deny".equals(rule.getState()))
                     || !seen.add(rule.getApplicationId() + " " + rule.getPermission())
                     || perApp.merge(rule.getApplicationId(), 1, Integer::sum) > MAX_RULES_PER_APP) {
@@ -392,6 +390,10 @@ public class ConfigurationResource {
                         + "grant or deny, at most " + MAX_RULES_PER_APP + " per app");
             }
         }
+    }
+
+    public static boolean validPermissionName(String name) {
+        return name != null && name.length() <= MAX_PERMISSION_LENGTH && PERMISSION_NAME.matcher(name).matches();
     }
 
     /** Refuse a package that is simultaneously selected for installation and removal. */
