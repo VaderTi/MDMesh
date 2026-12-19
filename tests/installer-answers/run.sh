@@ -514,6 +514,14 @@ RC=0; env -i PATH="$WORK/stubs:$PATH" HOME="$WORK" MDMESH_DRY_RUN=1 bash "$WORK/
   < /dev/null > "$WORK/out/o" 2> "$WORK/out/e" || RC=$?
 { [ "$RC" = 2 ] && grep -q 'Unknown option: --update' "$WORK/out/e"; } || { fail "install-native.sh accepts an unknown option"; show; }
 ok
+# Only the existing HTTP address is exempt from the new-address guard on a re-run.
+. "$REPO/install/lib/url.sh"
+mdm_same_base_url http://host HTTP://HOST/ || fail "host case changed an existing base URL"
+mdm_same_base_url http://host:8080/Portal/ http://HOST:8080/Portal || fail "trailing slash changed the base URL"
+! mdm_same_base_url http://host/Portal http://host/portal || fail "base URL path case was ignored"
+! mdm_same_base_url http://host/Portal https://host/Portal || fail "base URL scheme change was ignored"
+! mdm_same_base_url http://host '' || fail "a fresh HTTP base URL matched an empty one"
+ok
 # The native installer's AGENT_ADDRESSES check (it runs before the server stops; a dry run ends before it): entries are
 # checked like BASE_URL, and BASE_URL counts as one of the 3 unless it is listed; repeats count once, compared as the
 # server compares them (host case, default port, path). LIST#BASE_URL#expected stderr ("" = ok).

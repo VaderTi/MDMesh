@@ -564,9 +564,8 @@ fi
 # install/lib/url.sh: http(s)://host[:port][/path]; lower-cases the scheme.
 [ "$_url_deferred" = 1 ] || mdm_check_base_url BASE_URL || exit 1
 # A new http:// base URL stops here (http_refused); the install's current one (a re-run, an update) is kept as it is.
-# Compared in any case, with a trailing / or none.
-_new_url=${BASE_URL%/}; _root_url=$(old_root_param base.url); _root_url=${_root_url%/}
-if http_refused "$BASE_URL" && [ "${_new_url,,}" != "${_root_url,,}" ]; then
+_root_url=$(old_root_param base.url)
+if http_refused "$BASE_URL" && ! mdm_same_base_url "$BASE_URL" "$_root_url"; then
   printf '  %s✗ %s is plain http://.%s Android 9 and later phones can'\''t enroll against an http:// address,\n' "$c_red" "$BASE_URL" "$c_reset"
   printf '    and the address can'\''t change once devices have enrolled. Use https:// (your TLS proxy in front of MDMesh).\n'
   printf '    For a lab or test install, allow http:// with MDMESH_ALLOW_HTTP=1, as in\n'
@@ -829,9 +828,11 @@ fi
 # Idempotent: every run generates a fresh DB_PASSWORD, so ALWAYS set the role's password to match — ALTER
 # if the role already exists from a previous run, else CREATE — so ROOT.xml + seeding always authenticate.
 # The password reaches psql on stdin as a psql variable (:'pw' quotes it as an SQL literal), never on its command line,
-# which every local user can read (ps, /proc/<pid>/cmdline). A psql error here can still echo the
-# statement (password included) into $LOGFILE, which is owner-only (above).
-role_password_sql() { printf '%s\n' "\\set pw $(_mdm_psql_arg "$DB_PASSWORD")" "$1 USER mdmesh WITH PASSWORD :'pw';"; }
+# which every local user can read (ps, /proc/<pid>/cmdline). Keep the error message but omit the SQL line
+# containing the password from the log tail shown on failure.
+role_password_sql() {
+  printf '%s\n' '\set VERBOSITY terse' "\\set pw $(_mdm_psql_arg "$DB_PASSWORD")" "$1 USER mdmesh WITH PASSWORD :'pw';"
+}
 {
   if as_postgres psql -X -tAc "SELECT 1 FROM pg_roles WHERE rolname='mdmesh'" | grep -q 1; then
     role_password_sql ALTER | as_postgres psql -X -v ON_ERROR_STOP=1

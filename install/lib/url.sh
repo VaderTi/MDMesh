@@ -105,6 +105,16 @@ mdm_check_host() {
   return 1
 }
 # <<< url.sh functions <<<
+# For a re-run, ignore case in the scheme and host and allow one trailing slash. Paths are case-sensitive.
+mdm_same_base_url() (
+  local LC_ALL=C
+  local a=${1#*://} b=${2#*://}
+  local left=${1%%://*}://${a%%/*} right=${2%%://*}://${b%%/*}
+  a=${1#"$left"}; b=${2#"$right"}
+  [ "${a%/}" = "${b%/}" ] || return 1
+  shopt -s nocasematch
+  [[ $left == "$right" ]]
+)
 # _mdm_origin URL: scheme://host[:port] of a URL mdm_check_base_url passed, as the server compares addresses: the host
 # in lowercase, the default port (443, 80) and any path dropped.
 _mdm_origin() {
