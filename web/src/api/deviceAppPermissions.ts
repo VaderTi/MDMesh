@@ -7,6 +7,8 @@ export interface DevicePermissionApp {
   packageName: string;
   name?: string;
   usedVersionId?: number;
+  assignedVersionCode?: number;
+  locationGrantNeedsScan?: boolean;
   requestedPermissions: string[];
   configuration: Record<string, Rule>;
   overrides: Record<string, Rule>;
@@ -27,7 +29,6 @@ export interface DeviceAppPermissions {
 }
 
 export type DevicePermissionChange = {
-  version: string;
   applicationId: number;
   packageName: string;
 } & (
@@ -40,5 +41,5 @@ const path = (number: string) => `/private/agent/v1/devices/${encodeURIComponent
 export const getDeviceAppPermissions = (number: string, signal: AbortSignal) =>
   apiClient.get<DeviceAppPermissions>(path(number), signal);
 
-export const saveDeviceAppPermission = (number: string, change: DevicePermissionChange) =>
-  apiClient.put<DeviceAppPermissions>(path(number), change);
+export const saveDeviceAppPermissions = (number: string, version: string, changes: DevicePermissionChange[]) =>
+  apiClient.put<DeviceAppPermissions>(path(number), { version, changes });

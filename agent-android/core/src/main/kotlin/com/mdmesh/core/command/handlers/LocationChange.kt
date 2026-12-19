@@ -45,7 +45,10 @@ internal data class LocationChange(
     }
 }
 
-internal data class LocationState(val policy: String, val granted: Boolean)
+internal data class LocationState(val policy: String, val granted: Boolean, val blocked: Boolean = false) {
+    // A legacy app can retain the permission flag while AppOps enforces a denial.
+    val accessible get() = granted && !blocked
+}
 
 /** Android has no batch API. Restore both the original grants and their policy locks on failure. */
 @Suppress("TooGenericExceptionCaught") // Every platform failure after a write requires rollback.
@@ -62,14 +65,14 @@ internal fun applyLocation(
         }
         check(plan.all { (name, state) ->
             val actual = read(name)
-            actual.policy == state && (state == "default" || actual.granted == (state == "grant"))
+            actual.policy == state && (state == "default" || actual.accessible == (state == "grant"))
         }) { "Android did not confirm location access" }
     } catch (failure: Exception) {
-        before.entries.sortedBy { permissionOrder(it.key, if (it.value.granted) "grant" else "deny") }
+        before.entries.sortedBy { permissionOrder(it.key, if (it.value.accessible) "grant" else "deny") }
             .forEach { (name, old) ->
                 runCatching {
-                    if (old.policy == "default" && read(name).granted != old.granted) {
-                        write(name, if (old.granted) "grant" else "deny")
+                    if (old.policy == "default" && read(name).accessible != old.accessible) {
+                        write(name, if (old.accessible) "grant" else "deny")
                     }
                 }
                 runCatching { if (read(name).policy != old.policy) write(name, old.policy) }

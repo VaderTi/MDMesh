@@ -49,8 +49,7 @@ public class DeviceAppPermissionsResource {
         } catch (IOException e) {
             return Response.ERROR(DevicePermissionService.INVALID);
         }
-        if (body == null || !body.isObject() || !body.path("version").isTextual()
-                || !body.path("applicationId").isInt() || !body.path("packageName").isTextual()) {
+        if (body == null || !body.isObject() || !body.path("version").isTextual()) {
             return Response.ERROR(DevicePermissionService.INVALID);
         }
         Response response = service.save(number, body);

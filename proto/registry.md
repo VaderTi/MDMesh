@@ -107,7 +107,7 @@ can arrive first or alone. Agents must not rely on the order: each command stand
 | `policy.apply` | `policy.<key>` (e.g. `policy.wifi`) | `{ policy: "wifi", value: false }` |
 | `app.install` | `app.silentInstall` | `{ url, packageName, versionCode, sha256, runAfterInstall }`, or `parts: [{ url, sha256 }]` instead of `url`/`sha256` for a split APK; `sha256` (hex) is required while the check-in says `installIntegrity: "required"` (1.3) |
 | `app.uninstall` | — | `{ packageName }`; no console or server sender yet |
-| `apps.permissions` | — | Empty payload scans all installed packages in this user. `{pkg, permission, state}` sets one runtime policy (`grant`, `deny`, `default`) before scanning. Detail contains `{agent, apps: [{pkg, label, system, permissions: [{name, granted?, policy, configured?}]}]}`. Unknown policy reads use `unknown`. With `locationModes: true` in the report, `{pkg, locationMode, precise, permissions}` sets the app’s location group. Modes are `default`, `deny`, `foreground`, `always`. `precise` is boolean and `permissions` must match the set of coarse, fine and background location names in the report. |
+| `apps.permissions` | — | Empty payload scans all installed packages in this user. `{pkg, permission, state}` sets one runtime policy (`grant`, `deny`, `default`) before scanning. Detail contains `{agent, apps: [{pkg, label, system, versionCode?, permissions: [{name, granted?, policy, configured?, implicit?, appOp?}]}]}`. Unknown policy reads use `unknown`. With `locationModes: true` in the report, `{pkg, locationMode, precise, permissions}` sets the app’s location group. Modes are `default`, `deny`, `foreground`, `always`. `precise` is boolean and `permissions` must match the set of coarse, fine and background location names in the report. |
 | `apps.scan` | — | none; result detail is `{ apps: [...] }` |
 | `apps.icons` | — | `{ packages: [...] }`; result detail is `{ icons: [{ pkg, pngBase64 }] }` |
 | `kiosk.enter` | — | `{ mode, allowedPackages, pinPackage, features, exitMode, password, theme }` (`KioskApplyPayload`); `features.lockButtons` blocks the power menu, `features.lockVolume` (1.4) blocks volume changes and mutes while in kiosk; `theme.backgroundImage` `{ url, sha256 }` (agent 0.5.0) is an image the agent downloads only over HTTPS (an `http://` URL, which the server queues as-is on an HTTP-only install, is refused and the agent keeps `theme.backgroundColor`), checks by SHA-256 (at most 10 MB and 16 megapixels) and draws behind the launcher, keeping `theme.backgroundColor` on any failure; 1.10 adds optional `fit` (`fit`) and `focalX`/`focalY` (0..1), sent only when not the default (fill, centre); the server refuses a `password` that isn't 6 to 12 digits (or empty), and replaces `"configuredPin": true` (an admin request, never sent to the agent) with the target device's own configuration PIN; `{ "configured": true }` (admin API only, never on the wire) is Return to configured kiosk: the server sends the device's configuration kiosk, the same block `config.apply` carries, built when the device picks the command up |
@@ -126,6 +126,12 @@ can arrive first or alone. Agents must not rely on the order: each command stand
 | `app.launch` | — | `{ packageName, activity? }`. Planned: no agent handler yet (a device replies `unsupported`). |
 | `remote.startSession` | `remote.view` or `remote.control` | `{ sessionId, signaling: {...}, mode: "view"\|"control" }`. Planned: no agent handler yet. |
 | `remote.stopSession` | — | `{ sessionId }`. Planned: no agent handler yet. |
+
+In `apps.permissions` reports since 1.20, `versionCode` identifies the installed version. Android 14+ can
+report `implicit: true` for permissions added by Android. On Android 10+ the agent may report a raw `appOp`
+mode (`allowed`, `foreground`, `ignored`, `errored`, `default`) to explain restrictions or inconsistent readings.
+Omission conveys no mode. The package grant flag (`granted`) and DevicePolicyManager policy (`policy`)
+remain independent readings. None of these fields alone proves effective access.
 
 Per-type payload JSON Schemas go in `proto/payloads/` as the registry grows.
 

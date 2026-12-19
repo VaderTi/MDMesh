@@ -1,0 +1,18 @@
+{
+  "agent": "com.mdmesh.agent",
+  "locationModes": true,
+  "apps": [
+    {
+      "pkg": "org.example.photos",
+      "versionCode": 2,
+      "label": "Photos",
+      "system": false,
+      "permissions": [
+        { "name": "android.permission.ACCESS_FINE_LOCATION", "granted": false, "policy": "deny" },
+        { "name": "android.permission.ACCESS_COARSE_LOCATION", "granted": true, "policy": "default", "implicit": true, "appOp": "foreground" },
+        { "name": "android.permission.ACCESS_BACKGROUND_LOCATION", "granted": false, "policy": "default" },
+        { "name": "android.permission.RECORD_AUDIO", "granted": true, "policy": "deny", "appOp": "ignored" }
+      ]
+    }
+  ]
+}

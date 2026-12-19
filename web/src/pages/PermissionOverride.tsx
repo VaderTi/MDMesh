@@ -1,5 +1,6 @@
 import { useIntl, type IntlShape } from 'react-intl';
 import type { DeviceAppPermissions, DevicePermissionApp, DevicePermissionChange } from '../api/deviceAppPermissions';
+import { managedAppPermissionLabel } from '../data/managedAppPermissions';
 import { Button, Select } from '../ui';
 import { isLocation, LocationAccess, locationMessages, locationPolicy, locationSummary } from './LocationAccess';
 
@@ -7,8 +8,14 @@ type Rules = DevicePermissionApp['overrides'];
 
 export function policyLabel(intl: IntlShape, names: string[], rules: Rules) {
   if (!names.length) return '—';
-  if (isLocation(names[0])) return locationSummary(intl, locationPolicy(names, name => rules[name] ?? 'default'));
-  switch (rules[names[0]]) {
+  if (!isLocation(names[0])) return ruleLabel(intl, rules[names[0]]);
+  const location = locationPolicy(names, name => rules[name] ?? 'default');
+  if (location.mode !== 'mixed') return locationSummary(intl, location);
+  return names.map(name => <div key={name}>{managedAppPermissionLabel(name)} · {ruleLabel(intl, rules[name])}</div>);
+}
+
+function ruleLabel(intl: IntlShape, rule?: Rules[string]) {
+  switch (rule) {
     case 'grant': return intl.formatMessage({ id: 'device.permissions.grant', defaultMessage: 'Grant' });
     case 'deny': return intl.formatMessage({ id: 'device.permissions.deny', defaultMessage: 'Deny' });
     default: return intl.formatMessage({ id: 'device.permissions.standard', defaultMessage: 'Default' });
@@ -20,17 +27,15 @@ type Props = {
   policy: DeviceAppPermissions;
   names: string[];
   canEdit: boolean;
-  saving: boolean;
+  disabled: boolean;
   draft?: DevicePermissionChange;
   select: (draft?: DevicePermissionChange) => void;
-  save: (draft: DevicePermissionChange) => void;
 };
 
-export function PermissionOverride({ app, policy, names, canEdit, saving, draft, select, save }: Props) {
+export function PermissionOverride({ app, policy, names, canEdit, disabled, draft, select }: Props) {
   const intl = useIntl();
   const { applicationId, packageName, overrides } = app;
-  const { version } = policy;
-  const target = { version, applicationId, packageName };
+  const target = { applicationId, packageName };
   const location = isLocation(names[0]);
   const hasOverride = location ? Object.keys(overrides).some(isLocation) : !!overrides[names[0]];
   const inherit = intl.formatMessage(locationMessages.inherit);
@@ -38,25 +43,23 @@ export function PermissionOverride({ app, policy, names, canEdit, saving, draft,
   if (!canEdit || !policy.canEdit) return saved;
   const resetOnly = !policy.supported || app.conflict || app.inactive || !names.some(n => app.requestedPermissions.includes(n));
   if (resetOnly && !hasOverride) return saved;
-  const selected = draft?.version === version && draft.applicationId === applicationId && draft.packageName === packageName &&
-    ('locationMode' in draft ? location : draft.permission === names[0]) ? draft : undefined;
   const reset: DevicePermissionChange = location ? { ...target, locationMode: 'inherit', precise: false }
     : { ...target, permission: names[0], state: 'inherit' };
   const mode = locationPolicy(names, name => overrides[name] ?? 'default');
-  const current = selected && 'locationMode' in selected
-    ? { mode: selected.locationMode === 'inherit' ? 'default' as const : selected.locationMode, precise: selected.precise } : mode;
+  const current = draft && 'locationMode' in draft
+    ? { mode: draft.locationMode === 'inherit' ? 'default' as const : draft.locationMode, precise: draft.precise } : mode;
 
   return <div className="v2-device-permission-edit">
     {resetOnly ? <>
-      {saved}
-      <Button size="sm" disabled={saving} onClick={() => save(reset)}>{inherit}</Button>
+      {draft ? inherit : saved}
+      {!draft && <Button size="sm" disabled={disabled} onClick={() => select(reset)}>{inherit}</Button>}
     </> : location ? (
-      <LocationAccess inherit names={names} label={packageName} value={current} disabled={saving}
+      <LocationAccess inherit names={names} label={packageName} value={current} disabled={disabled} grantDisabled={app.locationGrantNeedsScan}
         onChange={choice => select(choice.mode === mode.mode && choice.precise === mode.precise
           ? undefined : choice.mode === 'default' ? reset : { ...target, locationMode: choice.mode, precise: choice.precise })} />
     ) : (
-      <Select size="sm" aria-label={packageName + ' ' + names[0]} disabled={saving}
-        value={selected && 'state' in selected ? selected.state : overrides[names[0]] ?? 'inherit'}
+      <Select size="sm" aria-label={packageName + ' ' + names[0]} disabled={disabled}
+        value={draft && 'state' in draft ? draft.state : overrides[names[0]] ?? 'inherit'}
         onChange={e => {
           const state = e.target.value;
           if (state === 'grant' || state === 'deny' || state === 'inherit') {
@@ -68,8 +71,13 @@ export function PermissionOverride({ app, policy, names, canEdit, saving, draft,
         <option value="deny">{intl.formatMessage({ id: 'device.permissions.deny', defaultMessage: 'Deny' })}</option>
       </Select>
     )}
-    {selected && !resetOnly && <Button variant="primary" size="sm" pending={saving} onClick={() => save(selected)}>
-      {intl.formatMessage({ id: 'device.permissions.save', defaultMessage: 'Save' })}
-    </Button>}
+    {location && !resetOnly && app.locationGrantNeedsScan && <span className="v2-device-meta">
+      {intl.formatMessage({ id: 'device.permissions.verifyLocation', defaultMessage: 'Before granting location access, check the installed app version, update the agent and scan again.' })}
+    </span>}
+    {draft && (resetOnly || (location && (app.locationGrantNeedsScan || mode.mode === 'mixed'))) &&
+      <Button size="sm" disabled={disabled} onClick={() => select(undefined)}>
+        {intl.formatMessage({ id: 'device.permissions.undo', defaultMessage: 'Undo' })}
+      </Button>}
+    {draft && <span className="v2-device-meta">{intl.formatMessage({ id: 'device.permissions.unsaved', defaultMessage: 'Unsaved' })}</span>}
   </div>;
 }

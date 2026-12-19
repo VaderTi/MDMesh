@@ -41,7 +41,7 @@ export interface DeviceTabsState {
  * move between tabs. An unknown tab, or one the role may not see, opens the first tab instead and drops the
  * parameter in place (no history entry). The page calls this, so it can open a tab itself ("All activity").
  */
-export function useDeviceTabs(): DeviceTabsState {
+export function useDeviceTabs(guardedTab?: string): DeviceTabsState {
   const entries = useRegistry().entries('device.tab');
   const access = useAccess();
   const [params] = useSearchParams();
@@ -62,8 +62,8 @@ export function useDeviceTabs(): DeviceTabsState {
   // decides, even when Back or Forward came in between.
   // This relies on the router committing the navigation in that same transition, which holds while the app's data
   // router has no loader, middleware, lazy route or dataStrategy (App.tsx). With one, navigate() awaits first, the
-  // location lands in a later transition, and the clicked tab would flash back until then. A navigation a leave
-  // guard blocks shows the tab for one frame and remounts the open panel.
+  // location lands in a later transition, and the clicked tab would flash back until then. When leaving a tab
+  // with a navigation guard, wait for the URL so a blocked navigation cannot unmount the editor and lose its draft.
   const [active, show] = useOptimistic(inUrl);
 
   const wrong = asked !== null && askedAccess === 'denied';
@@ -75,11 +75,11 @@ export function useDeviceTabs(): DeviceTabsState {
     (id: string, { replace = false }: { replace?: boolean } = {}) => {
       if (id === active || !tabs.some((e) => e.contribution.id === id)) return;
       startTransition(() => {
-        show(id);
+        if (active !== guardedTab) show(id);
         void navigate(withTab(params, hash, id === first ? null : id), { replace });
       });
     },
-    [active, tabs, first, show, params, hash, navigate],
+    [active, guardedTab, tabs, first, show, params, hash, navigate],
   );
 
   return { tabs, active, select };

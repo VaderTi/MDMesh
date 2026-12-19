@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
 import type { ConfigStatus } from '../api/configSync';
@@ -23,12 +26,14 @@ const policy: DeviceAppPermissions = {
   version: 'v1', configurationId: 3, canEdit: true, supported: true, kiosk: false, wifiRadioOff: false, apps: [assigned],
 };
 const noApps = { ...policy, apps: [] };
-const target = { version: 'v1', packageName: app.pkg, applicationId: 6 };
+const target = { packageName: app.pkg, applicationId: 6 };
 const path = '/rest/private/agent/v1/devices/A/appPermissions';
+const batch = (version: string, ...changes: object[]) => ({ url: path, body: { version, changes } });
+const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 const error = (message: string) => new Response(JSON.stringify({ status: 'ERROR', message, data: null }));
-const cameraScan = (configured: boolean) => [{ ...history[0], detail: JSON.stringify({ ...data, apps: [
-  { ...app, permissions: [{ name: camera, granted: true, policy: 'grant', configured }] },
-] }) }];
+const report = (permissions: object[], versionCode?: number) => [{ ...history[0],
+  detail: JSON.stringify({ ...data, apps: [{ ...app, permissions, versionCode }] }) }];
+const cameraScan = (configured: boolean) => report([{ name: camera, granted: true, policy: 'grant', configured }]);
 
 async function open({
   rules = noApps, scans = history, canEdit = true, status = null,
@@ -54,6 +59,19 @@ async function open({
 }
 
 describe('Device permissions', () => {
+  it('shows the shared agent report with restricted audio and implicit approximate location', async () => {
+    const detail = readFileSync(resolve(import.meta.dirname, '../../../proto/vectors/apps-permissions.json'), 'utf8');
+    const photos = { ...assigned, packageName: 'org.example.photos', assignedVersionCode: 2,
+      requestedPermissions: [...names, 'android.permission.RECORD_AUDIO'], configuration: {}, effective: {} };
+    await open({ rules: { ...policy, apps: [photos] }, scans: [{ ...history[0], detail }] });
+    expect(screen.getByText('Blocked by Android')).toBeTruthy();
+    expect(screen.getByText('Admin policy · deny')).toBeTruthy();
+    expect(screen.queryByText('Allowed')).toBeNull();
+    expect(screen.getByText('While using the app · Approximate location')).toBeTruthy();
+    expect(screen.getByText(/Android added approximate location/)).toBeTruthy();
+    expect(screen.queryByText(/Location requests differ/)).toBeNull();
+  });
+
   it('keeps services, empty packages and local search', () => {
     expect(permissionRows(data, 'background location', true)).toHaveLength(1);
     expect(permissionRows(data, '', false).map(r => r.app.pkg)).toEqual(['empty']);
@@ -66,6 +84,42 @@ describe('Device permissions', () => {
     expect(screen.getByText('Default')).toBeTruthy();
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.queryByText('Scan now')).toBeNull();
+  });
+
+  it.each([
+    [undefined, 'Conflicting reports'], ['allowed', 'Conflicting reports'], ['default', 'Conflicting reports'],
+    ['ignored', 'Blocked by Android'], ['errored', 'Blocked by Android'], ['foreground', 'Foreground only'],
+  ])('never shows an unconditional grant under admin denial (AppOps %s)', async (appOp, text) => {
+    await open({ rules: policy, scans: report([{ name: camera, granted: true, policy: 'deny', appOp }]) });
+    expect(screen.getByText(text!)).toBeTruthy();
+    expect(screen.getByText(/reports a grant despite the admin denial/)).toBeTruthy();
+    expect(screen.getByText('Admin policy · deny')).toBeTruthy();
+    expect(screen.queryByText('Allowed')).toBeNull();
+  });
+
+  it('uses the same restrictions in one-time rows, including grouped precise and background access', async () => {
+    await open({ scans: report([
+      { name: camera, granted: true, policy: 'deny' },
+      { name: fine, granted: true, policy: 'deny', appOp: 'ignored' },
+      { name: coarse, granted: true, policy: 'grant', appOp: 'foreground' },
+      { name: background, granted: true, policy: 'grant' },
+    ]) });
+    expect(screen.getByText('Conflicting reports')).toBeTruthy();
+    expect(screen.queryByText('Allowed')).toBeNull();
+    expect(screen.getByText('While using the app · Approximate location')).toBeTruthy();
+    expect(screen.getByText(/Precise location · Blocked by Android/)).toBeTruthy();
+    expect(screen.getByText(/Approximate location · Foreground only/)).toBeTruthy();
+  });
+
+  it('breaks down location levels when only precise access is limited to the foreground', async () => {
+    await open({ scans: report([
+      { name: fine, granted: true, policy: 'grant', appOp: 'foreground' },
+      { name: coarse, granted: true, policy: 'grant' },
+      { name: background, granted: true, policy: 'grant' },
+    ]) });
+    expect(screen.getByText('Precise location · Foreground only')).toBeTruthy();
+    expect(screen.getByText('Approximate location · Allowed')).toBeTruthy();
+    expect(screen.getByText('Background location · Allowed')).toBeTruthy();
   });
 
   it('sends one explicit change including accuracy and the observed names', async () => {
@@ -121,6 +175,82 @@ describe('Device permission rules', () => {
   const location = { ...assigned, requestedPermissions: names,
     configuration: { [coarse]: 'grant', [fine]: 'grant', [background]: 'grant' } } as const;
 
+  it('saves changed rows from multiple pages and apps once, including the final location choice', async () => {
+    const other = { ...location, applicationId: 7, packageName: 'com.other', name: 'Other' };
+    const filler = Array.from({ length: 29 }, (_, i) => ({
+      ...assigned, applicationId: 100 + i, packageName: 'filler.' + i, requestedPermissions: [], configuration: {}, effective: {},
+    }));
+    const { puts, queue } = await open({ scans: [], rules: { ...policy, apps: [assigned, ...filler, other] } });
+    chooseOption(screen.getByRole('combobox'), 'Deny');
+    fireEvent.click(screen.getByText('Next'));
+    chooseOption(screen.getByRole('combobox'), 'While using the app');
+    fireEvent.click(screen.getByRole('switch'));
+    chooseOption(screen.getByRole('combobox'), 'Allow all the time');
+    fireEvent.change(screen.getByLabelText('Search permissions'), { target: { value: camera } });
+    expect(selectValue(screen.getByRole('combobox'))).toBe('deny');
+    chooseOption(screen.getByRole('combobox'), 'Inherit');
+    expect(screen.getByText('1 unsaved change')).toBeTruthy();
+    chooseOption(screen.getByRole('combobox'), 'Grant');
+    expect(screen.getByText('2 unsaved changes')).toBeTruthy();
+    expect(puts()).toEqual([]);
+    const button = screen.getByRole('button', { name: 'Save changes' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await settled();
+    expect(puts()).toEqual([batch('v1',
+      { applicationId: 7, packageName: other.packageName, locationMode: 'always', precise: true },
+      { ...target, permission: camera, state: 'grant' })]);
+    expect(screen.queryByText('Save changes')).toBeNull();
+    expect(queue).not.toHaveBeenCalled();
+  });
+
+  it('retains a failed batch and permits a retry against the same version', async () => {
+    const { puts, fetch } = await open({ rules: policy, scans: [] });
+    chooseOption(screen.getByRole('combobox'), 'Deny');
+    fetch.mockImplementationOnce(async () => error('error.internal.server'));
+    save();
+    await settled();
+    expect(selectValue(screen.getByRole('combobox'))).toBe('deny');
+    expect(screen.getByText('1 unsaved change')).toBeTruthy();
+    save();
+    await settled();
+    const expected = batch('v1', { ...target, permission: camera, state: 'deny' });
+    expect(puts()).toEqual([expected, expected]);
+    expect(screen.queryByText('Save changes')).toBeNull();
+  });
+
+  it('guards navigation, keeps edits across polls and blocks a stale batch until discarded', async () => {
+    let rules = policy;
+    const fetch = stubApi(url => url === path ? rules : null);
+    function Polls() {
+      const [scans, setScans] = useState(cameraScan(true));
+      return <>
+        <Link to="?tab=apps">Apps</Link>
+        <button onClick={() => setScans(cameraScan(true))}>Poll</button>
+        <DevicePermissions number="A" history={scans} canEdit queue={vi.fn()} refresh={vi.fn()} status={null} />
+      </>;
+    }
+    renderInConsole(<Polls />);
+    await settled();
+    chooseOption(screen.getByRole('combobox'), 'Deny');
+    fireEvent.click(screen.getByText('Apps'));
+    await screen.findByText('Leave without saving?');
+    fireEvent.click(screen.getByText('Keep editing'));
+    fireEvent.click(screen.getByText('Poll'));
+    await settled();
+    expect(selectValue(screen.getByRole('combobox'))).toBe('deny');
+    expect(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled')).toBe(false);
+    rules = { ...policy, version: 'v2', apps: [{ ...assigned, overrides: grant }] };
+    fireEvent.click(screen.getByText('Poll'));
+    await settled();
+    expect(screen.getByRole('alert').textContent).toContain('rules changed');
+    save();
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+    fireEvent.click(screen.getByText('Discard'));
+    expect(selectValue(screen.getByRole('combobox'))).toBe('grant');
+    expect(screen.queryByText('Save changes')).toBeNull();
+  });
+
   it('overrides a configured grant without a command and preserves the last scan', async () => {
     const { puts, queue, refresh } = await open({
       rules: { ...policy, kiosk: true, wifiRadioOff: true }, scans: cameraScan(true),
@@ -131,9 +261,9 @@ describe('Device permission rules', () => {
     expect(selectValue(input)).toBe('inherit');
     chooseOption(input, 'Deny');
     expect(puts()).toEqual([]);
-    fireEvent.click(screen.getByText('Save'));
+    save();
     await settled();
-    expect(puts()).toEqual([{ url: path, body: { ...target, permission: camera, state: 'deny' } }]);
+    expect(puts()).toEqual([batch('v1', { ...target, permission: camera, state: 'deny' })]);
     expect(queue).not.toHaveBeenCalled();
     expect(refresh).toHaveBeenCalledOnce();
     const row = within(screen.getByText('Camera').closest('tr')!);
@@ -150,15 +280,15 @@ describe('Device permission rules', () => {
     } });
     expect(screen.getByText('No permission scan yet.')).toBeTruthy();
     chooseOption(screen.getByRole('combobox'), 'Grant');
-    fireEvent.click(screen.getByText('Save'));
+    save();
     await settled();
     expect(screen.getAllByText(/effective policy is unchanged/).length).toBeGreaterThan(0);
     chooseOption(screen.getByRole('combobox'), 'Inherit');
-    fireEvent.click(screen.getByText('Save'));
+    save();
     await settled();
     expect(puts()).toEqual([
-      { url: path, body: { ...target, permission: camera, state: 'grant' } },
-      { url: path, body: { ...target, version: 'v2', permission: camera, state: 'inherit' } },
+      batch('v1', { ...target, permission: camera, state: 'grant' }),
+      batch('v2', { ...target, permission: camera, state: 'inherit' }),
     ]);
   });
 
@@ -197,14 +327,19 @@ describe('Device permission rules', () => {
     });
     const input = () => screen.getByRole('combobox', { name: app.pkg + ' ' + camera });
     chooseOption(input(), 'Deny');
-    fireEvent.click(screen.getByText('Save'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Control' }));
+    await screen.findByText('Leave without saving?');
+    fireEvent.click(screen.getByText('Keep editing'));
+    await settled();
+    expect(selectValue(input())).toBe('deny');
+    save();
     await waitFor(() => expect(pending).toBe(true));
     expect(screen.queryByText(/Configuration in sync/)).toBeNull();
     chooseOption(input(), 'Inherit');
-    fireEvent.click(screen.getByText('Save'));
+    save();
     await waitFor(() => expect(selectValue(input())).toBe('inherit'));
     await waitFor(() => expect(writes).toBe(2));
-    await waitFor(() => expect(screen.queryByText('Save')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Save changes')).toBeNull());
     finish!();
     await settled();
     expect(screen.getByText(/Configuration in sync/)).toBeTruthy();
@@ -218,15 +353,15 @@ describe('Device permission rules', () => {
     const row = screen.getByText('Location').closest('tr')!;
     expect(row.cells[shared.cellIndex].textContent).toBe('Allow all the time · Precise location');
     chooseOption(screen.getByRole('combobox'), 'While using the app');
-    fireEvent.click(screen.getByText('Save'));
+    save();
     await settled();
     expect(screen.getByText('While using the app · Approximate location')).toBeTruthy();
     chooseOption(screen.getByRole('combobox'), 'Inherit');
-    fireEvent.click(screen.getByText('Save'));
+    save();
     await settled();
     expect(puts()).toEqual([
-      { url: path, body: { ...target, locationMode: 'foreground', precise: false } },
-      { url: path, body: { ...target, version: 'v2', locationMode: 'inherit', precise: false } },
+      batch('v1', { ...target, locationMode: 'foreground', precise: false }),
+      batch('v2', { ...target, locationMode: 'inherit', precise: false }),
     ]);
   });
 
@@ -239,6 +374,68 @@ describe('Device permission rules', () => {
     expect(screen.queryByRole('option', { name: 'Allow all the time' })).toBeNull();
   });
 
+  it('explains a legacy fine-only APK plus approximate access without guessing additional controls', async () => {
+    await open({ rules: { ...policy, apps: [{ ...assigned, requestedPermissions: [fine] }] },
+      scans: report([{ name: fine, granted: true, policy: 'deny' }, { name: coarse, granted: true, policy: 'default' }]) });
+    expect(screen.getByText(/Precise location · Conflicting reports/)).toBeTruthy();
+    expect(screen.getByText(/Android may add approximate location/)).toBeTruthy();
+    expect(screen.queryByText(/Location requests differ/)).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('edits both confirmed levels for a fine-only APK with implicit approximate access', async () => {
+    const { puts } = await open({ rules: { ...policy, apps: [{ ...assigned, requestedPermissions: [fine, coarse], assignedVersionCode: 31 }] },
+      scans: report([{ name: fine, granted: false, policy: 'deny' }, { name: coarse, granted: true, policy: 'grant', implicit: true }], 31) });
+    expect(screen.getByText(/Android added approximate location/)).toBeTruthy();
+    expect(screen.queryByText(/Location requests differ/)).toBeNull();
+    expect(screen.getByRole('switch')).toBeTruthy();
+    chooseOption(screen.getByRole('combobox'), 'Don’t allow');
+    save();
+    await settled();
+    expect(puts()).toEqual([batch('v1', { ...target, locationMode: 'deny', precise: false })]);
+  });
+
+  it('explains a partial precise denial even if the agent cannot report implicit permissions', async () => {
+    const partial = { [fine]: 'deny' } as const;
+    await open({ rules: { ...policy, apps: [{ ...assigned, requestedPermissions: [fine, coarse],
+      assignedVersionCode: 31, configuration: partial, effective: partial }] },
+      scans: report([{ name: fine, granted: false, policy: 'deny' }, { name: coarse, granted: true, policy: 'default' }], 31) });
+    expect(screen.getByText(/Denying precise location alone/)).toBeTruthy();
+    expect(screen.getAllByText('Precise location · Deny')).toHaveLength(2);
+    expect(screen.getAllByText('Approximate location · Default')).toHaveLength(2);
+    expect(screen.getByText('While using the app · Approximate location')).toBeTruthy();
+  });
+
+  it('does not hide a version mismatch when the only extra location level is approximate', async () => {
+    await open({ rules: { ...policy, apps: [{ ...assigned, requestedPermissions: [fine], assignedVersionCode: 31 }] },
+      scans: report([{ name: fine, policy: 'grant' }, { name: coarse, policy: 'grant', implicit: true }], 32) });
+    expect(screen.getByText(/Assigned version code 31 · Scanned version code 32/)).toBeTruthy();
+    expect(screen.getByText(/Location requests differ.*Approximate location/)).toBeTruthy();
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('keeps existing location grants visible but only allows denial or inheritance until the scan is verified', async () => {
+    const overrides = { [fine]: 'grant', [background]: 'grant' } as const;
+    const { puts } = await open({ scans: [], rules: { ...policy, apps: [{ ...assigned, requestedPermissions: [fine, background],
+      locationGrantNeedsScan: true, overrides, effective: overrides }] } });
+    expect(screen.getByText(/check the installed app version, update the agent and scan again/)).toBeTruthy();
+    const input = screen.getByRole('combobox');
+    expect(selectValue(input)).toBe('always');
+    fireEvent.click(input);
+    for (const name of ['While using the app', 'Allow all the time']) {
+      expect(screen.getByRole('option', { name }).getAttribute('aria-disabled')).toBe('true');
+    }
+    fireEvent.click(screen.getByRole('option', { name: 'Don’t allow' }));
+    expect(selectValue(input)).toBe('deny');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(selectValue(input)).toBe('always');
+    expect(screen.queryByText('Save changes')).toBeNull();
+    chooseOption(input, 'Inherit');
+    save();
+    await settled();
+    expect(puts()).toEqual([batch('v1', { ...target, locationMode: 'inherit', precise: false })]);
+  });
+
   it.each([
     ['inactive', { ...denied, inactive: true }],
     ['ambiguous', { ...denied, conflict: true }],
@@ -248,8 +445,13 @@ describe('Device permission rules', () => {
     const { puts } = await open({ rules: { ...policy, supported: reason !== 'unsupported', apps: [assignment] }, scans: [] });
     expect(screen.queryByRole('combobox')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Inherit' }));
+    expect(puts()).toEqual([]);
+    fireEvent.click(screen.getByText('Undo'));
+    expect(screen.queryByText('Save changes')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Inherit' }));
+    save();
     await settled();
-    expect(puts()).toEqual([{ url: path, body: { ...target, permission: camera, state: 'inherit' } }]);
+    expect(puts()).toEqual([batch('v1', { ...target, permission: camera, state: 'inherit' })]);
   });
 
   it('keeps saved rules and scans read-only on a wiped device', async () => {
@@ -323,7 +525,7 @@ describe('Device permission rules', () => {
     renderInConsole(<Scans />);
     await settled();
     chooseOption(screen.getByRole('combobox'), 'Inherit');
-    fireEvent.click(screen.getByText('Save'));
+    save();
     await settled();
     expect(screen.queryByText('Use Default once')).toBeNull();
     fireEvent.click(screen.getByText('New report'));
@@ -335,11 +537,14 @@ describe('Device permission rules', () => {
   it('reloads after a conflicting write and never falls back to a one-time command', async () => {
     const { queue, fetch } = await open({ rules: policy, scans: cameraScan(false), saveError: 'error.device.permissions.stale' });
     chooseOption(screen.getByRole('combobox'), 'Deny');
-    fireEvent.click(screen.getByText('Save'));
+    save();
     await settled();
     expect(screen.getAllByText(/rules changed/).length).toBeGreaterThan(0);
     expect(fetch.mock.calls.filter(([url, init]) => url === path && init?.method !== 'PUT')).toHaveLength(2);
     expect(queue).not.toHaveBeenCalled();
+    expect(selectValue(screen.getByRole('combobox'))).toBe('deny');
+    expect(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByText('Discard'));
     expect(selectValue(screen.getByRole('combobox'))).toBe('inherit');
   });
 

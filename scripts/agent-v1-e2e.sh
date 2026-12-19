@@ -426,7 +426,7 @@ perm_poll(){ curl -s -X POST -H "Authorization: Bearer $2" -H 'Content-Type: app
   "$BASE/rest/public/agent/v1/checkin"; }
 # Seeded system apps have no stored APK. Supply an inventory as the first simulated agent would.
 PAPP=$(perm_view "$DEV8" | field "json.dumps(next(a for a in d['data']['apps'] if not a['inactive'] and not a['conflict']))")
-PSCAN=$(echo "$PAPP" | field "json.dumps({'agent':'com.mdmesh.agent','apps':[{'pkg':d['packageName'],'label':'Test','system':True,'permissions':[{'name':'android.permission.CAMERA','policy':'default'}]}]})")
+PSCAN=$(echo "$PAPP" | field "json.dumps({'agent':'com.mdmesh.agent','apps':[{'pkg':d['packageName'],'label':'Test','system':True,'permissions':[{'name':'android.permission.'+name,'policy':'default'} for name in ('CAMERA','RECORD_AUDIO')]}]})")
 curl -s -b "$CJ" -X POST -H 'Content-Type: application/json' -d '{"type":"apps.permissions"}' \
   "$PERM_API/$DEV8/commands" | field "d['data']['id']" >/dev/null
 perm_ack(){ # stdin is the check-in response, argument 3 is the optional inventory
@@ -451,23 +451,26 @@ perm_edit(){
   payload=$(perm_view "$DEV8" | APP="$PAPP" EDIT="$1" python3 -c '
 import json,os,sys
 app=json.loads(os.environ["APP"])
-print(json.dumps(dict(version=json.load(sys.stdin)["data"]["version"],applicationId=app["applicationId"],
-    packageName=app["packageName"],permission="android.permission.CAMERA",state=os.environ["EDIT"])))')
+changes=[dict(applicationId=app["applicationId"],packageName=app["packageName"],
+              permission="android.permission."+name,state=os.environ["EDIT"]) for name in ("CAMERA","RECORD_AUDIO")]
+print(json.dumps(dict(version=json.load(sys.stdin)["data"]["version"],changes=changes)))')
   curl -s -b "$CJ" -X PUT -H 'Content-Type: application/json' -d "$payload" "$PERM_API/$DEV8/appPermissions" | field "d['data']['changed']"
 }
 PSTATE=$(echo "$PAPP" | field "'grant' if d['configuration'].get('android.permission.CAMERA')=='deny' else 'deny'")
-chk "pin camera on one registration" "$(perm_edit "$PSTATE")" "True"
+chk "pin camera and microphone on one registration in one batch" "$(perm_edit "$PSTATE")" "True"
 PPIN=$(perm_poll "$DEV8" "$SEC8")
-chk "first agent receives the pinned value" "$(echo "$PPIN" | APP="$PAPP" python3 -c '
+chk "first agent receives both values in one apply" "$(echo "$PPIN" | APP="$PAPP" python3 -c '
 import json,os,sys
 pkg=json.loads(os.environ["APP"])["packageName"]
-print(next(a["permissions"]["android.permission.CAMERA"] for c in json.load(sys.stdin)["data"]["commands"]
-           if c["type"]=="config.apply" for a in c["payload"]["appPermissions"] if a["packageName"]==pkg))')" "$PSTATE"
+applies=[c for c in json.load(sys.stdin)["data"]["commands"] if c["type"]=="config.apply"]
+assert len(applies)==1
+rules=next(a["permissions"] for a in applies[0]["payload"]["appPermissions"] if a["packageName"]==pkg)
+print(rules["android.permission.CAMERA"],rules["android.permission.RECORD_AUDIO"])')" "$PSTATE $PSTATE"
 chk "second agent gets no config change" "$(perm_poll "$DEV9" "$SEC9" | field "sum(c['type']=='config.apply' for c in d['data']['commands'])")" "0"
 chk "pinned revision stays applied" "$(echo "$PPIN" | perm_ack "$DEV8" "$SEC8")" "0"
 PCFG=$(perm_view "$DEV8" | field "d['data']['configurationId']")
 chk "summary counts both revisions" "$(curl -s -b "$CJ" "$BASE/rest/private/agent/v1/configurations/syncSummary" | field "next(s['inSync'] for s in d['data'] if s['configurationId']==$PCFG)>=2")" "True"
-chk "inherit removes the pin" "$(perm_edit inherit)" "True"
+chk "inherit removes both pins" "$(perm_edit inherit)" "True"
 PBACK=$(perm_poll "$DEV8" "$SEC8")
 chk "first agent returns to the shared revision" "$(echo "$PBACK" | field "$KPAY['revision']")" "$PREV"
 chk "inheritance stays applied" "$(echo "$PBACK" | perm_ack "$DEV8" "$SEC8")" "0"

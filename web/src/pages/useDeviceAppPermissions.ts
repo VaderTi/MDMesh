@@ -3,16 +3,19 @@ import { useIntl } from 'react-intl';
 import { ApiError } from '../api/client';
 import type { CommandHistoryItem } from '../api/commands';
 import {
-  getDeviceAppPermissions, saveDeviceAppPermission, type DeviceAppPermissions, type DevicePermissionChange,
+  getDeviceAppPermissions, saveDeviceAppPermissions, type DeviceAppPermissions, type DevicePermissionChange,
 } from '../api/deviceAppPermissions';
 import { useToast } from '../ui';
 
 type Read = DeviceAppPermissions | 'denied' | 'unavailable';
+type Draft = { version: string; changes: Map<string, DevicePermissionChange>; stale?: boolean };
+const maxChanges = 256;
 
 export function useDeviceAppPermissions(number: string, history: readonly CommandHistoryItem[], refresh: () => void) {
   const intl = useIntl();
   const toast = useToast();
   const [read, setRead] = useState<Read>();
+  const [draft, setDraft] = useState<Draft>();
   const [saving, setSaving] = useState(false);
   const request = useRef<AbortController | null>(null);
   const writing = useRef(false);
@@ -46,17 +49,35 @@ export function useDeviceAppPermissions(number: string, history: readonly Comman
     if (!writing.current) void load();
   }, [load, history]);
 
-  async function save(change: DevicePermissionChange) {
-    if (writing.current) return;
+  const policy = typeof read === 'object' ? read : undefined;
+  const count = draft?.changes.size ?? 0;
+  const atLimit = count >= maxChanges;
+  // Keep the first edit's version across polls. A new snapshot must never silently rebase a pending batch.
+  const stale = !!draft && (draft.stale || (!!policy && draft.version !== policy.version));
+  function select(key: string, change?: DevicePermissionChange) {
+    if (!policy?.canEdit || stale || writing.current) return;
+    setDraft(previous => {
+      const changes = new Map(previous?.changes);
+      if (change) {
+        if (changes.size >= maxChanges && !changes.has(key)) return previous;
+        changes.set(key, change);
+      } else changes.delete(key);
+      return changes.size ? { version: previous?.version ?? policy.version, changes } : undefined;
+    });
+  }
+
+  async function save() {
+    if (!draft || !policy?.canEdit || stale || writing.current) return;
     writing.current = true;
     request.current?.abort();
     request.current = null;
     setSaving(true);
     try {
-      const updated = await saveDeviceAppPermission(number, change);
+      const updated = await saveDeviceAppPermissions(number, draft.version, [...draft.changes.values()]);
       if (!active.current) return;
       if (!updated?.version || !Array.isArray(updated.apps)) throw new Error();
       setRead(updated);
+      setDraft(undefined);
       toast.push('ok', intl.formatMessage({ id: 'device.permissions.saved', defaultMessage: 'Permissions saved for {number}' }, { number }),
         !updated.changed ? intl.formatMessage({ id: 'device.permissions.unchanged', defaultMessage: 'The effective policy is unchanged.' })
           : updated.supported ? intl.formatMessage({ id: 'device.permissions.sync', defaultMessage: 'The device will apply the configuration at check-in. Scan again afterwards to verify access.' })
@@ -65,6 +86,7 @@ export function useDeviceAppPermissions(number: string, history: readonly Comman
     } catch (err) {
       if (!active.current) return;
       const stale = err instanceof ApiError && err.message === 'error.device.permissions.stale';
+      if (stale) setDraft({ ...draft, stale: true });
       toast.push('err', intl.formatMessage({ id: 'device.permissions.saveError', defaultMessage: 'Could not save permissions for {number}' }, { number }),
         stale ? intl.formatMessage({ id: 'device.permissions.stale', defaultMessage: 'The rules changed. Review the latest settings and try again.' })
           : intl.formatMessage({ id: 'device.permissions.refused', defaultMessage: 'Check the current assignment, permission and your access before retrying.' }));
@@ -75,6 +97,6 @@ export function useDeviceAppPermissions(number: string, history: readonly Comman
     }
   }
 
-  return { policy: typeof read === 'object' ? read : undefined, denied: read === 'denied',
-    unavailable: read === 'unavailable', saving, save };
+  return { policy, denied: read === 'denied', unavailable: read === 'unavailable',
+    saving, save, count, changes: draft?.changes, stale, atLimit, select, discard: () => setDraft(undefined) };
 }

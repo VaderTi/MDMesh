@@ -1,9 +1,13 @@
 /* Copyright (C) 2026 the MDMesh contributors. Licensed under the Apache License, Version 2.0. */
 package com.mdmesh.core.command
 
+import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION as BACKGROUND
+import android.Manifest.permission.ACCESS_COARSE_LOCATION as COARSE
+import android.Manifest.permission.ACCESS_FINE_LOCATION as FINE
 import android.Manifest.permission.CAMERA
 import android.Manifest.permission.INTERNET
 import android.Manifest.permission.RECORD_AUDIO
+import android.app.AppOpsManager
 import android.app.admin.DevicePolicyManager
 import android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
 import android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED
@@ -19,6 +23,7 @@ import com.mdmesh.core.config.ConfigApplier
 import com.mdmesh.core.store.InMemoryConfigStateStore
 import com.mdmesh.core.testing.fixedToggles
 import com.mdmesh.core.testing.noKiosk
+import com.mdmesh.core.testing.protoVector
 import com.mdmesh.policy.AppPermissionOutcome
 import com.mdmesh.policy.DeviceOwnerAppRuntimePermissions
 import com.mdmesh.policy.PermissionGrantLock
@@ -28,10 +33,17 @@ import com.mdmesh.proto.CommandStatus
 import com.mdmesh.proto.ConfigAppPermissions
 import com.mdmesh.proto.ConfigApplyPayload
 import com.mdmesh.proto.ConfigOutcome
+import com.mdmesh.proto.ProtocolJson
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -42,6 +54,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowAppOpsManager
 import org.robolectric.shadows.ShadowDevicePolicyManager
 
 @RunWith(RobolectricTestRunner::class)
@@ -53,28 +66,157 @@ class RuntimePermissionPolicyTest {
     private val admin = ComponentName(context, "Admin")
     private val handle = DpmHandle(dpm, admin, context.getSystemService(UserManager::class.java))
     private val writer = DeviceOwnerAppRuntimePermissions(context, handle)
-    private val pkg = "org.example"
+    private val pkg = "org.example.photos"
     private val future = "android.permission.FUTURE_PERMISSION"
+    private val uid = 10_001
 
     @Suppress("DEPRECATION")
     @Before fun install() {
         val pm = shadowOf(context.packageManager)
-        pm.addPermissionInfo(PermissionInfo().apply {
-            name = CAMERA
-            protectionLevel = PermissionInfo.PROTECTION_DANGEROUS
-        })
+        for (permission in listOf(CAMERA, RECORD_AUDIO, FINE, COARSE, BACKGROUND)) {
+            pm.addPermissionInfo(PermissionInfo().apply {
+                name = permission
+                protectionLevel = PermissionInfo.PROTECTION_DANGEROUS
+            })
+        }
         pm.addPermissionInfo(PermissionInfo().apply {
             name = INTERNET
             protectionLevel = PermissionInfo.PROTECTION_NORMAL
         })
-        pm.installPackage(PackageInfo().apply {
+        installApp(arrayOf(CAMERA, INTERNET, future))
+    }
+
+    private fun installApp(permissions: Array<String>, grants: IntArray? = null, version: Long = 2) {
+        shadowOf(context.packageManager).installPackage(PackageInfo().apply {
             packageName = pkg
+            longVersionCode = version
             applicationInfo = ApplicationInfo().apply {
                 packageName = pkg
+                nonLocalizedLabel = "Photos"
                 flags = ApplicationInfo.FLAG_INSTALLED
+                uid = this@RuntimePermissionPolicyTest.uid
             }
-            requestedPermissions = arrayOf(CAMERA, INTERNET, future)
+            requestedPermissions = permissions
+            requestedPermissionsFlags = grants
         })
+    }
+
+    private suspend fun scanApp(): JsonObject {
+        val handler = AppPermissionsHandler(context, handle, writer, PermissionGrantLock(), InMemoryConfigStateStore())
+        val report = handler.handle(CommandEnvelope(commandId = "1", issuedAt = "", type = handler.type))
+        assertEquals(report.detail, CommandStatus.DONE, report.status)
+        val apps = ProtocolJson.json.parseToJsonElement(checkNotNull(report.detail)).jsonObject.getValue("apps")
+        return apps.jsonArray.map { it.jsonObject }.single { it["pkg"] == JsonPrimitive(pkg) }
+    }
+
+    private fun mode(op: String, mode: Int) =
+        shadowOf(context.getSystemService(AppOpsManager::class.java)).setMode(op, uid, pkg, mode)
+
+    @Test fun `a retained grant flag and denied policy include the raw operation independently`() = runTest {
+        installApp(arrayOf(CAMERA), intArrayOf(PackageInfo.REQUESTED_PERMISSION_GRANTED))
+        policy.setDeviceOwner(admin)
+        assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, CAMERA, "deny"))
+        for ((raw, code) in mapOf(
+            AppOpsManager.MODE_FOREGROUND to "foreground",
+            AppOpsManager.MODE_IGNORED to "ignored",
+            AppOpsManager.MODE_ERRORED to "errored",
+            AppOpsManager.MODE_ALLOWED to "allowed",
+            AppOpsManager.MODE_DEFAULT to "default",
+        )) {
+            mode(AppOpsManager.OPSTR_CAMERA, raw)
+            val row = scanApp().getValue("permissions").jsonArray.single().jsonObject
+            assertEquals(JsonPrimitive(true), row["granted"])
+            assertEquals(JsonPrimitive("deny"), row["policy"])
+            assertEquals(JsonPrimitive(code), row["appOp"])
+        }
+        assertEquals(listOf(PERMISSION_GRANT_STATE_DENIED), policy.writes)
+    }
+
+    @Test fun `the shared report preserves implicit runtime permissions with their own flags`() = runTest {
+        val granted = PackageInfo.REQUESTED_PERMISSION_GRANTED
+        val implicit = PackageInfo.REQUESTED_PERMISSION_IMPLICIT or granted
+        installApp(arrayOf(INTERNET, FINE, COARSE, BACKGROUND, RECORD_AUDIO, future),
+            intArrayOf(0, 0, implicit, 0, granted, 0))
+        policy.setDeviceOwner(admin)
+        assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, FINE, "deny"))
+        assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, RECORD_AUDIO, "deny"))
+        mode(AppOpsManager.OPSTR_COARSE_LOCATION, AppOpsManager.MODE_FOREGROUND)
+        mode(AppOpsManager.OPSTR_RECORD_AUDIO, AppOpsManager.MODE_IGNORED)
+        val expected = protoVector("apps-permissions.json").getValue("apps").jsonArray.single()
+        assertEquals(expected, scanApp())
+    }
+
+    @Test @Config(shadows = [RawOperations::class])
+    fun `an unavailable operation does not hide a grant and denial or stop the scan`() = runTest {
+        installApp(arrayOf(CAMERA, RECORD_AUDIO), IntArray(2) { PackageInfo.REQUESTED_PERMISSION_GRANTED })
+        policy.setDeviceOwner(admin)
+        for (permission in listOf(CAMERA, RECORD_AUDIO)) {
+            assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, permission, "deny"))
+        }
+        mode(AppOpsManager.OPSTR_RECORD_AUDIO, AppOpsManager.MODE_IGNORED)
+        val permissions = scanApp().getValue("permissions").jsonArray
+        val camera = permissions.first().jsonObject
+        assertEquals(JsonPrimitive(true), camera["granted"])
+        assertEquals(JsonPrimitive("deny"), camera["policy"])
+        assertNull(camera["appOp"])
+        assertEquals(JsonPrimitive("ignored"), permissions.last().jsonObject["appOp"])
+    }
+
+    @Implements(AppOpsManager::class)
+    class RawOperations : ShadowAppOpsManager() {
+        @Implementation
+        override fun unsafeCheckOpRawNoThrow(op: String, uid: Int, pkg: String): Int {
+            if (op == AppOpsManager.OPSTR_CAMERA) throw SecurityException("Operation not visible")
+            return super.unsafeCheckOpRawNoThrow(op, uid, pkg)
+        }
+    }
+
+    @Test @Config(sdk = [28])
+    fun `older devices omit unsupported fields and retain conflicting observations`() = runTest {
+        val flags = PackageInfo.REQUESTED_PERMISSION_IMPLICIT or PackageInfo.REQUESTED_PERMISSION_GRANTED
+        installApp(arrayOf(CAMERA), intArrayOf(flags), version = 0)
+        policy.setDeviceOwner(admin)
+        assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, CAMERA, "deny"))
+        val app = scanApp()
+        assertNull(app["versionCode"])
+        val row = app.getValue("permissions").jsonArray.single().jsonObject
+        assertEquals(JsonPrimitive(true), row["granted"])
+        assertEquals(JsonPrimitive("deny"), row["policy"])
+        assertNull(row["appOp"])
+        assertNull(row["implicit"])
+    }
+
+    @Test fun `background access requires an unblocked foreground grant`() {
+        policy.setDeviceOwner(admin)
+        installApp(arrayOf(COARSE, BACKGROUND), intArrayOf(PackageInfo.REQUESTED_PERMISSION_GRANTED, 0))
+        mode(AppOpsManager.OPSTR_COARSE_LOCATION, AppOpsManager.MODE_IGNORED)
+        assertEquals(AppPermissionOutcome.Failed("Grant foreground location first"),
+            writer.set(pkg, BACKGROUND, "grant"))
+        assertTrue(policy.writes.isEmpty())
+        mode(AppOpsManager.OPSTR_COARSE_LOCATION, AppOpsManager.MODE_FOREGROUND)
+        assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, BACKGROUND, "grant"))
+        assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, COARSE, "deny"))
+        mode(AppOpsManager.OPSTR_COARSE_LOCATION, AppOpsManager.MODE_DEFAULT)
+        assertEquals(AppPermissionOutcome.Failed("Grant foreground location first"),
+            writer.set(pkg, BACKGROUND, "grant"))
+    }
+
+    @Test fun `a foreground-only mode can confirm a background denial with retained flags`() = runTest {
+        val granted = PackageInfo.REQUESTED_PERMISSION_GRANTED
+        installApp(arrayOf(COARSE, BACKGROUND), intArrayOf(granted, granted))
+        policy.setDeviceOwner(admin)
+        mode(AppOpsManager.OPSTR_COARSE_LOCATION, AppOpsManager.MODE_FOREGROUND)
+        val payload = buildJsonObject {
+            put("pkg", pkg)
+            put("locationMode", "foreground")
+            put("precise", false)
+            put("permissions", JsonArray(listOf(JsonPrimitive(COARSE), JsonPrimitive(BACKGROUND))))
+        }
+        val handler = AppPermissionsHandler(context, handle, writer, PermissionGrantLock(), InMemoryConfigStateStore())
+        val result = handler.handle(CommandEnvelope(commandId = "2", issuedAt = "", type = handler.type,
+            payload = payload))
+        assertEquals(result.detail, CommandStatus.DONE, result.status)
+        assertEquals(PERMISSION_GRANT_STATE_DENIED, policy.writes.first())
     }
 
     @Test fun `only requested runtime permissions of another app can be managed`() {
@@ -157,26 +299,26 @@ class RuntimePermissionPolicyTest {
         assertEquals(CommandStatus.DONE, handler.handle(change).status)
     }
 
-    /** Simulates platform refusal and silent no-ops for one permission independently of the grant flag. */
+    /** Simulates platform refusal and silent no-ops independently of the grant flags. */
     @Implements(DevicePolicyManager::class)
     class PolicyManager : ShadowDevicePolicyManager() {
         val writes = mutableListOf<Int>()
         var rejectWrites = false
         var ignoreWrites = false
         var readable = true
-        private var current = PERMISSION_GRANT_STATE_DEFAULT
+        private val current = mutableMapOf<Pair<String, String>, Int>()
 
         @Implementation
         override fun setPermissionGrantState(admin: ComponentName, pkg: String, name: String, state: Int): Boolean {
             writes += state
-            if (!ignoreWrites && !rejectWrites) current = state
+            if (!ignoreWrites && !rejectWrites) current[pkg to name] = state
             return !rejectWrites
         }
 
         @Implementation
         override fun getPermissionGrantState(admin: ComponentName, pkg: String, name: String): Int {
             check(readable) { "policy unreadable" }
-            return current
+            return current[pkg to name] ?: PERMISSION_GRANT_STATE_DEFAULT
         }
     }
 }

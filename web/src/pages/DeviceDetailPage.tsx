@@ -317,7 +317,7 @@ export function DeviceDetailPage() {
   const [cfgAppsAttempt, setCfgAppsAttempt] = useState(0);
   const [library, setLibrary] = useState<Application[] | null>(null);
 
-  const deviceTabs = useDeviceTabs();
+  const deviceTabs = useDeviceTabs('permissions');
   // "All actions" in the header menu: the Control tab, scrolled to Remote actions, which takes focus. Once the tab is
   // open (now, or after the tab change lands), and only for that request. Focus never drops to the page: without the
   // card it goes to the Control tab, and without the tab (a role that can't see it) back to the menu's trigger.

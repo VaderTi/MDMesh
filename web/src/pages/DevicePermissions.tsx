@@ -2,18 +2,21 @@ import { useIntl } from 'react-intl';
 import { useMemo, useState } from 'react';
 import type { CommandHistoryItem, QueueCommandRequest } from '../api/commands';
 import { configResult, type ConfigStatus } from '../api/configSync';
-import type { DevicePermissionApp, DevicePermissionChange } from '../api/deviceAppPermissions';
+import type { DevicePermissionApp } from '../api/deviceAppPermissions';
 import { classifyOutcome } from '../data/configOutcomes';
 import { useDeviceAppPermissions } from './useDeviceAppPermissions';
 import { PermissionOverride, policyLabel } from './PermissionOverride';
+import { appOps, locationNotice, permissionAccess, type Permission } from './PermissionAccess';
 import {
-  background, coarse, fine, isLocation, LocationAccess, locationMessages, locationPolicy, locationSummary, type Choice,
+  isLocation, LocationAccess, locationMessages, locationPolicy, locationSummary, type Choice,
 } from './LocationAccess';
 import { managedAppPermissionLabel } from '../data/managedAppPermissions';
-import { Button, Callout, Card, CardHeader, Checkbox, IconSync, RelativeTime, SearchInput, Select, Table, type Column } from '../ui';
+import {
+  Button, Callout, Card, CardHeader, Checkbox, IconSync, RelativeTime, SearchInput, Select,
+  StickySaveBar, Table, useLeaveGuard, type Column,
+} from '../ui';
 
-type Permission = { name: string; granted?: boolean; policy: string; configured?: boolean };
-type App = { pkg: string; label: string; system: boolean; permissions: Permission[] };
+type App = { pkg: string; label: string; system: boolean; versionCode?: number; permissions: Permission[] };
 type Row = { app: App; permission?: Permission; location?: Permission[]; assignment?: DevicePermissionApp };
 type ManagedRow = Row & { assignment: DevicePermissionApp };
 type Snapshot = { agent: string; locationModes?: boolean; apps: App[] };
@@ -35,9 +38,12 @@ export function decodePermissions(detail?: string | null): Snapshot | null {
     if (typeof data.agent !== 'string' || !Array.isArray(data.apps)) return null;
     for (const app of data.apps) {
       if (!app.pkg || typeof app.pkg !== 'string' || typeof app.label !== 'string' ||
+          (app.versionCode !== undefined && (!Number.isSafeInteger(app.versionCode) || app.versionCode <= 0)) ||
           typeof app.system !== 'boolean' || !Array.isArray(app.permissions)) return null;
       for (const p of app.permissions) {
         if (typeof p.name !== 'string' || !['grant', 'deny', 'default', 'unknown'].includes(p.policy) ||
+            (p.appOp !== undefined && !appOps.includes(p.appOp)) ||
+            (p.implicit !== undefined && typeof p.implicit !== 'boolean') ||
             (p.granted !== undefined && typeof p.granted !== 'boolean')) return null;
       }
     }
@@ -96,8 +102,9 @@ type Props = {
 
 export function DevicePermissions({ number, history, canEdit, queue, status, refresh, retry }: Props) {
   const intl = useIntl();
-  const { policy, denied, unavailable, saving, save } = useDeviceAppPermissions(number, history, refresh);
-  const [edit, setEdit] = useState<DevicePermissionChange>();
+  const { policy, denied, unavailable, saving, save, count, changes, select, discard, stale, atLimit } =
+    useDeviceAppPermissions(number, history, refresh);
+  const guard = useLeaveGuard(count > 0, count);
   const statusCurrent = policy && policy.configurationId === status?.configurationId ? status : null;
   const result = configResult(statusCurrent);
   const outcomes = result && result.revision && result.revision === statusCurrent?.currentRevision ? result.outcomes : {};
@@ -125,11 +132,6 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
   const protectedApp = (pkg: string) =>
     [data?.agent, 'com.mdmesh.agent', 'com.mdmesh.agent.debug', import.meta.env.VITE_AGENT_PACKAGE].includes(pkg);
 
-  async function apply(change: DevicePermissionChange) {
-    await save(change);
-    setEdit(undefined);
-  }
-
   async function send(payload?: string) {
     setSending(true);
     try {
@@ -149,16 +151,8 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
         assignment ? intl.formatMessage({ id: 'device.permissions.noMetadata', defaultMessage: 'No known permissions. Scan the device after installation.' })
           : intl.formatMessage({ id: 'device.permissions.none', defaultMessage: 'None requested' }) },
   ];
-  const access: Column<Row> = { key: 'access', header: intl.formatMessage({ id: 'device.permissions.access', defaultMessage: 'On device' }), cell: ({ permission: p, location }) => {
-      if (location) {
-        const granted = (name: string) => location.find(x => x.name === name)?.granted;
-        if (location.some(x => x.granted === undefined)) return intl.formatMessage(locationMessages.unknown);
-        const precise = !!granted(fine);
-        const mode = precise || granted(coarse) ? (granted(background) ? 'always' : 'foreground') : 'deny';
-        return locationSummary(intl, { mode, precise }, true);
-      }
-      return !p ? '—' : p.granted === undefined ? intl.formatMessage({ id: 'device.permissions.unknown', defaultMessage: 'Unknown' }) : p.granted ? intl.formatMessage({ id: 'device.permissions.allowed', defaultMessage: 'Allowed' }) : intl.formatMessage({ id: 'device.permissions.denied', defaultMessage: 'Denied' });
-    } };
+  const access: Column<Row> = { key: 'access', header: intl.formatMessage({ id: 'device.permissions.access', defaultMessage: 'On device' }),
+    cell: ({ permission, location }) => permissionAccess(intl, permission, location) };
   const columns: Column<Row>[] = [
     ...baseColumns, access,
     { key: 'policy', header: intl.formatMessage({ id: 'device.permissions.once', defaultMessage: 'Admin policy · one-time changes' }), cell: ({ app, permission: p, location }) => {
@@ -215,8 +209,10 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
     { key: 'override', header: device, cell: r => {
       if (!policy || !namesOf(r).length) return '—';
       if (protectedApp(r.app.pkg)) return intl.formatMessage({ id: 'device.permissions.agent', defaultMessage: 'Protected' });
+      const key = rowKey(r);
+      const draft = changes?.get(key);
       return <PermissionOverride app={r.assignment} names={namesOf(r)} policy={policy} canEdit={canEdit}
-        saving={saving} draft={edit} select={setEdit} save={apply} />;
+        disabled={saving || stale || (atLimit && !draft)} draft={draft} select={edit => select(key, edit)} />;
     } },
     { key: 'effective', header: intl.formatMessage({ id: 'device.permissions.effective', defaultMessage: 'Effective policy' }),
       className: 'v2-device-apps__name', cell: r => {
@@ -245,8 +241,6 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
       if (!seen.length) return '—';
       const names = seen.map(p => p.name);
       const reported = location ? locationSummary(intl, locationPolicy(names, name => seen.find(p => p.name === name)!.policy)) : seen[0].policy;
-      const drift = location && !assignment.inactive && assignment.requestedPermissions.length > 0 &&
-        (names.length !== namesOf(r).length || names.some(n => !namesOf(r).includes(n)));
       const release = canEdit && !protectedApp(app.pkg) && !assignment.inactive && !assignment.conflict &&
         (!location || data?.locationModes === true) && seen.some(p => p.policy === 'grant' || p.policy === 'deny') &&
         !seen.some(p => p.configured || p.policy === 'unknown') &&
@@ -254,8 +248,8 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
       return <>
         {access.cell(location ? { app, location: seen } : r)}
         <div className="v2-device-meta">{intl.formatMessage({ id: 'device.permissions.reported', defaultMessage: 'Admin policy · {policy}' }, { policy: reported })}</div>
-        {drift && <div>{intl.formatMessage({ id: 'device.permissions.drift', defaultMessage: 'Location requests differ. Check the app version and scan again.' })}</div>}
-        {release && <Button size="sm" disabled={pending || saving} onClick={() => void send(JSON.stringify(location ?
+        {location && locationNotice(intl, assignment, seen, app.versionCode)}
+        {release && <Button size="sm" disabled={pending || saving || changes?.has(rowKey(r))} onClick={() => void send(JSON.stringify(location ?
           { pkg: app.pkg, locationMode: 'default', precise: false, permissions: names } :
           { pkg: app.pkg, permission: names[0], state: 'default' }))}>
           {intl.formatMessage({ id: 'device.permissions.release', defaultMessage: 'Use Default once' })}
@@ -265,12 +259,16 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
   ];
   const hasPolicy = !!policy?.apps.length;
   const empty = intl.formatMessage({ id: 'device.permissions.noMatch', defaultMessage: 'No matching apps or permissions' });
-  return <Card padding="list" clip className="v2-device-apps">
+  const saveBlocked = stale ? intl.formatMessage({ id: 'device.permissions.expired', defaultMessage: 'The rules changed. Discard your unsaved changes and edit the latest rules.' }) :
+    count && (!policy?.canEdit || !canEdit) ? intl.formatMessage({ id: 'device.permissions.paused', defaultMessage: 'Saving is paused until the current rules are available for editing.' }) : undefined;
+  return <><Card padding="list" clip className="v2-device-apps">
     <CardHeader inset spacing={8} title={intl.formatMessage({ id: 'device.permissions.title', defaultMessage: 'App permissions' })}
       subtitle={intl.formatMessage({ id: 'device.permissions.subtitle', defaultMessage: 'Inherit follows the shared configuration. Default releases the policy and may leave access unchanged. Choose Deny to block access.' })}
       actions={canEdit && <Button size="sm" icon={<IconSync />} disabled={pending}
         onClick={() => void send()}>{intl.formatMessage({ id: 'device.permissions.scan', defaultMessage: 'Scan now' })}</Button>} />
     <div className="v2-device-apps__body">
+      {saveBlocked && <Callout tone="warn" role="alert">{saveBlocked}</Callout>}
+      {atLimit && <Callout tone="warn">{intl.formatMessage({ id: 'device.permissions.limit', defaultMessage: 'Save or discard these 256 changes before editing more permissions.' })}</Callout>}
       {unavailable && <Callout tone="warn" role="alert">{intl.formatMessage({ id: 'device.permissions.unavailable', defaultMessage: 'Could not load permission rules. Changes are paused until the next successful refresh.' })}</Callout>}
       {denied && <div className="v2-device-meta">{intl.formatMessage({ id: 'device.permissions.restricted', defaultMessage: 'The shared configuration is restricted. Only scan results are shown.' })}</div>}
       {hasPolicy && policy && <>
@@ -316,5 +314,11 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
     {oneTime.length > 0 && <Table aria-label={intl.formatMessage({ id: 'device.permissions.title', defaultMessage: 'App permissions' })}
       columns={columns} minWidth={620} rows={oneTime} rowKey={rowKey} />}
     {(data || hasPolicy) && !rows.length && <div className="v2-device-apps__body">{empty}</div>}
-  </Card>;
+  </Card>
+    <StickySaveBar count={count} busy={saving} saveDisabled={!!saveBlocked} saveDisabledReason={saveBlocked}
+      message={saveBlocked ?? intl.formatMessage({ id: 'device.permissions.batch', defaultMessage: 'Includes changes on other pages and in filtered apps.' })}
+      saveLabel={intl.formatMessage({ id: 'device.permissions.save', defaultMessage: 'Save changes' })}
+      onDiscard={discard} onSave={() => void save()} />
+    {guard.dialog}
+  </>;
 }

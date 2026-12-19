@@ -10,14 +10,20 @@ The agent must report support for configuration and runtime permission managemen
 
 1. Find an app. **Configuration** shows the shared rule. An assigned APK with known permissions can be configured
    before installation. If its manifest is unavailable, install the app and choose **Scan now**.
-2. Under **This device**, choose **Grant** or **Deny** and **Save**. This pins the choice even if it matches the
-   shared value today. For example, denying Camera on one phone leaves its microphone and every other phone alone.
+2. Under **This device**, choose **Grant**, **Deny** or **Inherit** for as many rows and apps as needed.
+   **Save changes** submits the entire selection for this device, including rows hidden by search or pagination.
+   A grant or denial pins the choice even when it matches the shared value today. **Discard** clears the draft.
 3. Check **Effective policy** and wait for a successful configuration sync. An unchanged effective value needs no
    new sync. A change can reapply the whole configuration, including kiosk and Wi-Fi settings. An offline device or
    an app installed by an earlier command may still use the previous policy until the device applies the new one.
-4. Select **Scan now** to verify actual access. **On device** is the last report and can predate your edit.
+4. Select **Scan now** to check what Android reports. **On device** is the last report and can predate your edit.
 
-Choose **Inherit** and **Save** to remove the device rule. The current shared value takes effect. With no shared
+Save up to 256 changes together. A location group counts as one change. The server checks the whole selection
+against the version you edited. If another editor changes the rules, discard the stale draft, review the
+current settings and make your selections again. A failed validation saves none of the changes. One-time
+commands have their own **Apply** button and take effect independently.
+
+Choose **Inherit** and **Save changes** to remove the device rule. The current shared value takes effect. With no shared
 rule the agent releases the policy and resumes its normal behavior. Android may keep a previous grant, and the
 agent may grant access automatically in kiosk or for an app it installed. Use **Deny** to require a refusal.
 
@@ -32,10 +38,15 @@ The console shows the last successful report available in command history and it
 | Column | Meaning |
 | --- | --- |
 | Runtime permission | A dangerous permission requested by the installed package. Apps with none still appear. |
-| On device | Android's grant flag at scan time. An unavailable flag appears as Unknown. |
+| On device | The permission flag at scan time, qualified by Android operation restrictions and conflicting readings. |
 | Admin policy | The policy read from Android DevicePolicyManager. Unknown means the agent could not read it. |
 
-A grant alone does not prove the app can use a resource. AppOps, foreground requirements and device settings such as the location switch can still restrict access. Special access such as drawing over other apps is outside this report.
+Android can retain the grant flag when the administrator denies access. **Blocked by Android** indicates an
+operation Android ignores or rejects. **Foreground only** indicates a foreground restriction. **Conflicting
+reports** means the grant flag and admin denial disagree and the report cannot establish a block. Older agents
+may lack the operation mode. Check the app in the same Android profile if the result remains unclear.
+Device settings such as the location switch can still restrict access. Special access such as drawing over
+other apps is outside this report.
 
 ## One-time changes
 
@@ -72,7 +83,13 @@ Open **Location** in the device report or the configuration editor. Search also 
 
 **Precise location** is available for apps requesting both coarse and fine location. Turn it off for approximate access. Apps with only one precision level use that level. A new grant defaults to approximate when both are available. **Custom settings** indicates an existing combination that does not match a mode. It stays unchanged until you choose a replacement.
 
-For an individual rule, **Save** changes the whole group. The server also pins a denial for any missing member,
+Android can add approximate location to an app that declares only precise location. A fresh report matching the
+assigned APK version lets the device editor include this extra level. A shared denial of precise location alone
+can leave approximate access available. Select **Don’t allow** under **This device** to block both levels.
+For an APK declaring precise location without approximate location, new device grants require a matching scan.
+Check the assigned version, update the agent and scan again. **Don’t allow** and **Inherit** remain available.
+
+For an individual rule, **Save changes** applies to the whole group. The server also pins a denial for any missing member,
 so a future APK adding background or precise access cannot inherit a grant. **Inherit** clears all three choices.
 Android applies them individually. If one fails, review the individual results and retry after correcting the cause.
 Scan again to check the result. A one-time **Apply** requires a fresh report from an agent supporting protocol 1.18

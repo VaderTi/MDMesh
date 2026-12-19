@@ -42,21 +42,65 @@ public final class DevicePermissionPolicy {
     public int configurationId;
     public boolean canEdit, supported, kiosk, wifiRadioOff, changed;
     public final List<App> apps = new ArrayList<>();
+    private final Map<String, Map<String, String>> effective;
+
+    public boolean sameEffectivePolicy(DevicePermissionPolicy other) {
+        return effective.equals(other.effective);
+    }
 
     public static final class App {
         public final int applicationId;
         public final String packageName;
         public String name;
         public Integer usedVersionId;
+        public Integer assignedVersionCode;
         public final Set<String> requestedPermissions = new TreeSet<>();
         public Map<String, String> configuration = Collections.emptyMap();
         public final Map<String, String> overrides = new TreeMap<>();
         public Map<String, String> effective = Collections.emptyMap();
-        public boolean inactive, conflict;
+        public boolean inactive, conflict, locationGrantNeedsScan;
 
         App(int id, String pkg) {
             applicationId = id;
             packageName = pkg;
+        }
+
+        private void collectRequested(String manifest, JsonNode installed) {
+            JsonNode code = installed == null ? null : installed.get("versionCode");
+            boolean matched = code != null && assignedVersionCode != null && code.isIntegralNumber()
+                    && code.canConvertToInt() && code.intValue() == assignedVersionCode;
+            Set<String> reported = new HashSet<>();
+            boolean implicitBackground = false;
+            if (installed != null && (code == null || assignedVersionCode == null || matched)) {
+                for (JsonNode item : installed.path("permissions")) {
+                    String name = item.path("name").textValue();
+                    if (ConfigurationResource.validPermissionName(name)) reported.add(name);
+                    if (BACKGROUND.equals(name) && item.path("implicit").booleanValue()) implicitBackground = true;
+                }
+            }
+            if (manifest == null) {
+                requestedPermissions.addAll(reported);
+                return;
+            }
+            for (String entry : manifest.split(",")) {
+                String name = entry.trim();
+                if (ConfigurationResource.validPermissionName(name)
+                        && (MANIFEST_NAMES.contains(name.substring("android.permission.".length()))
+                            || reported.contains(name) || configuration.containsKey(name))) {
+                    requestedPermissions.add(name);
+                }
+            }
+            // Android splits fine location into fine + coarse. Accept additions only for the assigned
+            // version and a declared foreground level. Never infer precise access from a scan.
+            boolean fine = requestedPermissions.contains(FINE);
+            boolean coarse = requestedPermissions.contains(COARSE);
+            boolean confirmedFine = matched && reported.contains(FINE);
+            if (fine && confirmedFine && reported.contains(COARSE)) requestedPermissions.add(COARSE);
+            if (matched && implicitBackground && ((fine && confirmedFine) || (coarse && reported.contains(COARSE)))) {
+                requestedPermissions.add(BACKGROUND);
+            }
+            // Pinning all three keys before checking this split could pair a fine grant with a coarse denial.
+            locationGrantNeedsScan = fine && !coarse && !confirmedFine;
         }
 
         /** A null value in the result deletes that key. An empty result is an invalid request. */
@@ -65,7 +109,7 @@ public final class DevicePermissionPolicy {
             String permission = body.path("permission").textValue();
             String state = body.path("state").textValue();
             boolean editable = supported && !inactive && !conflict;
-            if (body.size() != 5) return Collections.emptyMap();
+            if (body.size() != (body.has("version") ? 5 : 4)) return Collections.emptyMap();
             if (mode == null) {
                 if (!ConfigurationResource.validPermissionName(permission) || LOCATION_PERMISSIONS.contains(permission)) {
                     return Collections.emptyMap();
@@ -87,6 +131,7 @@ public final class DevicePermissionPolicy {
             boolean always = "always".equals(mode);
             if (!editable || Collections.disjoint(requestedPermissions, LOCATION_PERMISSIONS)
                     || !(deny || always || "foreground".equals(mode))
+                    || (!deny && locationGrantNeedsScan)
                     || (always && !requestedPermissions.contains(BACKGROUND))
                     || (precise && (deny || !requestedPermissions.contains(FINE)))
                     || (!deny && !precise && !requestedPermissions.contains(COARSE))) return Collections.emptyMap();
@@ -107,7 +152,7 @@ public final class DevicePermissionPolicy {
         canEdit = editable;
         supported = capable;
         Map<String, Map<String, String>> base = byPackage(cfg, assigned, Collections.emptyList());
-        Map<String, Map<String, String>> effective = byPackage(cfg, assigned, rules);
+        effective = byPackage(cfg, assigned, rules);
         JsonNode report = scanReport(scan);
         Map<String, JsonNode> scanned = new HashMap<>();
         for (JsonNode entry : report.path("apps")) scanned.put(entry.path("pkg").textValue(), entry);
@@ -124,27 +169,10 @@ public final class DevicePermissionPolicy {
             App row = new App(app.getId(), pkg);
             row.name = app.getName();
             row.usedVersionId = app.getUsedVersionId();
+            if (app.getVersionCode() > 0) row.assignedVersionCode = app.getVersionCode();
             row.configuration = base.getOrDefault(pkg, Collections.emptyMap());
             row.effective = effective.getOrDefault(pkg, Collections.emptyMap());
-            Set<String> reported = new HashSet<>();
-            if (scanned.containsKey(pkg)) {
-                for (JsonNode item : scanned.get(pkg).path("permissions")) {
-                    String name = item.path("name").textValue();
-                    if (ConfigurationResource.validPermissionName(name)) reported.add(name);
-                }
-            }
-            if (app.getRequestedPermissions() != null) {
-                for (String entry : app.getRequestedPermissions().split(",")) {
-                    String name = entry.trim();
-                    if (ConfigurationResource.validPermissionName(name)
-                            && (MANIFEST_NAMES.contains(name.substring("android.permission.".length()))
-                                || reported.contains(name) || row.configuration.containsKey(name))) {
-                        row.requestedPermissions.add(name);
-                    }
-                }
-            } else {
-                row.requestedPermissions.addAll(reported);
-            }
+            row.collectRequested(app.getRequestedPermissions(), scanned.get(pkg));
             byIdentity.put(row.applicationId + ":" + pkg, row);
         }
         for (DeviceAppPermission rule : rules) {

@@ -52,10 +52,11 @@ export function locationSummary(intl: IntlShape, access: Access, actual = false)
     : mode;
 }
 
-export function LocationAccess({ names, value, disabled, onChange, label, inherit = false }: {
+export function LocationAccess({ names, value, disabled, onChange, label, inherit = false, grantDisabled = false }: {
   names: string[];
   value: Access;
   disabled: boolean;
+  grantDisabled?: boolean;
   onChange: (choice: Choice) => void;
   label?: string;
   /** The device editor removes an override to follow the configuration. */
@@ -74,15 +75,15 @@ export function LocationAccess({ names, value, disabled, onChange, label, inheri
         onChange({ mode, precise: allowed(mode) && names.includes(fine) && (!both || value.precise) });
       }}>
       {value.mode === 'mixed' && <option disabled value="mixed">{intl.formatMessage(locationMessages.mixed)}</option>}
-      {canAllow && names.includes(background) && <option value="always">{intl.formatMessage(locationMessages.always)}</option>}
-      {canAllow && <option value="foreground">{intl.formatMessage(locationMessages.foreground)}</option>}
+      {canAllow && names.includes(background) && <option value="always" disabled={grantDisabled}>{intl.formatMessage(locationMessages.always)}</option>}
+      {canAllow && <option value="foreground" disabled={grantDisabled}>{intl.formatMessage(locationMessages.foreground)}</option>}
       <option value="deny" disabled={!names.length}>{intl.formatMessage(locationMessages.deny)}</option>
       <option value={reset}>{intl.formatMessage(locationMessages[reset])}</option>
     </Select>
     {both && <div className="v2-location-access__precision">
       <span>{precision}</span>
       <Toggle aria-label={named(precision)} showState={false} checked={allowed(value.mode) && value.precise}
-        disabled={disabled || !allowed(value.mode)}
+        disabled={disabled || grantDisabled || !allowed(value.mode)}
         onChange={precise => onChange({ mode: value.mode as Mode, precise })} />
     </div>}
   </div>;

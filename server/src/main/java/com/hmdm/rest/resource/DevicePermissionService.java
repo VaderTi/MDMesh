@@ -27,6 +27,7 @@ import java.util.*;
 public class DevicePermissionService {
     static final String INVALID = "error.device.permissions.invalid";
     static final String STALE = "error.device.permissions.stale";
+    private static final int MAX_CHANGES = 256;
     private final DeviceMapper devices;
     private final AgentDeviceMapper agents;
     private final ConfigurationMapper configs;
@@ -79,18 +80,50 @@ public class DevicePermissionService {
         if (change == null) return Response.OK(view);
         if (!view.version.equals(change.path("version").textValue())) return Response.ERROR(STALE);
 
-        App app = find(view, change);
-        if (app == null) return Response.ERROR(INVALID);
-        Map<String, String> edits = app.changes(change, supported);
-        if (edits.isEmpty()) return Response.ERROR(INVALID);
-        Set<String> keys = new HashSet<>(app.overrides.keySet());
-        keys.addAll(edits.keySet());
-        if (keys.size() > ConfigurationResource.MAX_RULES_PER_APP) return Response.ERROR(INVALID);
+        // Returning an error commits the transaction. Validate the entire batch before the first write.
+        Map<App, Map<String, String>> plan = plan(view, change);
+        if (plan.isEmpty()) return Response.ERROR(INVALID);
+        plan.forEach((app, edits) -> apply(device.getId(), app, edits, rules));
+        DevicePermissionPolicy updated = new DevicePermissionPolicy(device.getId(), cfg, apps, rules, scan, editable, supported);
+        updated.changed = !view.sameEffectivePolicy(updated);
+        return Response.OK(updated);
+    }
+
+    private static Map<App, Map<String, String>> plan(DevicePermissionPolicy view, JsonNode request) {
+        JsonNode batch = request.get("changes");
+        if (batch != null && (request.size() != 2 || !batch.isArray() || batch.size() > MAX_CHANGES)) {
+            return Collections.emptyMap();
+        }
+        // Older consoles send a single edit alongside version.
+        Iterable<JsonNode> changes = batch == null ? Collections.singletonList(request) : batch;
+        Map<App, Map<String, String>> plan = new LinkedHashMap<>();
+        for (JsonNode change : changes) {
+            if (!change.path("applicationId").isInt() || !change.path("packageName").isTextual()
+                    || (batch != null && change.has("version"))) return Collections.emptyMap();
+            App app = find(view, change);
+            if (app == null) return Collections.emptyMap();
+            Map<String, String> edits = app.changes(change, view.supported);
+            Map<String, String> pending = plan.computeIfAbsent(app, key -> new LinkedHashMap<>());
+            if (edits.isEmpty() || !Collections.disjoint(pending.keySet(), edits.keySet())) return Collections.emptyMap();
+            pending.putAll(edits);
+        }
+        for (Map.Entry<App, Map<String, String>> entry : plan.entrySet()) {
+            Set<String> keys = new HashSet<>(entry.getKey().overrides.keySet());
+            entry.getValue().forEach((key, value) -> {
+                if (value == null) keys.remove(key);
+                else keys.add(key);
+            });
+            if (keys.size() > ConfigurationResource.MAX_RULES_PER_APP) return Collections.emptyMap();
+        }
+        return plan;
+    }
+
+    private void apply(int deviceId, App app, Map<String, String> edits, List<DeviceAppPermission> rules) {
         for (Map.Entry<String, String> edit : edits.entrySet()) {
             String permission = edit.getKey();
             if (Objects.equals(app.overrides.get(permission), edit.getValue())) continue;
             DeviceAppPermission rule = new DeviceAppPermission();
-            rule.setDeviceId(device.getId());
+            rule.setDeviceId(deviceId);
             rule.setApplicationId(app.applicationId);
             rule.setPackageName(app.packageName);
             rule.setPermission(permission);
@@ -104,9 +137,6 @@ public class DevicePermissionService {
                 rules.add(rule);
             }
         }
-        DevicePermissionPolicy updated = new DevicePermissionPolicy(device.getId(), cfg, apps, rules, scan, editable, supported);
-        updated.changed = !app.inactive && !app.effective.equals(find(updated, change).effective);
-        return Response.OK(updated);
     }
 
     private static App find(DevicePermissionPolicy view, JsonNode change) {

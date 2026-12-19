@@ -66,6 +66,33 @@ class LocationChangeTest {
         assertEquals(original, actual)
     }
 
+    @Test fun appOpCanEnforceDenialWhilePermissionRemainsGranted() {
+        var actual = LocationState("default", true)
+        applyLocation(mapOf(COARSE to "deny"), { actual }) { _, state ->
+            actual = LocationState(state, true, blocked = true)
+        }
+        assertEquals(LocationState("deny", true, blocked = true), actual)
+        // A policy change without lifting the restriction does not confirm access.
+        val result = runCatching {
+            applyLocation(mapOf(COARSE to "grant"), { actual }) { _, state -> actual = actual.copy(policy = state) }
+        }
+        assertTrue(result.isFailure)
+        assertEquals(LocationState("deny", true, blocked = true), actual)
+    }
+
+    @Test fun defaultRestoresAnAppOpDenialEvenWhenTheGrantFlagNeverChanged() {
+        val before = LocationState("default", true, blocked = true)
+        var actual = before
+        val result = runCatching {
+            applyLocation(mapOf(COARSE to "grant", FINE to "grant"), { actual }) { name, state ->
+                check(name != FINE)
+                actual = LocationState(state, true, blocked = state == "deny" || state == "default" && actual.blocked)
+            }
+        }
+        assertTrue(result.isFailure)
+        assertEquals(before, actual)
+    }
+
     private fun recordingSection(writes: MutableList<String>): AppPermissionsSection {
         val writer = object : AppRuntimePermissions {
             override fun set(packageName: String, permission: String, state: String): AppPermissionOutcome {

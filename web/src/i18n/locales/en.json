@@ -309,6 +309,12 @@
   "device.permissions.background": {
     "defaultMessage": "Background location"
   },
+  "device.permissions.batch": {
+    "defaultMessage": "Includes changes on other pages and in filtered apps."
+  },
+  "device.permissions.blocked": {
+    "defaultMessage": "Blocked by Android"
+  },
   "device.permissions.configuration": {
     "defaultMessage": "Configuration"
   },
@@ -327,8 +333,11 @@
   "device.permissions.device": {
     "defaultMessage": "This device"
   },
+  "device.permissions.disagreement": {
+    "defaultMessage": "Conflicting reports"
+  },
   "device.permissions.drift": {
-    "defaultMessage": "Location requests differ. Check the app version and scan again."
+    "defaultMessage": "Location requests differ. Assigned APK · {assigned}. On device · {scanned}."
   },
   "device.permissions.effective": {
     "defaultMessage": "Effective policy"
@@ -336,14 +345,32 @@
   "device.permissions.empty": {
     "defaultMessage": "No permission scan yet."
   },
+  "device.permissions.expired": {
+    "defaultMessage": "The rules changed. Discard your unsaved changes and edit the latest rules."
+  },
+  "device.permissions.extra": {
+    "defaultMessage": "Android may add approximate location."
+  },
   "device.permissions.failed": {
     "defaultMessage": "The configuration did not fully apply. Check the permission results below."
+  },
+  "device.permissions.foreground": {
+    "defaultMessage": "Foreground only"
   },
   "device.permissions.grant": {
     "defaultMessage": "Grant"
   },
+  "device.permissions.grantConflict": {
+    "defaultMessage": "Android reports a grant despite the admin denial."
+  },
+  "device.permissions.grantFlag": {
+    "defaultMessage": "The permission flag is still granted."
+  },
   "device.permissions.hint": {
     "defaultMessage": "App, package or permission"
+  },
+  "device.permissions.implicit": {
+    "defaultMessage": "Android added approximate location."
   },
   "device.permissions.inSync": {
     "defaultMessage": "Configuration in sync. Scan again to check actual access."
@@ -363,6 +390,9 @@
   "device.permissions.lastScan": {
     "defaultMessage": "Last scan"
   },
+  "device.permissions.limit": {
+    "defaultMessage": "Save or discard these 256 changes before editing more permissions."
+  },
   "device.permissions.managed": {
     "defaultMessage": "· Managed"
   },
@@ -381,8 +411,14 @@
   "device.permissions.once": {
     "defaultMessage": "Admin policy · one-time changes"
   },
+  "device.permissions.paused": {
+    "defaultMessage": "Saving is paused until the current rules are available for editing."
+  },
   "device.permissions.permission": {
     "defaultMessage": "Runtime permission"
+  },
+  "device.permissions.precision": {
+    "defaultMessage": "Denying precise location alone does not block approximate access."
   },
   "device.permissions.previous": {
     "defaultMessage": "Previous"
@@ -412,7 +448,7 @@
     "defaultMessage": "App permission rules"
   },
   "device.permissions.save": {
-    "defaultMessage": "Save"
+    "defaultMessage": "Save changes"
   },
   "device.permissions.saveError": {
     "defaultMessage": "Could not save permissions for {number}"
@@ -453,14 +489,26 @@
   "device.permissions.unchanged": {
     "defaultMessage": "The effective policy is unchanged."
   },
+  "device.permissions.undo": {
+    "defaultMessage": "Undo"
+  },
   "device.permissions.unknown": {
     "defaultMessage": "Unknown"
+  },
+  "device.permissions.unsaved": {
+    "defaultMessage": "Unsaved"
   },
   "device.permissions.unsupported": {
     "defaultMessage": "This agent has not reported support for app permission rules."
   },
   "device.permissions.update": {
     "defaultMessage": "Update the Android agent to scan permissions."
+  },
+  "device.permissions.verifyLocation": {
+    "defaultMessage": "Before granting location access, check the installed app version, update the agent and scan again."
+  },
+  "device.permissions.version": {
+    "defaultMessage": "Assigned version code {assigned} · Scanned version code {scanned}"
   },
   "device.permissions.wait": {
     "defaultMessage": "Waiting for the device…"

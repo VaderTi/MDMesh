@@ -6,6 +6,7 @@ import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.NameNotFoundException
 import android.content.pm.PermissionInfo
@@ -96,12 +97,21 @@ class DeviceOwnerAppRuntimePermissions(
             return AppPermissionOutcome.Failed("Not a runtime permission")
         }
         if (permission == ACCESS_BACKGROUND_LOCATION && state == AppRuntimePermissions.GRANT) {
-            require(listOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION).any {
-                pm.checkPermission(it, packageName) == PackageManager.PERMISSION_GRANTED
-            }) { "Grant foreground location first" }
+            require(hasForegroundLocation(info, app)) { "Grant foreground location first" }
         }
         return write(packageName, permission, state)
     }
+
+    private fun hasForegroundLocation(info: PackageInfo, app: ApplicationInfo): Boolean =
+        listOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION).any { name ->
+            name in info.requestedPermissions.orEmpty() &&
+                pm.checkPermission(name, info.packageName) == PackageManager.PERMISSION_GRANTED &&
+                context.permissionAppOp(app, name)?.blocked != true &&
+                handle.dpm.getPermissionGrantState(handle.admin, info.packageName, name) in setOf(
+                    DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED,
+                    DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT,
+                )
+        }
 
     private fun write(packageName: String, permission: String, state: String): AppPermissionOutcome {
         val grantState = when (state) {

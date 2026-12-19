@@ -55,6 +55,10 @@ configuration.
   A document without `appPermissions` leaves the app permission rules alone.
   Before computing the revision the server overlays the registration's stored permission choices on the shared
   rules for current Install assignments. The agent receives one effective list. Empty releases all managed pairs.
+  The private `appPermissions` PUT accepts a single edit or `{version, changes}` for one registration. Each of
+  the 1–256 changes contains `applicationId`, `packageName` and either `permission` and `state` or `locationMode`
+  and `precise`. The server validates and commits them together under the device and configuration locks.
+  It wakes the agent once after commit if the effective list changed. Android still applies each entry separately.
   On release, removed apps and dropped permissions need no further work. A failed policy write or loss of owner
   access leaves the release pending. The agent checks the policy Android reports after a write.
 - It saves the new revision only when nothing failed. After a boot or self-update it re-applies the newest document

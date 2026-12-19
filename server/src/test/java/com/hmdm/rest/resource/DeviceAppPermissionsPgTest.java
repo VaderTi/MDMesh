@@ -5,6 +5,7 @@
 package com.hmdm.rest.resource;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.notification.AgentWakeHub;
 import com.hmdm.persistence.AgentCommandDAO;
@@ -31,10 +32,13 @@ import com.hmdm.testsupport.PgDatabase;
 import com.hmdm.util.CryptoUtil;
 import org.junit.*;
 
+import java.io.File;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.*;
 
 import static org.junit.Assert.*;
@@ -113,6 +117,22 @@ public class DeviceAppPermissionsPgTest {
         return target(before).put("permission", name).put("state", state).toString();
     }
 
+    private ObjectNode change(String name, String state) {
+        return JSON.createObjectNode().put("applicationId", app).put("packageName", PKG)
+                .put("permission", name).put("state", state);
+    }
+
+    private ObjectNode location(String mode) {
+        return JSON.createObjectNode().put("applicationId", app).put("packageName", PKG)
+                .put("locationMode", mode).put("precise", false);
+    }
+
+    private String batch(DevicePermissionPolicy before, ObjectNode... changes) {
+        ObjectNode request = JSON.createObjectNode().put("version", before.version);
+        request.putArray("changes").addAll(List.of(changes));
+        return request.toString();
+    }
+
     private DesiredConfig document(String number) {
         return reconciler.currentDocument(DB.get(DeviceDAO.class).getAccessibleDeviceByNumber(number));
     }
@@ -185,6 +205,111 @@ public class DeviceAppPermissionsPgTest {
         assertEquals(1, DB.scalar("SELECT count(*) FROM configurationAppPermissions WHERE configurationId=" + config));
     }
 
+    @Test public void oneBatchAcrossAppsProducesOneRevisionAndOneWake() throws Exception {
+        String pkg = "org.example.recorder";
+        int other = DB.scalar("INSERT INTO applications(pkg,name,customerId) VALUES ('" + pkg + "','Recorder',"
+                + customer + ") RETURNING id");
+        int v = DB.scalar("INSERT INTO applicationVersions(applicationId,version,requestedPermissions) VALUES ("
+                + other + ",'1','" + MIC + "') RETURNING id");
+        DB.sql("INSERT INTO configurationApplications(configurationId,applicationId,applicationVersionId,action,remove,"
+                + "showIcon) VALUES (" + config + "," + other + "," + v + ",1,false,true)");
+        ObjectNode recorder = change(MIC, "deny").put("applicationId", other).put("packageName", pkg);
+        String shared = document(b).getRevision();
+        String request = batch(read(), change(CAMERA, "grant"), change(MIC, "grant"), location("deny"), recorder);
+        DevicePermissionPolicy saved = view(api.update(a, request));
+        assertTrue(saved.changed);
+        assertEquals(saved.version, read().version);
+        assertEquals(DevicePermissionService.STALE, api.update(a, request).getMessage());
+        assertEquals(List.of(a), wakes);
+        DesiredConfig result = document(a);
+        assertEquals(2, result.getAppPermissions().size());
+        result.getAppPermissions().forEach(row -> assertEquals(PKG.equals(row.getPackageName())
+                ? Map.of(CAMERA, "grant", MIC, "grant", COARSE, "deny", FINE, "deny", BG, "deny")
+                : Map.of(MIC, "deny"), row.getPermissions()));
+        assertEquals(shared, document(b).getRevision());
+        sync(a, result);
+
+        DevicePermissionPolicy reset = view(api.update(a, batch(saved, change(MIC, "inherit"), location("inherit"),
+                recorder.put("state", "inherit"))));
+        assertTrue(reset.changed);
+        assertEquals(shared, document(a).getRevision());
+        assertFalse(view(api.update(a, batch(reset, change(CAMERA, "inherit"), change(MIC, "inherit")))).changed);
+        assertTrue(read().apps.stream().allMatch(row -> row.overrides.isEmpty()));
+        assertEquals(List.of(a, a), wakes);
+    }
+
+    @Test public void invalidBatchNeverSavesAnEarlierEdit() {
+        DevicePermissionPolicy v = read();
+        ObjectNode first = change(CAMERA, "deny");
+        for (String request : List.of(batch(v), batch(v, first, first), batch(v, first, change(MIC, "default")),
+                batch(v, first, change(MIC, "grant").put("version", v.version)),
+                batch(v, first, change(MIC, "grant").put("applicationId", String.valueOf(app))),
+                batch(v, first, change(MIC, "grant").put("packageName", "another.app")),
+                batch(v, first, location("inherit"), location("deny")), batch(v, first, change(COARSE, "deny")),
+                batch(v, first, change(MIC, "grant").put("other", true)),
+                target(v).set("changes", JSON.createArrayNode().add(first)).toString(),
+                batch(v, first).replace("\"state\":", "\"state\":\"grant\",\"state\":"))) {
+            assertEquals(DevicePermissionService.INVALID, api.update(a, request).getMessage());
+        }
+        ObjectNode oversized = JSON.createObjectNode().put("version", v.version);
+        ArrayNode entries = oversized.putArray("changes");
+        for (int i = 0; i < 257; i++) entries.add(change("android.permission.NAME_" + i, "inherit"));
+        assertEquals(DevicePermissionService.INVALID, api.update(a, oversized.toString()).getMessage());
+        entries.remove(256);
+        assertFalse(view(api.update(a, oversized.toString())).changed);
+        assertEquals(v.version, read().version);
+        assertTrue(wakes.isEmpty());
+    }
+
+    @Test public void perAppLimitCountsTheFinalSetIncludingLocation() throws Exception {
+        int limit = ConfigurationResource.MAX_RULES_PER_APP;
+        DB.sql("INSERT INTO deviceAppPermissions(deviceId,applicationId,packageName,permission,state) SELECT id,"
+                + app + ",'" + PKG + "','android.permission.NAME_' || n,'deny' FROM devices, generate_series(1,"
+                + (limit - 2) + ") AS n WHERE number='" + a + "'");
+        DevicePermissionPolicy v = read();
+        assertEquals(DevicePermissionService.INVALID, api.update(a, batch(v, location("deny"))).getMessage());
+        assertEquals(limit, view(api.update(a, batch(v, location("deny"), change("android.permission.NAME_1", "inherit"))))
+                .apps.get(0).overrides.size());
+        assertEquals(limit - 3, view(api.update(a, batch(read(), location("inherit")))).apps.get(0).overrides.size());
+    }
+
+    @Test public void androidCanAddApproximateLocationOnlyForTheAssignedVersion() throws Exception {
+        ObjectNode scan = (ObjectNode) JSON.readTree(new File("../proto/vectors/apps-permissions.json"));
+        DB.sql("UPDATE applicationVersions SET requestedPermissions='" + FINE + "," + FINE + "',versionCode=1 WHERE id=" + version,
+                "INSERT INTO agentCommand(deviceNumber,type,payload,status,createdAt,detail) VALUES ('" + a
+                        + "','apps.permissions','{}','done',0,'" + scan + "')");
+        DevicePermissionPolicy old = read();
+        assertEquals(Set.of(FINE), old.apps.get(0).requestedPermissions);
+        assertTrue(old.apps.get(0).locationGrantNeedsScan);
+        assertEquals(DevicePermissionService.INVALID,
+                api.update(a, batch(old, location("foreground").put("precise", true))).getMessage());
+        assertEquals(DevicePermissionService.INVALID, api.update(a, batch(old, location("foreground"))).getMessage());
+        DB.sql("UPDATE applicationVersions SET versionCode=2 WHERE id=" + version);
+        DevicePermissionPolicy matched = read();
+        assertEquals(Integer.valueOf(2), matched.apps.get(0).assignedVersionCode);
+        assertEquals(Set.of(FINE, COARSE), matched.apps.get(0).requestedPermissions);
+        assertFalse(matched.apps.get(0).locationGrantNeedsScan);
+        ((ObjectNode) scan.at("/apps/0/permissions/1")).put("granted", false).put("policy", "deny").remove("implicit");
+        DB.sql("UPDATE agentCommand SET detail='" + scan + "' WHERE deviceNumber='" + a + "'");
+        assertEquals("Grant readings alone must not invalidate the draft", matched.version, read().version);
+        DevicePermissionPolicy unscanned = view(api.read(b));
+        assertEquals(Set.of(FINE), unscanned.apps.get(0).requestedPermissions);
+        assertTrue(unscanned.apps.get(0).locationGrantNeedsScan);
+        DevicePermissionPolicy blocked = view(api.update(b, batch(unscanned, location("deny"))));
+        assertTrue(view(api.update(b, batch(blocked, location("inherit")))).apps.get(0).overrides.isEmpty());
+        assertEquals(DevicePermissionService.STALE, api.update(a, batch(old, location("deny"))).getMessage());
+        assertEquals(DevicePermissionService.INVALID, api.update(a, batch(matched, location("always"))).getMessage());
+        DevicePermissionPolicy approximate = view(api.update(a, batch(matched, location("foreground"))));
+        assertEquals(Map.of(COARSE, "grant", FINE, "deny", BG, "deny"), approximate.apps.get(0).overrides);
+        assertEquals(Map.of(COARSE, "grant", FINE, "grant", BG, "deny"),
+                view(api.update(a, batch(approximate, location("foreground").put("precise", true)))).apps.get(0).overrides);
+        ((ObjectNode) scan.at("/apps/0/permissions/2")).put("implicit", true);
+        DB.sql("UPDATE agentCommand SET detail='" + scan + "' WHERE deviceNumber='" + a + "'");
+        assertEquals(Set.of(FINE, COARSE, BG), read().apps.get(0).requestedPermissions);
+        DB.sql("UPDATE applicationVersions SET requestedPermissions='" + COARSE + "' WHERE id=" + version);
+        assertFalse(read().apps.get(0).requestedPermissions.contains(FINE));
+    }
+
     @Test public void locationPinsFutureMembersAndResetsAllKeys() throws Exception {
         String change = target(read()).put("locationMode", "foreground").put("precise", false).toString();
         DevicePermissionPolicy location = view(api.update(a, change));
@@ -239,7 +364,7 @@ public class DeviceAppPermissionsPgTest {
         DB.sql("ALTER TABLE deviceAppPermissions ADD CONSTRAINT test_reject_fine CHECK (applicationId <> " + app
                 + " OR permission <> '" + FINE + "')");
         try {
-            String request = target(read()).put("locationMode", "deny").put("precise", false).toString();
+            String request = batch(read(), change(CAMERA, "deny"), location("deny"));
             assertThrows(RuntimeException.class, () -> api.update(a, request));
             assertTrue(read().apps.get(0).overrides.isEmpty());
             assertTrue(wakes.isEmpty());
