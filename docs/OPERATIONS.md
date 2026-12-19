@@ -633,8 +633,8 @@ It never touches apt packages, your proxy or the git checkout.
   your own proxy, the hop from it to MDMesh's edge is plain HTTP unless `MDMESH_ORIGIN_TLS=1`
   ([DEPLOY](../DEPLOY.md#3-behind-your-own-proxy)). Docker never publishes
   the database and server ports.
-- Give devices an `https://` server address. With a plain `http://` one, the agent can't reach the server on Android 9
-  and later, and on Android 7.0 to 8.1 its traffic goes unencrypted.
+- Give devices an `https://` server address. This fork's agent requires Android 9 or later and can't reach a plain
+  `http://` server.
 - The admin must set a new password at first sign-in. A database the server created without an installer run has an
   admin no password works for, until an installer (or `scripts/dev-seed.sh`) sets one.
 - The legacy launcher endpoints are off by default (404). MQTT push is off; agents are woken over a WebSocket.

@@ -44,7 +44,7 @@ APK.
 MDMesh fits when all of these hold:
 
 - The phones and tablets belong to your organization. A device enrolls from a factory reset, which wipes it, and the
-  agent becomes its Device Owner. Personal phones and work profiles aren't supported. Devices need Android 7.0 or
+  agent becomes its Device Owner. Personal phones and work profiles aren't supported. This fork's agent needs Android 9 or
   later.
 - You supply the apps: your own APK uploads, the F-Droid catalog or a link to an APK. MDMesh doesn't manage Google
   Play. The Play Store stays on the devices, but to push a Play Store app, you add its APK.
@@ -139,9 +139,10 @@ password.
 
 1. Sign in and set your own password.
 2. Open **Enroll** and choose a configuration. The page shows its QR code.
-3. Factory-reset an Android device (Android 7.0 or later) and tap the welcome screen six times to open the QR
-   scanner.
-4. Scan the code. The device enrolls as Device Owner and checks in.
+3. Check that the device runs Android 9 or later. On GrapheneOS, follow the
+   [manual enrollment steps](agent-android/README.md#grapheneos-manual-enrollment-without-qr).
+   For standard QR provisioning, factory-reset the device, tap the welcome screen six times and scan the code.
+4. Check that the device appears in **Devices** after its first check-in as Device Owner.
 
 For agent development, a debug build can also become Device Owner over adb with `adb shell dpm set-device-owner`
 ([the agent's adb steps](agent-android/README.md#adb-device-owner-dev-enrollment-loop)).

@@ -13,7 +13,9 @@ stay stored, and only devices that still run the legacy launcher read them, on a
 configurations that no MDMesh agent device or enrollment code uses
 ([Upgrading](UPGRADING.md#v051)).
 
-To move a device to the MDMesh agent, factory reset it. Then enroll it with the QR code on the **Enroll** page
+Before resetting a device, check that it runs Android 9 or later. For GrapheneOS, follow the
+[manual enrollment steps](../agent-android/README.md#grapheneos-manual-enrollment-without-qr).
+For QR provisioning, factory reset the device and enroll it with the QR code on the **Enroll** page
 ([First login and enrolling devices](../DEPLOY.md#first-login-and-enrolling-devices)).
 
 ## Settings to set again
@@ -25,7 +27,7 @@ A value stored for the legacy launcher isn't applied the way it was. Set each of
 | **Content app** (the kiosk app) | The kiosk app is **Main app**. A configuration carried over keeps its kiosk app in **Content app**, and nothing moves it. | Choose the app as **Main app**. MDMesh pins it full-screen only when it is the only kiosk app. |
 | Admin password | Devices use a stored password as the **Kiosk exit PIN**, and the editor warns about it. | Set a new PIN of 6 to 12 digits. |
 | **Lock volume (legacy)** | **Lock volume buttons (kiosk)** blocks volume changes in kiosk only, and Android mutes the device while it does. It starts off. | Turn on **Lock volume buttons (kiosk)**. |
-| **App permissions** (grant all, ask or deny location, ask for everything) | Per-app **Grant** and **Deny** rules, where **Deny** wins. Without a rule, apps MDMesh installs get the permissions they declare without a prompt ([details](KIOSK.md#app-permissions-outside-kiosk)). | Add rules to the apps that need them ([Apps](CONFIGURATIONS.md#apps)). |
+| **App permissions** (grant all, ask or deny location, ask for everything) | For **Install** apps, a device's **Grant** or **Deny** takes priority over the shared rule. Without either rule, the agent follows its [usual behavior](KIOSK.md#app-permissions-outside-kiosk). | Set [shared rules](CONFIGURATIONS.md#apps) and any [device overrides](device-permissions.md). |
 | Wi-Fi on or off | The stored Wi-Fi value is the **Wi-Fi settings** setting, which locks the Wi-Fi settings screen. A stored "off" locks that screen on devices. | Set **Wi-Fi radio** to turn Wi-Fi on or off. To unlock the screen, set **Wi-Fi settings** to **Allow**. |
 
 ## Settings MDMesh applies differently
@@ -61,7 +63,6 @@ doesn't apply on its own.
 | A second server address for failover | A 0.7.x release. List the addresses in `AGENT_ADDRESSES` ([Server](OPERATIONS.md#server)); devices don't use the list yet. |
 | **Launcher header**, **Header template** (a kiosk title) | A 0.7.x release ([#253](https://github.com/MDMesh-app/MDMesh/issues/253)). |
 | Running an app after a configuration install | A 0.7.x release. To launch an app once after installing it, select **Deploy** on the app in **Apps**, then **Push to devices** and **Launch the app after install**. |
-| Enrolling a device without a QR code | A 0.7.x release ([#196](https://github.com/MDMesh-app/MDMesh/issues/196)). |
 | Device groups in the console: a group column, filter and page | A 0.7.x release ([#122](https://github.com/MDMesh-app/MDMesh/issues/122)). |
 | Keeping a device's record when it enrolls again | A 0.7.x release ([#197](https://github.com/MDMesh-app/MDMesh/issues/197)). A re-enrolled device gets a new record. |
 | Editing a device's custom fields | A 0.7.x release. |
@@ -71,7 +72,7 @@ doesn't apply on its own.
 | Web links and intent shortcuts in a configuration's apps | Planned for a later release. The app library and configurations show installable apps only. |
 | Device logs and telemetry history for MDMesh agents | Planned for a later release. A device's page shows its latest telemetry. |
 | Device CA certificates | Planned ([#199](https://github.com/MDMesh-app/MDMesh/issues/199)). |
-| Hiding or suspending apps for a whole configuration | Planned. |
+| Hiding apps or selecting individual apps to suspend | Planned. For suspension by assignment, see **Allow only assigned apps to run** below. |
 | **Keep screen on**, **Screen orientation**, **Show Wi-Fi on error**, starting apps at boot, **Schedule app updates**, **Download updates over** | Planned. |
 | Global HTTP proxy | Planned. |
 
@@ -83,7 +84,7 @@ These legacy launcher features have no plan to come back. If you need one, ask i
 | Legacy launcher | In MDMesh | Instead |
 |---|---|---|
 | **Android restrictions** (free text) | MDMesh applies only the restrictions it has a setting for. | The **Restrictions** settings. More are requested in [#338](https://github.com/MDMesh-app/MDMesh/issues/338). |
-| **Permissive mode**, **Allowed app classes** | MDMesh has no allowlist of apps or settings screens outside kiosk. | Kiosk mode allows apps by package. |
+| **Permissive mode**, **Allowed app classes** | Outside kiosk, **Allow only assigned apps to run** suspends unassigned user apps. System apps and essential components remain available. | Assign allowed apps to **Install** and enable the option under **Restrictions**. Kiosk mode allows apps by package. |
 | Shell commands, broadcasts and custom push messages | MDMesh has no such device commands. | The device actions on a device's page, such as **Lock**, **Reboot** and **Send alert**. |
 | The launcher's own home screen outside kiosk: **Show status bar**, **Keep apps foreground**, **Lock status bar** | MDMesh doesn't take the Home screen outside kiosk. | The kiosk launcher. In kiosk, **Notifications** set to **Block** keeps the notification shade closed. |
 | Apps with a Play Store (`market://`) or on-device (`file:///`) link | MDMesh installs apps from `http://` and `https://` links only. It skips the others without a message. | Upload the APK to the app library. |
