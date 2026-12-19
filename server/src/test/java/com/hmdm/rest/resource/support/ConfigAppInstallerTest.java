@@ -215,13 +215,14 @@ public class ConfigAppInstallerTest {
     private static final String UNIVERSAL = "http://mdm.lan:8080/files/p.apk";
 
     /** A version with a universal APK (or none) and the given per-CPU APKs, on a device reporting these ABIs. */
-    private void perCpuApp(String universal, String arm64, String armeabi, String... abis) throws Exception {
+    private Application perCpuApp(String universal, String arm64, String armeabi, String... abis) throws Exception {
         Application a = configApp(30, "com.p", universal, null);
         a.setSplit(true);
         a.setUrlArm64(arm64);
         a.setUrlArmeabi(armeabi);
         commands.telemetry = abis.length == 0 ? null
                 : "{\"hardware\":{\"abis\":" + M.writeValueAsString(abis) + "}}";
+        return a;
     }
 
     private String sentUrl() throws Exception {
@@ -239,6 +240,17 @@ public class ConfigAppInstallerTest {
     public void aSixtyFourBitPhoneGetsTheArm64Apk() throws Exception {
         perCpuApp(null, ARM64, ARMEABI, "arm64-v8a", "armeabi-v7a", "armeabi");
         assertEquals(ARM64, sentUrl());
+    }
+
+    @Test
+    public void aCpuSpecificSelfUpdateKeepsTheTargetForCheckInConfirmation() throws Exception {
+        Application agent = perCpuApp(UNIVERSAL, ARM64, ARMEABI, "arm64-v8a", "armeabi-v7a");
+        agent.setPkg("com.mdmesh.agent");
+        agent.setVersion("0.6.4-custom.21");
+        agent.setVersionCode(60421);
+
+        assertEquals(ARM64, sentUrl());
+        assertEquals(agent.getVersion(), commands.inserted.get(0).getAgentVersion());
     }
 
     /** The device's first ABI with an APK wins: a 64-bit phone runs the 32-bit APK when that is the only one. */
