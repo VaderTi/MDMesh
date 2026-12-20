@@ -178,7 +178,8 @@ public interface AgentDeviceMapper {
     @Select({"SELECT d.id AS deviceId, d.number AS deviceNumber, d.configurationId AS configurationId, " +
             "d.agentCapabilities AS capabilitiesJson, " +
             "s.appliedConfigRevision AS appliedConfigRevision, d.wipedAt IS NOT NULL AS wiped, " +
-            "COALESCE((SELECT c.detail LIKE '%\"deferred:%' FROM agentCommand c " +
+            "COALESCE((SELECT c.status = 'done' AND COALESCE(c.permissionReport, c.detail) LIKE '%\"deferred:%' " +
+            "          FROM agentCommand c " +
             "          WHERE c.deviceNumber = d.number AND c.type = 'config.apply' ORDER BY c.id DESC LIMIT 1), false) " +
             "AS lastApplyDeferred " +
             "FROM devices d LEFT JOIN device_state s ON s.deviceNumber = d.number " +

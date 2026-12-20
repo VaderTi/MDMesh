@@ -36,10 +36,9 @@ devices** says what happens:
 
 Under an app set to Install, **Permissions** lets you **Grant** or **Deny** each runtime permission the app asks for,
 or leave it at **Default** (agent 0.5.0 or later, Device Owner). Each device applies what its Android version and the
-installed app support. While an app with permission rules isn't installed yet, the device reports the
-configuration as **Apply failed**. A device that is installing the app at the time, as a new device does, waits for
-the install instead (agent 0.7.0 or later): once its installs end, it applies those rules and reports at its next
-check-in, so the rules show as applied, or failed if the install failed.
+installed app support. With protocol 1.21 the device can finish applying the configuration while an app is missing.
+It keeps the rules and applies them when the assigned package is installed. Check the installation command for
+download or installation failures. See [When an app is missing](device-permissions.md#when-an-app-is-missing).
 
 To override a shared choice for one device, open **Devices → select a device → Permissions** and save a rule under
 **This device**. **Inherit** restores the current shared choice. Copying a configuration copies only shared rules.
@@ -177,7 +176,7 @@ Each device shows one of these:
 | Status | Meaning |
 |--------|---------|
 | **In sync** | The device applied the current configuration. |
-| **In sync (some settings deferred)** | Applied, but the device postponed some settings. It tries them again at the next configuration change, restart or agent update. |
+| **In sync (some settings deferred)** | Permissions for missing apps wait for installation. The device tries other deferred settings again on configuration change, restart or agent update. |
 | **Applying…** | The configuration is on its way, or being applied. |
 | **Apply failed** | At least one setting failed. |
 | **Out of sync** | The device has an older version of the configuration. It applies the current one at its next check-in. |
@@ -197,6 +196,9 @@ Where to look:
 
 ## When a configuration doesn't apply
 
+- **Waiting for app installation** means the server paused automatic retries after an older agent reported only
+  missing packages. Check the assigned package names and update the agent. If the apps are already installed,
+  use **Retry apply**.
 - **Apply failed:** open the device's **Control** tab to see which setting failed and why, and fix the cause. If a
   setting fails, the device doesn't record the configuration as applied. On its own, the server sends the same
   configuration again an hour after the failure, so a device that can't apply it isn't sent it at every check-in, or

@@ -3496,4 +3496,10 @@
         <rollback>DROP TABLE deviceAppPermissions;</rollback>
     </changeSet>
 
+    <changeSet id="26.12.20-agentCommand-permissionReport" author="mdmesh" context="common">
+        <comment>Current configuration result after later app installs, separate from the command history.</comment>
+        <sql>ALTER TABLE agentCommand ADD COLUMN permissionReport TEXT;</sql>
+        <rollback>ALTER TABLE agentCommand DROP COLUMN permissionReport;</rollback>
+    </changeSet>
+
 </databaseChangeLog>

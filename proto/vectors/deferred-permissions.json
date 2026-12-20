@@ -1,0 +1,15 @@
+{
+  "waiting": {
+    "revision": "r1",
+    "outcomes": {
+      "appPermissions.org.example.photos.android.permission.CAMERA": "deferred: app not installed"
+    }
+  },
+  "installed": {
+    "commandId": "123",
+    "revision": "r1",
+    "outcomes": {
+      "appPermissions.org.example.photos.android.permission.CAMERA": "applied"
+    }
+  }
+}

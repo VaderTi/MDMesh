@@ -22,6 +22,16 @@
       "minimum": 0,
       "description": "How many of the request's results, counted from the first, the server took. The agent keeps the rest and resends them on its next check-in. Absent from older servers: treat as all."
     },
+    "configProgress": {
+      "type": "boolean",
+      "default": false,
+      "description": "Protocol 1.19. The server accepts progress on /config-progress while the delivered command batch runs."
+    },
+    "permissionOutcomesAccepted": {
+      "type": "boolean",
+      "default": true,
+      "description": "Protocol 1.21. Retry permissionOutcomes on false. True or absent consumes the update, including stale or invalid readings."
+    },
     "eventsAccepted": {
       "type": "integer",
       "minimum": 0,

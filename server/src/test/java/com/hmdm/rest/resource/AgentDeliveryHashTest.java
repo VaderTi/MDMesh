@@ -88,7 +88,7 @@ public class AgentDeliveryHashTest {
         };
         ConfigReconciler reconciler = new ConfigReconciler(null, null, Fakes.noExtensionPoints()) {
             @Override public boolean reconcile(Device d, Set<String> t, String rev, String agentVersion,
-                                               String configAgentVersion, long now, long receivedAt) { return false; }
+                                               String configAgentVersion, boolean defersPermissions, long now, long receivedAt) { return false; }
         };
         RolloutRequeuer requeuer = new RolloutRequeuer(null) {
             @Override public boolean requeue(Device d, long now) { return false; }

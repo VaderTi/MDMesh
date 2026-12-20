@@ -90,6 +90,8 @@ class RuntimePermissionPolicyTest {
         shadowOf(context.packageManager).installPackage(PackageInfo().apply {
             packageName = pkg
             longVersionCode = version
+            firstInstallTime = 100
+            lastUpdateTime = 100 + version
             applicationInfo = ApplicationInfo().apply {
                 packageName = pkg
                 nonLocalizedLabel = "Photos"
@@ -99,6 +101,13 @@ class RuntimePermissionPolicyTest {
             requestedPermissions = permissions
             requestedPermissionsFlags = grants
         })
+    }
+
+    @Test fun `install time distinguishes missing packages and updates for this profile`() {
+        assertEquals(0L, writer.installTime("org.example.absent"))
+        assertEquals(102L, writer.installTime(pkg))
+        installApp(arrayOf(CAMERA), version = 3)
+        assertEquals(103L, writer.installTime(pkg))
     }
 
     private suspend fun scanApp(): JsonObject {

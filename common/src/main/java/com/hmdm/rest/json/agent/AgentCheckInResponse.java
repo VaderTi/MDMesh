@@ -49,6 +49,9 @@ public class AgentCheckInResponse {
     /** Supports reporting per-install permission outcomes without fetching another batch. */
     private Boolean configProgress = true;
 
+    /** False asks for a retry of the late permission report. Older servers omit it. */
+    private Boolean permissionOutcomesAccepted;
+
     public AgentCheckInResponse() {
     }
 

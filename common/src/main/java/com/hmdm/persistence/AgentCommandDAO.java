@@ -250,6 +250,14 @@ public class AgentCommandDAO {
         }
     }
 
+    public boolean updatePermissionReport(String number, AgentCommand command, String revision, String detail) {
+        return mapper.updatePermissionReport(number, command, revision, detail) == 1;
+    }
+
+    public boolean installedSince(String number, Set<String> packages, long since, long now) {
+        return mapper.installedSince(number, packages.toArray(new String[0]), since, now);
+    }
+
     /** A command was acked done: a config.apply records the agent version; a configured kiosk.enter, the return. */
     public void recordDone(String deviceNumber, Integer commandId) {
         stateMapper.recordConfigApplyDone(deviceNumber, commandId);

@@ -31,6 +31,21 @@ Rules follow the same catalog app and package through APK updates and configurat
 or changing the package leaves an inactive rule you can clear. Restoring the same assignment reactivates it.
 Resolve duplicate assignments before adding rules. Deleting a device or catalog app deletes its rules.
 
+## When an app is missing
+
+With protocol 1.21, **In sync (some settings deferred)** can mean that an assigned app is missing. Its permissions
+show **Deferred · app not installed**. The device keeps the rules and applies the latest ones when that package
+is installed. Other settings can finish syncing. A failed permission write or another configuration error still
+needs attention.
+
+Check the **package name** in the assignment. Two apps with the same display name can have different packages.
+Only the assigned package receives its rules. Check the installation command separately if it failed. Saving a
+permission does not install an APK. After installation, check the permission result at the next check-in and use
+**Scan now** to refresh **On device**.
+
+Older agents can show **Out of sync** with automatic retries paused. Update the agent or use **Retry apply**
+after installing the missing package if the device has not reported the installation.
+
 ## Reading a report
 
 The console shows the last successful report available in command history and its completion time. A device editor can request a scan or apply a change. Other viewers with access to that history can read the saved report. Search by application label, package name or permission. Clear **Show system apps** to hide system packages.

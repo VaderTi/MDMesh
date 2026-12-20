@@ -98,7 +98,7 @@ public class AgentCheckInKioskAlertTest {
         return new AgentResource(new FakeUnsecureDAO(), null, commands,
                 new ConfigReconciler(null, null, Fakes.noExtensionPoints()) {
                     @Override public boolean reconcile(Device d, Set<String> t, String rev, String av, String cav,
-                                                       long now, long receivedAt) { return false; }
+                                                       boolean defersPermissions, long now, long receivedAt) { return false; }
                 },
                 new AppReconciler(null, null, null, null),
                 new RolloutRequeuer(null) { @Override public boolean requeue(Device d, long now) { return false; } },

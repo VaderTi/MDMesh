@@ -14,6 +14,21 @@
       "description": "Acks for previously-delivered commands.",
       "items": { "$ref": "command-result.schema.json" }
     },
+    "permissionOutcomes": {
+      "description": "Protocol 1.21. Changed permission outcomes following package changes after a successful config.apply. Omit when there are no changes.",
+      "type": "object",
+      "required": ["commandId", "revision", "outcomes"],
+      "properties": {
+        "commandId": { "type": "string", "minLength": 1 },
+        "revision": { "type": "string", "minLength": 1 },
+        "outcomes": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^appPermissions\\..+\\..+$" },
+          "additionalProperties": { "enum": ["applied", "not-requested", "unsupported", "deferred: app not installed"] }
+        }
+      }
+    },
     "state": { "type": "object", "additionalProperties": true, "description": "Compact device-state snapshot (AgentDeviceStateDto): battery, charging, locked, kioskActive, androidRelease, lastBootAt, and optional fields such as agentVersion and powerMode." },
     "telemetry": { "type": "object", "additionalProperties": true, "description": "Full device census (TelemetrySnapshot); supersedes state." },
     "events": { "type": "array", "items": { "type": "object", "additionalProperties": true }, "description": "Buffered lifecycle events (TelemetryEventDto) flushed on this check-in, oldest first. The response's eventsAccepted (protocol 1.12) says how many the server consumed; a server without it stores the first 100 and drops the rest, so send at most 100 until a response carries it. A type outside ^[A-Za-z0-9._-]{1,64}$ is skipped." },

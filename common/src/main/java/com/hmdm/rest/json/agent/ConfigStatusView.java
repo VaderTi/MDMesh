@@ -31,6 +31,8 @@ public class ConfigStatusView {
     /** The device's agent cannot enforce the configured application-use allowlist. */
     private boolean appAccessUnsupported;
     private boolean appUninstallUnsupported;
+    /** A legacy agent failed only because one or more managed packages were missing. */
+    private Boolean awaitingAppInstall;
     private LastCommand lastCommand;
     /**
      * The kiosk background image the device's configuration specifies ({@code kiosk.theme.backgroundImage} of the
@@ -61,7 +63,7 @@ public class ConfigStatusView {
             LastCommand v = new LastCommand();
             v.setId(c.getId());
             v.setStatus(c.getStatus());
-            v.setDetail(c.getDetail());
+            v.setDetail(c.getPermissionReport() == null ? c.getDetail() : c.getPermissionReport());
             v.setCreatedAt(c.getCreatedAt());
             v.setCompletedAt(c.getCompletedAt());
             return v;

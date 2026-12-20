@@ -208,7 +208,7 @@ public class ForkPluginExtensionPointsTest {
                             Collections.singleton(contributor("broken", failure))));
             assertNull(failure.toString(), reconciler.currentRevision(device()));
             assertFalse(failure.toString(), reconciler.reconcile(device(),
-                    Collections.singleton(DesiredConfigBuilder.CAPABILITY), "old", "0.3.7", "0.3.7", 1L, 1L));
+                    Collections.singleton(DesiredConfigBuilder.CAPABILITY), "old", "0.3.7", "0.3.7", false, 1L, 1L));
         }
     }
 

@@ -26,7 +26,7 @@ class ConfigApplyHandler(private val applier: ConfigApplier) : CommandHandler {
         val doc = runCatching { ProtocolJson.json.decodeFromJsonElement(ConfigApplyPayload.serializer(), payload) }
             .getOrElse { return CommandResults.failed(command, "bad payload: ${it.message}") }
         if (doc.revision.isBlank()) return CommandResults.failed(command, "config.apply requires a revision")
-        return reported(command, applier.apply(doc))
+        return reported(command, applier.apply(doc, command.commandId))
     }
 
     /** Only the rules that waited for the batch's installs, set again ([ConfigApplier.applyWaitingRules]). */

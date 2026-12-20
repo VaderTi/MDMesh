@@ -132,13 +132,9 @@ agents use both colours as sent.
   `deny` (`DevicePolicyManager.setPermissionGrantState`, Device Owner). A rule left out goes back to Default: granted
   for an app MDMesh grants outside kiosk ([KIOSK.md](KIOSK.md#app-permissions-outside-kiosk)), otherwise Android
   asks. An empty list releases every override the agent set; an absent section (an older server) leaves them. The
-  agent applies a rule only to an installed app that requests the permission
-  (`not-requested` otherwise, which doesn't block); an app that isn't installed yet fails the document, unless the
-  same check-in batch installs it (`deferred: install pending`, `PendingInstalls`: its revision is reported stale;
-  after the whole batch, the agent sets only those rules again and reports that result instead, so the batch's later
-  commands stand; a newer `config.apply` in the batch replaces it, and a batch cut off by a self-update or reboot
-  leaves it to the boot re-apply and the server's re-send), and
-  the agent applies its rules as soon as its `app.install` succeeds, also after an update. Only agents that advertise
+  agent skips permissions an installed app does not request (`not-requested`). Since protocol 1.21, a missing app
+  leaves its rules in the saved document with `deferred: app not installed`. This alone does not block the revision.
+  The agent applies the app's current rules after installation and on updates. Only agents that advertise
   `app.runtimePermissions` get the section; the others get the document without it, under that document's revision,
   and show as out of sync while the configuration has a rule.
 
@@ -232,8 +228,14 @@ device shows isn't reported yet.
   an app from a configuration doesn't uninstall it.
 - **Permission progress during installation.** With agent and server protocol 1.19, the console can show
   each app's permission results while other apps are still downloading. The agent saves each updated result
-  locally before sending it. The configuration stays open while any permission waits for installation.
-  Older peers continue to use the regular check-in for reporting.
+  locally before sending it. While an install in this batch is pending (`deferred: install pending`), the revision
+  stays stale. The agent settles outstanding rules at the end of the batch. A package still missing then waits
+  for a later installation without keeping the command open.
+- **Later installations.** The agent checks packages named in its current permission rules at check-in to catch
+  missed Android package events. It remembers installation timestamps and changed outcomes across restarts.
+  A successful apply can receive [permission status updates](../proto/endpoints.md#permission-results-after-installation)
+  scoped to its device, command and revision. The original command result stays in history. A failed write marks
+  the revision stale so normal configuration reconciliation resumes.
 - **One open install per app:** a device has at most one pending or delivered `app.install` of an app (its
   `packageName`; a unique index holds it). A check-in or rollout that finds one open queues nothing and waits for it.
   An install sent from the console (a command, Deploy, or Install configuration apps) replaces the open one, which ends

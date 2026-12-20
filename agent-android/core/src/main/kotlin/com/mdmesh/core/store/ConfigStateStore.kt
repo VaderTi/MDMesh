@@ -11,6 +11,17 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.serialization.Serializable
+
+/** Snapshot for recovering missed package events and reporting changes to the matching config.apply. */
+@Serializable
+data class PermissionInstallState(
+    val commandId: String?,
+    val revision: String,
+    val installTimes: Map<String, Long> = emptyMap(),
+    val outcomes: Map<String, String> = emptyMap(),
+    val pending: Set<String> = emptySet(),
+)
 
 /**
  * Last desired-state document the agent fully applied (see ConfigApplier). Its revision is reported in every
@@ -52,6 +63,7 @@ interface ConfigStateStore {
      * documents from an older server that omit the optional section.
      */
     var activeAppPermissions: List<ConfigAppPermissions>
+    var permissionInstalls: PermissionInstallState?
 
     /** Packages suspended by the app-use allowlist policy; only these may be unsuspended on release. */
     var suspendedByAppAccess: Set<String>
@@ -129,6 +141,7 @@ class SharedPrefsConfigStateStore(context: Context) : ConfigStateStore {
             .remove(KEY_DELIVERED)
             .remove(KEY_UNRELEASED)
             .remove(KEY_APP_PERMISSIONS)
+            .remove(KEY_PERMISSION_INSTALLS)
             .remove(KEY_HOLD_ENDED)
             .commit()
     }
@@ -149,6 +162,14 @@ class SharedPrefsConfigStateStore(context: Context) : ConfigStateStore {
         set(v) {
             val state = ConfigApplyPayload(revision = "", appPermissions = v)
             prefs.edit().putString(KEY_APP_PERMISSIONS, ConfigStateCodec.encode(state)).commit()
+        }
+    override var permissionInstalls: PermissionInstallState?
+        get() = prefs.getString(KEY_PERMISSION_INSTALLS, null)?.let {
+            runCatching { ProtocolJson.json.decodeFromString(PermissionInstallState.serializer(), it) }.getOrNull()
+        }
+        set(value) {
+            val raw = value?.let { ProtocolJson.json.encodeToString(PermissionInstallState.serializer(), it) }
+            prefs.edit().putString(KEY_PERMISSION_INSTALLS, raw).commit()
         }
     override var suspendedByAppAccess: Set<String>
         get() = prefs.getStringSet(KEY_APP_ACCESS, null)?.toSet().orEmpty()
@@ -171,6 +192,7 @@ class SharedPrefsConfigStateStore(context: Context) : ConfigStateStore {
         const val KEY_DOC = "doc"; const val KEY_REV = "revision"; const val KEY_DELIVERED = "deliveredDoc"
         const val KEY_UNRELEASED = "unreleased"
         const val KEY_APP_PERMISSIONS = "appPermissions"
+        const val KEY_PERMISSION_INSTALLS = "permissionInstalls"
         const val KEY_APP_ACCESS = "appAccessSuspended"
         const val KEY_HOLD_ENDED = "holdEndedFor"
         const val KEY_GRANT_ALL = "grantAllManaged"
@@ -195,6 +217,7 @@ class InMemoryConfigStateStore : ConfigStateStore {
         delivered = null
         unreleased = emptySet()
         activeAppPermissions = emptyList()
+        permissionInstalls = null
         holdEndedFor = null
         configuredKioskState.value = configuredKiosk()
     }
@@ -205,6 +228,7 @@ class InMemoryConfigStateStore : ConfigStateStore {
         set(value) { field = value; configuredKioskState.value = configuredKiosk() }
     override var unreleased: Set<String> = emptySet()
     override var activeAppPermissions: List<ConfigAppPermissions> = emptyList()
+    override var permissionInstalls: PermissionInstallState? = null
     override var suspendedByAppAccess: Set<String> = emptySet()
     override var holdEndedFor: String? = null
     override var grantAllManaged: Boolean? = null

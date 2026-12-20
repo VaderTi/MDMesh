@@ -77,10 +77,9 @@ Add an optional `appPermissions` section to `config.apply`:
 - A permission omitted from a listed package: release that override to `DEFAULT`.
 - The agent applies only `grant` and `deny` (another state is reported `unsupported`). It queries `PackageManager`
   and reports a final non-error outcome, `not-requested`, when an installed package does not request a configured
-  permission. A package that is not installed fails the document (retryable, not saved); as soon as `app.install`
-  installs or updates the package, the agent applies the delivered document again (or only that package's rules, when
-  it is already applied), so a new app's Deny holds from its first launch after install, and an update that starts
-  requesting a configured permission gets the rule too.
+  permission. With protocol 1.21 a missing package leaves its rules deferred in the saved document. Installation
+  or update triggers the current rules for that package. A check-in catches missed package events and reports
+  [changed outcomes](../proto/endpoints.md#permission-results-after-installation).
 - Add capability token `app.runtimePermissions`. The server sends the section only to agents advertising both
   `device.configApply` and `app.runtimePermissions`; older agents continue to receive the rest of their configuration.
 - Add result keys such as `appPermissions.<package>.<permission>` to the existing outcome map. Failed release/apply
@@ -137,7 +136,7 @@ delivery the server checks pending writes under the same device lock. The public
 ## Verification
 
 1. Kotlin unit and protocol tests cover Grant/Deny/Default, release behavior, absent-section compatibility, decoding,
-   unknown states, not-installed retry and the apply after install.
+   unknown states, deferred rules for missing apps and application after install.
 2. Java tests cover save validation and pruning, copying, the capability-specific document and revision, and the
    console's sync revision for older agents.
 3. Console tests cover candidate filtering and, specifically, keep the expandable disclosure inside its app row rather

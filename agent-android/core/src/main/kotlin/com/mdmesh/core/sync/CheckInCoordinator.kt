@@ -3,6 +3,7 @@ package com.mdmesh.core.sync
 import com.mdmesh.core.capability.CapabilitySource
 import com.mdmesh.core.command.CommandDispatcher
 import com.mdmesh.core.config.AppPermissionsSection
+import com.mdmesh.core.config.ConfigApplier
 import com.mdmesh.core.di.IoDispatcher
 import com.mdmesh.core.install.InstallIntegrityPolicy
 import com.mdmesh.core.install.PendingInstalls
@@ -18,6 +19,7 @@ import com.mdmesh.proto.CommandResult
 import com.mdmesh.proto.CommandStatus
 import com.mdmesh.proto.DeviceAction
 import com.mdmesh.proto.EventType
+import com.mdmesh.proto.PermissionOutcomes
 import com.mdmesh.proto.TelemetryEventDto
 import androidx.annotation.VisibleForTesting
 import com.mdmesh.policy.factoryreset.FactoryResetWipeHold
@@ -81,6 +83,7 @@ class CheckInCoordinator @Inject constructor(
     private val wipeHold: FactoryResetWipeHold = FactoryResetWipeHold(),
     /** The batch's app installs, each until it ends: the kiosk launcher waits for a pinned app that is among them. */
     private val pendingInstalls: PendingInstalls = PendingInstalls(),
+    private val config: ConfigApplier? = null,
 ) {
 
     @VisibleForTesting
@@ -252,18 +255,23 @@ class CheckInCoordinator @Inject constructor(
         val deviceId = enrollment.ensureEnrolled()
         val authorization = "Bearer ${identity.secret().orEmpty()}"
         val matrix = capabilitySource.matrix(deviceId)
+        val permissions = config?.permissionOutcomes()
+        val report: PermissionOutcomes?
         val acks = pending.drain()
         var bufferedEvents: List<TelemetryEventDto>? = null
         val data = try {
             bufferedEvents = eventSink.drain(eventBatch)
             sending()
+            val state = runCatching { stateSource.snapshot() }.getOrNull()
+            report = permissions?.takeIf { it.revision == state?.appliedConfigRevision }
             val response = api.checkIn(
                 authorization,
                 AgentCheckInRequest(
                     deviceId = deviceId,
                     capabilities = matrix.capabilities,
                     results = acks,
-                    state = runCatching { stateSource.snapshot() }.getOrNull(),
+                    state = state,
+                    permissionOutcomes = report,
                     telemetry = runCatching { telemetrySource.snapshot() }.getOrNull(),
                     events = bufferedEvents,
                     hardwareId = runCatching { hardwareIdSource.get() }.getOrNull(),
@@ -293,6 +301,8 @@ class CheckInCoordinator @Inject constructor(
                 ))
             }
         }
+        // A new document or an install may have superseded the report while the request was in flight.
+        if (report != null && data.permissionOutcomesAccepted != false) config?.acknowledgePermissions(report)
         return data.commands.isNotEmpty()
     }
 

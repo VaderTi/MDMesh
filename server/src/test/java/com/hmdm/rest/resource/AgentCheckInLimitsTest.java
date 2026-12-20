@@ -155,7 +155,7 @@ public class AgentCheckInLimitsTest {
         Set<String> tokens;
         NoopReconciler() { super(null, null, Fakes.noExtensionPoints()); }
         @Override public boolean reconcile(Device d, Set<String> t, String rev, String agentVersion,
-                                           String configAgentVersion, long now, long receivedAt) { tokens = t; return false; }
+                                           String configAgentVersion, boolean defersPermissions, long now, long receivedAt) { tokens = t; return false; }
     }
 
     static final class NoopRequeuer extends RolloutRequeuer {

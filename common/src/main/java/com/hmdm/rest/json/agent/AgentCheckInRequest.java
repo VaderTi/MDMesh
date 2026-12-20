@@ -35,6 +35,9 @@ public class AgentCheckInRequest {
 
     private List<AgentCommandResult> results;
 
+    /** Optional late app permission readings for a completed config.apply (1.21). */
+    private com.fasterxml.jackson.databind.JsonNode permissionOutcomes;
+
     private AgentDeviceState state;
 
     /** Full device census (opaque JSON tree, stored as-is). */

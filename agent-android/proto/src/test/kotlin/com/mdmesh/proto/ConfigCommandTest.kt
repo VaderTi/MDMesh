@@ -71,6 +71,6 @@ class ConfigCommandTest {
                 """{"revision":"r","appPermissions":[]}""",
             ).appPermissions,
         )
-        assertEquals("1.20", ProtocolJson.PROTOCOL_VERSION)
+        assertEquals("1.21", ProtocolJson.PROTOCOL_VERSION)
     }
 }

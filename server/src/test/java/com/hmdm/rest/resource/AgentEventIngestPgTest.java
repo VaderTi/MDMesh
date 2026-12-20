@@ -725,7 +725,7 @@ public class AgentEventIngestPgTest {
         };
         ConfigReconciler reconciler = new ConfigReconciler(null, null, Fakes.noExtensionPoints()) {
             @Override public boolean reconcile(Device d, Set<String> t, String rev, String agentVersion,
-                                               String configAgentVersion, long now, long receivedAt) { return false; }
+                                               String configAgentVersion, boolean defersPermissions, long now, long receivedAt) { return false; }
             @Override public String configuredKiosk(Device d) throws ConfiguredKioskUnavailable {
                 beforeRefusal.run();
                 throw new ConfiguredKioskUnavailable("refused");

@@ -12,6 +12,14 @@ class ProtocolJsonTest {
     private val json = ProtocolJson.json
 
     @Test
+    fun `permission report acknowledgments are optional before protocol 1_21`() {
+        val decoder = AgentCheckInResponse.serializer()
+        assertNull(json.decodeFromString(decoder, """{"protocolVersion":"1.20"}""").permissionOutcomesAccepted)
+        val retry = json.decodeFromString(decoder, """{"permissionOutcomesAccepted":false}""")
+        assertEquals(false, retry.permissionOutcomesAccepted)
+    }
+
+    @Test
     fun `eventsAccepted is null from servers before protocol 1_12`() {
         fun decode(raw: String) = ProtocolJson.json.decodeFromString(AgentCheckInResponse.serializer(), raw)
         assertNull(decode("""{"protocolVersion":"1.11","commands":[],"resultsAccepted":0}""").eventsAccepted)

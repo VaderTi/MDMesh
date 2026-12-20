@@ -51,7 +51,7 @@ import { capitalise, commandStatus, configNeedsPanel, fmtWhen, isoTime, shortRev
 import type { DeviceView } from '../api/devices';
 import { classifyOutcome, outcomeSummary, unsupportedOutcomeReason, type Outcome } from '../data/configOutcomes';
 import { commandBy, commandDetail, commandName, commandTime, type CommandBy } from '../data/deviceActivity';
-import { configResult } from '../api/configSync';
+import { appInstallPause, appInstallWait, configResult, waitsForApp } from '../api/configSync';
 import { fmtDateTime } from '../ui/format';
 import { versionAtLeast } from '../data/kiosk';
 
@@ -285,6 +285,9 @@ export function ConfigPanel({
     tone = 'idle';
     title = 'Applying configuration';
     text = progress ? <span role="status">{strongName} · {outcomeSummary(outcomes)}</span> : <>{strongName} is on its way to the device.</>;
+  } else if (status.awaitingAppInstall && status.lastCommand?.status === 'failed') {
+    title = intl.formatMessage({ id: 'device.config.waitingForInstall', defaultMessage: 'Waiting for app installation' });
+    text = <>{strongName} · {outcomeSummary(outcomes)} {intl.formatMessage(appInstallPause)}</>;
   } else if (verdict.label === 'Apply failed' || failed > 0) {
     tone = 'alert';
     title = outcomes.length && outcomes.some((o) => o.kind === 'applied') ? 'Configuration didn’t fully apply' : 'Configuration didn’t apply';
@@ -336,10 +339,19 @@ export function ConfigPanel({
     );
   } else if (verdict.label === SOME_DEFERRED_LABEL) {
     title = 'Some settings were deferred';
+    const deferred = Object.entries(parsed?.outcomes ?? {}).filter(([, value]) =>
+      typeof value === 'string' && value.startsWith('deferred'));
+    const missing = deferred.filter(([key, value]) => waitsForApp(key, value)).length;
     text = (
       <>
-        {strongName}: {outcomeSummary(outcomes)} Deferred settings are tried again at the next configuration change,
-        reboot or agent update.
+        {strongName} · {outcomeSummary(outcomes)}
+        {missing > 0 && <> {intl.formatMessage(appInstallWait)}</>}
+        {missing > 0 && missing < deferred.length && <> {intl.formatMessage({
+          id: 'device.config.otherDeferred',
+          defaultMessage: 'Other deferred settings are retried when the configuration changes, the device restarts or the agent updates.',
+        })}</>}
+        {missing === 0 && <> Deferred settings are tried again at the next configuration change,
+          reboot or agent update.</>}
       </>
     );
   } else if (status.inSync && unsupported > 0) {

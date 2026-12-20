@@ -38,6 +38,26 @@ public interface AgentCommandMapper {
     void recordAppliedRevision(@Param("number") String number, @Param("id") int id,
                                @Param("revision") String revision, @Param("now") long now);
 
+    /** Compare both the command and its previous snapshot. A concurrent report must be merged again. */
+    @Update({"UPDATE agentCommand SET permissionReport = #{detail} " +
+            "WHERE deviceNumber = #{number} AND id = #{command.id} AND type = 'config.apply' AND status = 'done' " +
+            "AND permissionReport IS NOT DISTINCT FROM #{command.permissionReport,jdbcType=VARCHAR} " +
+            "AND EXISTS (SELECT 1 FROM device_state WHERE deviceNumber = #{number} AND appliedConfigRevision = #{revision}) " +
+            "AND NOT EXISTS (SELECT 1 FROM agentCommand newer WHERE newer.deviceNumber = #{number} " +
+            "AND newer.type = 'config.apply' AND newer.id > #{command.id})"})
+    int updatePermissionReport(@Param("number") String number, @Param("command") AgentCommand command,
+                               @Param("revision") String revision, @Param("detail") String detail);
+
+    /** Also recognise a package installed outside MDMesh, bounded by the server clock for skewed device timestamps. */
+    @Select({"SELECT EXISTS (SELECT 1 FROM agentCommand WHERE deviceNumber = #{number} " +
+            "AND type = 'app.install' AND status = 'done' AND completedAt >= #{since} " +
+            "AND mdmesh_install_package(payload) = ANY(#{packages,typeHandler=org.apache.ibatis.type.ArrayTypeHandler})) " +
+            "OR EXISTS (SELECT 1 FROM device_event WHERE deviceNumber = #{number} AND type = 'appInstalled' " +
+            "AND ts >= #{since} AND ts <= #{now} " +
+            "AND detail = ANY(#{packages,typeHandler=org.apache.ibatis.type.ArrayTypeHandler}))"})
+    boolean installedSince(@Param("number") String number, @Param("packages") String[] packages,
+                           @Param("since") long since, @Param("now") long now);
+
     @Insert({"INSERT INTO agentCommand (deviceNumber, type, payload, requiresCapability, status, createdAt, deliveredAt, " +
             "completedAt, detail, agentVersion, origin, createdBy, createdByLogin, createdAs, configured) " +
             "VALUES (#{deviceNumber}, #{type}, #{payload}, #{requiresCapability}, #{status}, #{createdAt}, #{deliveredAt}, " +

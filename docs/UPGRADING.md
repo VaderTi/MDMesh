@@ -476,6 +476,15 @@ a rule. With protocol 1.20, run **Scan now** to collect installed version codes,
 Android operation restrictions where available. For APKs that declare only precise location, the device editor
 requires a matching scan before it can grant access.
 
+For missing apps, update the server and console first, then the Android agent to protocol 1.21. Liquibase adds
+the nullable `agentCommand.permissionReport` field for status updates after installation. No existing results
+need to be rewritten. The server pauses automatic retries for an older agent when it can verify that only
+missing packages failed. A matching installation, a new agent version or a changed configuration can resume
+delivery. If you rebuild the agent with the same version name, the first retry with protocol 1.21 can take
+up to an hour plus the next check-in. Use **Retry apply** to request it sooner. For
+[automatic application after installation](device-permissions.md#when-an-app-is-missing), update the agent
+even if retries have already stopped.
+
 On first upgrade, Liquibase creates the empty `deviceAppPermissions` table. The existing configuration rules and
 revisions stay unchanged until a device's effective policy changes. Existing one-time changes are never imported.
 The server uses the existing `device.configApply` and `app.runtimePermissions` capabilities. Check the first changes

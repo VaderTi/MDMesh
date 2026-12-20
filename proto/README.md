@@ -52,6 +52,7 @@ readers disagree, a reader's test fails.
 | File | Readers' tests |
 |------|----------------|
 | `vectors/apps-permissions.json` | server `DeviceAppPermissionsPgTest`, agent `RuntimePermissionPolicyTest`, console `DevicePermissions.test.tsx` |
+| `vectors/deferred-permissions.json` | server `DeviceAppPermissionsPgTest`, agent `DeferredPermissionsTest`, console `DeviceConfigProgress.test.tsx` |
 | `vectors/server-addresses.json` | server `AgentAddressesTest`, agent `ServerUrlsTest`, `tests/installer-answers/run.sh` |
 | `vectors/kiosk-scrim.json` | console `kioskScrim.test.ts` and `kioskLabelLines.test.ts`; agent `KioskScrimVectorsTest`, `LabelLineVectorsTest` and `LabelViewTest` |
 

@@ -16,6 +16,9 @@ import com.mdmesh.policy.wifi.DpmHandle
 interface AppRuntimePermissions {
     fun set(packageName: String, permission: String, state: String): AppPermissionOutcome
 
+    /** Zero when absent in this profile, null when package changes cannot be observed. */
+    fun installTime(packageName: String): Long? = null
+
     /** Remove MDMesh's explicit override; the agent's baseline then governs it (granted for its apps, else asked). */
     fun release(packageName: String, permission: String): AppPermissionOutcome = set(packageName, permission, DEFAULT)
 
@@ -30,7 +33,7 @@ sealed interface AppPermissionOutcome {
     data object Applied : AppPermissionOutcome
     data object Unsupported : AppPermissionOutcome
     data object NotRequested : AppPermissionOutcome
-    /** The configured app has not been installed yet; config.apply must be retried after app.install. */
+    /** Keep the rule locally until this package appears. */
     data object NotInstalled : AppPermissionOutcome
     data class Failed(val reason: String) : AppPermissionOutcome
 }
@@ -71,16 +74,25 @@ class DeviceOwnerAppRuntimePermissions(
         }
     }.getOrElse { AppPermissionOutcome.Failed(it.message ?: "permission policy failed") }
 
-    @Suppress("DEPRECATION", "ReturnCount")
-    private fun applyRequested(packageName: String, permission: String, state: String): AppPermissionOutcome {
+    @Suppress("DEPRECATION")
+    private fun installedPackage(packageName: String, flags: Int): PackageInfo? {
         // A hidden package is still installed. Only a package absent for this user has nothing left to release.
         val info = try {
-            pm.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS or PackageManager.MATCH_UNINSTALLED_PACKAGES)
+            pm.getPackageInfo(packageName, flags or PackageManager.MATCH_UNINSTALLED_PACKAGES)
         } catch (_: NameNotFoundException) {
-            return AppPermissionOutcome.NotInstalled
+            return null
         }
         val app = checkNotNull(info.applicationInfo) { "Could not inspect the installed app" }
-        if (app.flags and ApplicationInfo.FLAG_INSTALLED == 0) return AppPermissionOutcome.NotInstalled
+        return info.takeIf { app.flags and ApplicationInfo.FLAG_INSTALLED != 0 }
+    }
+
+    override fun installTime(packageName: String): Long =
+        installedPackage(packageName, 0)?.let { maxOf(1L, it.firstInstallTime, it.lastUpdateTime) } ?: 0L
+
+    @Suppress("ReturnCount")
+    private fun applyRequested(packageName: String, permission: String, state: String): AppPermissionOutcome {
+        val info = installedPackage(packageName, PackageManager.GET_PERMISSIONS)
+            ?: return AppPermissionOutcome.NotInstalled
         if (permission !in info.requestedPermissions.orEmpty()) return AppPermissionOutcome.NotRequested
         val runtime = pm.isRuntimePermission(permission)
         if (runtime == null) {
@@ -97,7 +109,9 @@ class DeviceOwnerAppRuntimePermissions(
             return AppPermissionOutcome.Failed("Not a runtime permission")
         }
         if (permission == ACCESS_BACKGROUND_LOCATION && state == AppRuntimePermissions.GRANT) {
-            require(hasForegroundLocation(info, app)) { "Grant foreground location first" }
+            require(hasForegroundLocation(info, checkNotNull(info.applicationInfo))) {
+                "Grant foreground location first"
+            }
         }
         return write(packageName, permission, state)
     }

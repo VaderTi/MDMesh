@@ -548,6 +548,16 @@ describe('Device permission rules', () => {
     expect(selectValue(screen.getByRole('combobox'))).toBe('inherit');
   });
 
+  it.each(['current', 'old'])('explains deferred permission rules only on the current revision (%s)', async revision => {
+    const detail = JSON.stringify({ revision, outcomes: { [`appPermissions.${app.pkg}.${camera}`]: 'deferred: app not installed' } });
+    await open({ rules: policy, status: {
+      configurationId: 3, supported: true, inSync: true, currentRevision: 'current', lastCommand: { id: 1, status: 'done', detail },
+    } });
+    expect(!!screen.queryByText(/when its app is installed/)).toBe(revision === 'current');
+    expect(!!screen.queryByText(/Deferred · app not installed/)).toBe(revision === 'current');
+    expect(screen.queryByText('Retry apply')).toBeNull();
+  });
+
   it.each(['stale', 'current'])('only displays failures and retries for the matching revision (%s)', async revision => {
     const detail = JSON.stringify({ revision, outcomes: { ['appPermissions.' + app.pkg + '.' + fine]: 'failed: DPM rejected' } });
     const { retry } = await open({ rules: { ...policy, apps: [location] }, status: {

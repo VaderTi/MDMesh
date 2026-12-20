@@ -13,6 +13,7 @@ import com.mdmesh.core.kiosk.KioskApplier
 import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.core.store.InMemoryConfigStateStore
 import com.mdmesh.core.store.InMemoryKioskStateStore
+import com.mdmesh.core.state.DeviceStateSource
 import com.mdmesh.core.store.reportedRevision
 import com.mdmesh.kiosk.KioskResult
 import com.mdmesh.policy.AppPermissionOutcome
@@ -35,6 +36,7 @@ import com.mdmesh.core.config.AppPermissionsSection
 import com.mdmesh.core.install.InstallIntegrityPolicy
 import com.mdmesh.core.install.PendingInstalls
 import com.mdmesh.proto.AgentCheckInResponse
+import com.mdmesh.proto.AgentDeviceStateDto
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
 import com.mdmesh.proto.CommandStatus
@@ -125,6 +127,8 @@ class CheckInCoordinatorTest {
         wipeHold: FactoryResetWipeHold = FactoryResetWipeHold(),
         extraHandlers: List<CommandHandler> = emptyList(),
         pendingInstalls: PendingInstalls = PendingInstalls(),
+        config: ConfigApplier? = null,
+        stateSource: DeviceStateSource = DeviceStateSource { null },
     ): CheckInCoordinator {
         val eventSink = events ?: object : com.mdmesh.core.telemetry.EventSink {
             override fun record(type: String, detail: String?) {}
@@ -143,7 +147,8 @@ class CheckInCoordinatorTest {
             capabilitySource = FakeCapabilitySource(),
             dispatcher = CommandDispatcher(listOf(TestHandler(), HangingHandler(), probe, gate) + extraHandlers),
             pending = pending,
-            stateSource = { null },
+            stateSource = stateSource,
+            config = config,
             telemetrySource = { null },
             eventSink = eventSink,
             syncStatus = syncStatus,
@@ -1086,6 +1091,7 @@ class CheckInCoordinatorTest {
             controller, savedKiosk, FakeHome(), ComponentName("com.mdmesh.agent", "b"),
         ) { false }
         private val permissions = object : AppRuntimePermissions {
+            override fun installTime(packageName: String) = if (packageName in installed) 1L else 0L
             override fun set(packageName: String, permission: String, state: String): AppPermissionOutcome {
                 if (packageName !in installed) return AppPermissionOutcome.NotInstalled
                 applied += packageName to state
@@ -1123,8 +1129,14 @@ class CheckInCoordinatorTest {
                 status = "OK", data = AgentCheckInResponse(commands = batch, configProgress = progress),
             )
         }
-        private val coordinator = scope.coordinator(
+        val coordinator = scope.coordinator(
             api, PendingResults(), pendingInstalls = installs,
+            config = applier,
+            stateSource = {
+                AgentDeviceStateDto(
+                    -1, false, false, false, "17", 0L, appliedConfigRevision = config.reportedRevision(),
+                )
+            },
             extraHandlers = listOf(
                 ConfigApplyHandler(applier), install, KioskExitHandler(kiosk), failedWipe,
                 PolicyApplyHandler({ ResolvedToggles(mapOf(camera.capabilityKey to camera)) }) { it() },
@@ -1138,6 +1150,8 @@ class CheckInCoordinatorTest {
             coordinator.runOnce()
             return api.checkInRequests.flatMap { it.results }.associateBy { it.commandId }
         }
+
+        fun externalInstall() { installed += "com.a" }
     }
 
     private class Toggle(override val capabilityKey: String) : TogglePolicy {
@@ -1161,6 +1175,31 @@ class CheckInCoordinatorTest {
     private fun payloadOf(doc: ConfigApplyPayload) =
         ProtocolJson.json.encodeToJsonElement(ConfigApplyPayload.serializer(), doc).jsonObject
 
+    @Test fun `external installation reports once after an offline check-in and an explicit retry`() = runTest {
+        val device = WaitingBatch(this, waitingDoc(), after = emptyList(), installFails = true)
+        device.run()
+        val api = device.api
+        assertTrue(api.checkInRequests.all { it.permissionOutcomes == null })
+        device.externalInstall()
+        api.checkInThrows = IOException("offline")
+        assertTrue(runCatching { device.coordinator.runOnce() }.exceptionOrNull() is IOException)
+        val report = checkNotNull(api.checkInRequests.last().permissionOutcomes)
+        assertEquals("1", report.commandId)
+        assertEquals("r1", report.revision)
+        assertEquals(mapOf("appPermissions.com.a.$CAMERA" to ConfigOutcome.APPLIED), report.outcomes)
+        api.checkInThrows = null
+        for (accepted in listOf(false, true)) {
+            api.checkInResponse = ResponseEnvelope(
+                status = "OK", data = AgentCheckInResponse(permissionOutcomesAccepted = accepted),
+            )
+            device.coordinator.runOnce()
+            assertEquals(report, api.checkInRequests.last().permissionOutcomes)
+        }
+        device.coordinator.runOnce()
+        assertNull(api.checkInRequests.last().permissionOutcomes)
+        assertEquals(listOf("com.a" to "grant"), device.applied)
+    }
+
     @Test fun `a configuration's waiting rules apply once the batch's install ends, and it reports in sync`() =
         runTest {
             val device = WaitingBatch(this, waitingDoc(kiosk = true), after = emptyList())
@@ -1169,6 +1208,7 @@ class CheckInCoordinatorTest {
             val detail = checkNotNull(reported["1"]?.detail)
             val outcomes = ProtocolJson.json.decodeFromString(ConfigApplyResult.serializer(), detail).outcomes
             assertEquals(ConfigOutcome.APPLIED, outcomes["appPermissions.com.a.$CAMERA"])
+            assertTrue(device.api.checkInRequests.all { it.permissionOutcomes == null })
             assertEquals(CommandStatus.DONE, reported["1"]?.status)
             assertEquals("r1", device.config.reportedRevision())
             assertEquals("the kiosk entered once, by the config.apply", 1, device.controller.enters.size)
@@ -1238,16 +1278,17 @@ class CheckInCoordinatorTest {
         assertEquals(false, device.camera.enabled)
     }
 
-    @Test fun `a waiting rule whose install failed is reported failed, and the configuration stays out of sync`() =
+    @Test fun `a failed install stays failed but only its rule is deferred and the revision converges`() =
         runTest {
             val device = WaitingBatch(this, waitingDoc(), after = emptyList(), installFails = true)
             val reported = device.run()
 
             val detail = checkNotNull(reported["1"]?.detail)
             val outcomes = ProtocolJson.json.decodeFromString(ConfigApplyResult.serializer(), detail).outcomes
-            assertEquals(ConfigOutcome.failed("app not installed"), outcomes["appPermissions.com.a.$CAMERA"])
-            assertEquals(CommandStatus.FAILED, reported["1"]?.status)
-            assertEquals(ConfigStateStore.STALE_REVISION, device.config.reportedRevision())
+            assertEquals(ConfigOutcome.deferred("app not installed"), outcomes["appPermissions.com.a.$CAMERA"])
+            assertEquals(CommandStatus.DONE, reported["1"]?.status)
+            assertEquals(CommandStatus.FAILED, reported["2"]?.status)
+            assertEquals("r1", device.config.reportedRevision())
         }
 
     @Test fun `a stale mark set later in the batch outlasts the waiting rules' rerun`() = runTest {

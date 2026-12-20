@@ -167,7 +167,7 @@ public class AgentCheckInAppReconcileTest {
                         return claim.apply(doc);
                     }
                     @Override public boolean reconcile(Device d, Set<String> t, String rev, String av, String cav,
-                                                       long now, long receivedAt) {
+                                                       boolean defersPermissions, long now, long receivedAt) {
                         if (!configDrifted) return false;
                         configDrifted = false;
                         AgentCommand c = new AgentCommand();

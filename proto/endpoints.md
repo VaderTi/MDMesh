@@ -145,6 +145,23 @@ server takes it that the agent stopped mid-apply (Android ended it, a restart, a
 result that arrives later still counts. Agents must keep this property: never send a check-in while a delivered
 `config.apply` is still running.
 
+### Permission results after installation
+
+From protocol 1.21, `deferred: app not installed` in a `config.apply` result leaves the rule active without
+blocking the revision. An installation still in the same command batch uses `deferred: install pending` until
+the agent settles that batch. A failed permission write continues to make the revision stale.
+
+On a later regular check-in, the agent can send [`permissionOutcomes`](agent-checkin-request.schema.json)
+with the original `commandId`, the reported applied `revision` and only the changed permission `outcomes`.
+See [the waiting result and installation update](vectors/deferred-permissions.json). The server accepts keys
+from the latest successful `config.apply` for that device only while it is still the latest configuration
+command. It merges them into the current status and keeps the original result in command history.
+The Android agent sends at most 512 changed outcomes per check-in and keeps the rest for later check-ins.
+
+Retry if the check-in fails or `permissionOutcomesAccepted` is false (a command result or concurrent update
+is pending). A true or missing flag consumes the update. Stale and invalid readings are discarded. Older
+servers can keep displaying the original result until the next configuration delivery.
+
 ## POST /config-progress
 
 A server that returns `configProgress: true` in the check-in response accepts this optional request.

@@ -28,6 +28,7 @@ import com.hmdm.rest.resource.support.InstallHashes;
 import com.hmdm.rest.resource.support.KioskCommandImages;
 import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.rest.resource.support.ConfigReconciler;
+import com.hmdm.rest.resource.support.PermissionReports;
 import com.hmdm.rest.resource.support.ConfigReconciler.ConfiguredKioskUnavailable;
 import com.hmdm.security.Actor;
 import com.hmdm.security.SecurityContext;
@@ -622,7 +623,17 @@ public class AgentAdminResource {
                 && ConfigReconciler.appAccessUnsupported(doc, tokens, v.getAppliedRevision()));
         v.setAppUninstallUnsupported(supported
                 && ConfigReconciler.appUninstallUnsupported(doc, tokens, v.getAppliedRevision()));
-        v.setLastCommand(ConfigStatusView.LastCommand.from(commandDAO.findLatestOfType(deviceId, DesiredConfigBuilder.COMMAND_TYPE)));
+        AgentCommand latest = commandDAO.findLatestOfType(deviceId, DesiredConfigBuilder.COMMAND_TYPE);
+        if (supported && state != null) {
+            if (v.isInSync()) {
+                // A failed attempt superseded by a local apply belongs in history only.
+                if (PermissionReports.recovered(latest, v.getCurrentRevision(), state.getAgentVersion())) latest = null;
+            } else if (PermissionReports.retry(commandDAO, latest, v.getCurrentRevision(), v.getAppliedRevision(),
+                    state.getAgentVersion(), System.currentTimeMillis()) == PermissionReports.Retry.WAIT_FOR_INSTALL) {
+                v.setAwaitingAppInstall(true);
+            }
+        }
+        v.setLastCommand(ConfigStatusView.LastCommand.from(latest));
         return Response.OK(v);
     }
 

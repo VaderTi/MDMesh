@@ -24,6 +24,8 @@ class AppPermissionsSection(
     private val grantLock: PermissionGrantLock,
     private val installs: PendingInstalls,
 ) : KeyedSection<AppPermissionsSection.Rule>(NAME) {
+    internal val installTracker = PermissionInstallTracker(store, appPermissions)
+
     data class Rule(val packageName: String, val permission: String, val state: String)
 
     override fun entries(doc: ConfigApplyPayload): Map<String, Rule>? = doc.appPermissions?.let(::rulesOf)
@@ -83,6 +85,7 @@ class AppPermissionsSection(
          * The document stays stale until each waiting app finishes or the server resends it.
          */
         val INSTALL_PENDING = ConfigOutcome.deferred("install pending")
+        val ABSENT = ConfigOutcome.deferred("app not installed")
     }
 }
 
@@ -90,6 +93,6 @@ private fun AppPermissionOutcome.asConfigOutcome(): String = when (this) {
     AppPermissionOutcome.Applied -> ConfigOutcome.APPLIED
     AppPermissionOutcome.Unsupported -> ConfigOutcome.UNSUPPORTED
     AppPermissionOutcome.NotRequested -> "not-requested"
-    AppPermissionOutcome.NotInstalled -> ConfigOutcome.failed("app not installed")
+    AppPermissionOutcome.NotInstalled -> AppPermissionsSection.ABSENT
     is AppPermissionOutcome.Failed -> ConfigOutcome.failed(reason)
 }

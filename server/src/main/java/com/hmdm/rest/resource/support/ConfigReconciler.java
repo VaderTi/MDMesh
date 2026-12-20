@@ -302,13 +302,15 @@ public class ConfigReconciler {
     /**
      * @param agentVersion       the version the device reports in this check-in (null when unknown)
      * @param configAgentVersion the version that last completed config.apply (null = no baseline yet)
+     * @param defersPermissions  whether this agent can save rules for absent apps (protocol 1.21)
      * @param receivedAt         when this check-in reached the server, before its results were recorded: a
      *                           config.apply delivered earlier and still open is not running on the device
      * @return true when a config.apply was enqueued
      * @throws com.hmdm.persistence.DeviceGoneException the device was deleted meanwhile; nothing else is thrown
      */
     public boolean reconcile(Device device, Set<String> deviceTokens, String appliedRevision,
-                             String agentVersion, String configAgentVersion, long now, long receivedAt) {
+                             String agentVersion, String configAgentVersion, boolean defersPermissions,
+                             long now, long receivedAt) {
         try {
             // Cost short-circuit only: an old agent without the capability pays nothing (no config/app
             // query at all). ConfigReconcileDecision.decide still re-checks this same gate below.
@@ -334,7 +336,17 @@ public class ConfigReconciler {
                     : commandDAO.listLatestOfType(number, DesiredConfigBuilder.COMMAND_TYPE, 2);
             AgentCommand latest = recent.isEmpty() ? null : recent.get(0);
             AgentCommand previous = recent.size() < 2 ? null : recent.get(1);
-            if (ConfigReconcileDecision.decide(deviceTokens, doc.getRevision(), appliedRevision, open, latest, previous,
+            PermissionReports.Retry retry = PermissionReports.retry(commandDAO, latest, doc.getRevision(),
+                    appliedRevision, agentVersion, now);
+            if (retry == PermissionReports.Retry.RECOVERED) {
+                commandDAO.updateConfigAgentVersion(number, agentVersion);
+                return false;
+            }
+            // A protocol upgrade can keep the same version name. Let it retry with the usual backoff.
+            if (retry == PermissionReports.Retry.WAIT_FOR_INSTALL && !defersPermissions) return false;
+            // A confirmed install or a different agent releases the legacy pause without the normal hour's delay.
+            if (retry != PermissionReports.Retry.RETRY_NOW &&
+                    ConfigReconcileDecision.decide(deviceTokens, doc.getRevision(), appliedRevision, open, latest, previous,
                     now, agentChanged) != ConfigReconcileDecision.Action.ENQUEUE) {
                 return false;
             }

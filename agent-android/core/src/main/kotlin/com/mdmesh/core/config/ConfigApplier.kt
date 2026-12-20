@@ -14,6 +14,7 @@ import com.mdmesh.proto.ConfigApplyPayload
 import com.mdmesh.proto.ConfigApplyResult
 import com.mdmesh.proto.ConfigOutcome
 import com.mdmesh.proto.KioskApplyPayload
+import com.mdmesh.proto.PermissionOutcomes
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -52,6 +53,7 @@ class ConfigApplier(
     private val uninstall: suspend (String) -> String = { ConfigOutcome.UNSUPPORTED },
 ) {
     private val mutex = Mutex()
+    private val permissions = sections.filterIsInstance<AppPermissionsSection>().singleOrNull()
 
     /**
      * The last delivered document's result while some of its rules wait for an install ([applyWaitingRules]), and the
@@ -80,11 +82,20 @@ class ConfigApplier(
         kiosk.enter(payload)
     }
 
-    suspend fun apply(doc: ConfigApplyPayload): ConfigApplyResult = locked {
+    suspend fun apply(doc: ConfigApplyPayload, commandId: String? = null): ConfigApplyResult = locked {
         applyDeliveredLocked(doc).also { r ->
+            permissions?.installTracker?.start(commandId, doc, r)
             val waits = AppPermissionsSection.INSTALL_PENDING in r.outcomes.values
             waiting = if (waits) Waiting(r, store.staleMarks) else null
         }
+    }
+
+    suspend fun permissionOutcomes(): PermissionOutcomes? = locked {
+        permissions?.let { it.installTracker.prepare(it) }
+    }
+
+    suspend fun acknowledgePermissions(sent: PermissionOutcomes) = locked {
+        permissions?.installTracker?.acknowledge(sent)
     }
 
     /**
@@ -112,6 +123,7 @@ class ConfigApplier(
         }
         val result = ConfigApplyResult(revision, first.outcomes + applied + retried)
         if (result.outcomes == first.outcomes) return@locked null
+        permissions?.installTracker?.record(doc, result.outcomes.filterKeys { it in keys }, reported = true)
         val waits = AppPermissionsSection.INSTALL_PENDING in result.outcomes.values
         if (waits) batch.result = result else waiting = null
         if (!waits && succeeded(result) && store.staleMarks == batch.marks) {
@@ -154,9 +166,8 @@ class ConfigApplier(
 
     /**
      * `app.install` just installed or updated [packageName]: apply the configuration's rules for it now.
-     * The server queues `config.apply` before the configuration's `app.install`s, so a new app's rules first fail as
-     * not installed; without this they would wait for the server's re-send, an hour later, while the app ran without
-     * them. An update may also request a configured permission the old version didn't.
+     * Rules for an absent app wait in the saved document. An update may also request a configured permission
+     * the old version didn't. Only changes outside the current install batch need a separate outcome report.
      *
      * A delivered document that is not saved yet is applied whole, exactly as the server's re-send would, so it is
      * saved (and reported in sync) when nothing else fails. The saved one gets only this app's rules again; if one
@@ -173,6 +184,7 @@ class ConfigApplier(
         } else {
             applyInstalledPackage(doc, naming, packageName, allowUninstall)
         }
+        permissions?.installTracker?.record(doc, result.outcomes)
         waiting?.takeIf { it.result.revision == doc.revision }?.let { batch ->
             result.outcomes.forEach { (key, outcome) ->
                 if (allowUninstall && outcome == ConfigOutcome.APPLIED &&
@@ -410,8 +422,10 @@ class ConfigApplier(
     suspend fun reapplyPersisted(): ConfigApplyResult? = locked {
         val saved = store.load()
         val doc = store.delivered ?: saved ?: return@locked null
-        applyLocked(doc, toggles(), listOfNotNull(saved, doc).distinct(), persist = false)
-            .also { if (!succeeded(it) && doc.revision == saved?.revision) store.markStale() }
+        applyLocked(doc, toggles(), listOfNotNull(saved, doc).distinct(), persist = false).also {
+            if (!succeeded(it) && doc.revision == saved?.revision) store.markStale()
+            permissions?.installTracker?.record(doc, it.outcomes)
+        }
     }
 
     /**

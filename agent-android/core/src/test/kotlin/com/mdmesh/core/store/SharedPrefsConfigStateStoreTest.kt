@@ -40,6 +40,19 @@ class SharedPrefsConfigStateStoreTest {
     }
 
     @Test
+    fun `pending permission outcomes survive process death and clear with enrollment`() {
+        val key = "appPermissions.org.example.android.permission.CAMERA"
+        val state = PermissionInstallState(
+            "123", doc.revision, mapOf("org.example" to 10L), mapOf(key to "applied"), setOf(key),
+        )
+        SharedPrefsConfigStateStore(OnlyCommitsKept(context)).permissionInstalls = state
+        val restarted = SharedPrefsConfigStateStore(context)
+        assertEquals(state, restarted.permissionInstalls)
+        restarted.clear()
+        assertNull(SharedPrefsConfigStateStore(context).permissionInstalls)
+    }
+
+    @Test
     fun `a lost store reports the stale revision until the re-sent document is saved`() {
         val store = SharedPrefsConfigStateStore(context)
         store.delivered = doc

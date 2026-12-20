@@ -29,6 +29,7 @@ import com.hmdm.rest.json.agent.AgentProtocol;
 import com.hmdm.rest.json.agent.AgentTelemetryEvent;
 import com.hmdm.rest.json.agent.DesiredAppPermissions;
 import com.hmdm.rest.json.agent.DesiredConfig;
+import com.hmdm.rest.resource.support.PermissionReports;
 import com.hmdm.util.AgentCapabilityTokens;
 import com.hmdm.util.ConfigReconcileDecision;
 import com.hmdm.util.CryptoUtil;
@@ -451,8 +452,9 @@ public class AgentResource {
         }
 
         // Persist the latest device-state snapshot (powers the admin console).
-        String appliedRevision = validRevision(deviceNumber,
+        String incomingRevision = validRevision(deviceNumber,
                 request.getState() == null ? null : request.getState().getAppliedConfigRevision());
+        String appliedRevision = incomingRevision;
         String agentVersion = request.getState() == null ? null : storable("Device " + deviceNumber, "agentVersion",
                 request.getState().getAgentVersion(), MAX_AGENT_VERSION_CHARS);
         if (request.getState() != null) {
@@ -579,6 +581,7 @@ public class AgentResource {
                 if (appliedRevision == null) {
                     appliedRevision = stored == null ? null : stored.getAppliedConfigRevision();
                 }
+                if (request.getState() == null && stored != null) agentVersion = stored.getAgentVersion();
                 configAgentVersion = stored == null ? null : stored.getConfigAgentVersion();
             }
             appsRevision = stored == null ? null : stored.getAppsRevision();
@@ -586,8 +589,13 @@ public class AgentResource {
 
         // Desired-state reconciliation: queue config.apply when the device drifted from its configuration (or now
         // runs a different agent version), so the command rides THIS response instead of waiting for the next cycle.
-        configReconciler.reconcile(device, deviceTokens, appliedRevision, agentVersion, configAgentVersion, now,
-                receivedAt);
+        configReconciler.reconcile(device, deviceTokens, appliedRevision, agentVersion, configAgentVersion,
+                AgentProtocol.atLeast(request.getProtocolVersion(), 1, 21), now, receivedAt);
+        Boolean permissionOutcomesAccepted = null;
+        if (request.getPermissionOutcomes() != null) {
+            permissionOutcomesAccepted = PermissionReports.accept(commandDAO, deviceNumber, incomingRevision,
+                    request.getPermissionOutcomes(), MAX_RESULT_DETAIL_CHARS);
+        }
         // Configuration apps: queue app.install for the apps its configuration gained (an app added, a new version, a
         // move to another configuration) that the device doesn't have yet, so they ride this response too.
         appReconciler.reconcile(device, deviceTokens, appsRevision, now);
@@ -679,6 +687,7 @@ public class AgentResource {
         }
 
         AgentCheckInResponse response = new AgentCheckInResponse(commands);
+        response.setPermissionOutcomesAccepted(permissionOutcomesAccepted);
         response.setResultsAccepted(resultsAccepted);
         response.setEventsAccepted(eventsAccepted);
         return Response.OK(response);

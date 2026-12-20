@@ -216,3 +216,10 @@ report `deferred: install pending` and keep the revision stale. After each insta
 package's permission outcomes into the saved result before starting the next command. It reuses successful
 writes from the installation handler. A server advertising `configProgress` receives this update immediately.
 The next ordinary check-in also carries the saved result, including after an interrupted network request.
+
+If the package is still missing after its install attempt, or the batch has no install for it, the rule reports
+`deferred: app not installed`. The agent keeps the rule and can confirm the configuration revision. A failed
+install keeps its own error. The agent applies the current rules when the package arrives or changes. To catch
+missed Android broadcasts, each regular check-in checks the installation and update times of packages with rules.
+Changes to permission outcomes are saved across restarts and reported against the original command and revision
+through `permissionOutcomes` (protocol 1.21). An Android policy error still triggers configuration reconciliation.

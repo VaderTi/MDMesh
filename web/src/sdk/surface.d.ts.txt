@@ -139,6 +139,7 @@ export interface ConfigStatus {
     inSync: boolean;
     supported: boolean;
     appPermissionsUnsupported?: boolean;
+    awaitingAppInstall?: boolean;
     appAccessUnsupported?: boolean;
     appUninstallUnsupported?: boolean;
     lastCommand?: {

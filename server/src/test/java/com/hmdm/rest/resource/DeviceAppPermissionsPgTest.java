@@ -19,6 +19,7 @@ import com.hmdm.rest.json.agent.AgentCheckInResponse;
 import com.hmdm.rest.json.agent.AgentCommand;
 import com.hmdm.rest.json.agent.AgentCommandResult;
 import com.hmdm.rest.json.agent.AgentDeviceState;
+import com.hmdm.rest.json.agent.ConfigStatusView;
 import com.hmdm.rest.json.agent.ConfigSyncSummary;
 import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.rest.resource.support.AppReconciler;
@@ -137,18 +138,39 @@ public class DeviceAppPermissionsPgTest {
         return reconciler.currentDocument(DB.get(DeviceDAO.class).getAccessibleDeviceByNumber(number));
     }
 
-    /** Both check-ins go through device authentication, the real command queue and the delivery transaction. */
-    private void sync(String number, DesiredConfig expected) throws Exception {
-        AgentResource agent = new AgentResource(DB.get(UnsecureDAO.class), null, DB.get(AgentCommandDAO.class),
-                reconciler, new AppReconciler(null, null, null, null), new AgentCheckInLimitsTest.NoopRequeuer(),
-                new InstallHashes(null, null), new KioskLockoutAlert(null, null, null), null);
+    private AgentCheckInRequest request(String number) throws Exception {
         AgentCheckInRequest req = new AgentCheckInRequest();
         req.setDeviceId(number);
         req.setCapabilities(new AgentCapabilities(JSON.readTree(CAPS)));
-        String authorization = "Bearer secret-" + number;
-        Response first = agent.checkin(authorization, null, req);
-        assertEquals(first.getMessage(), Response.ResponseStatus.OK, first.getStatus());
-        List<AgentCommand> commands = ((AgentCheckInResponse) first.getData()).getCommands();
+        return req;
+    }
+
+    private AgentCheckInResponse checkIn(AgentCheckInRequest req) {
+        AgentResource agent = new AgentResource(DB.get(UnsecureDAO.class), null, DB.get(AgentCommandDAO.class),
+                reconciler, new AppReconciler(null, null, null, null), new AgentCheckInLimitsTest.NoopRequeuer(),
+                new InstallHashes(null, null), new KioskLockoutAlert(null, null, null), null);
+        Response response = agent.checkin("Bearer secret-" + req.getDeviceId(), null, req);
+        assertEquals(response.getMessage(), Response.ResponseStatus.OK, response.getStatus());
+        return (AgentCheckInResponse) response.getData();
+    }
+
+    private AgentAdminResource admin() {
+        return new AgentAdminResource(null, DB.get(AgentCommandDAO.class), DB.get(UnsecureDAO.class),
+                DB.get(DeviceDAO.class), null, null, reconciler, null, null);
+    }
+
+    private ConfigSyncSummary summary() {
+        return (ConfigSyncSummary) ((List<?>) admin().getSyncSummary().getData()).get(0);
+    }
+
+    private ConfigStatusView status() {
+        return (ConfigStatusView) admin().getConfigStatus(a).getData();
+    }
+
+    /** Both check-ins go through device authentication, the real command queue and the delivery transaction. */
+    private void sync(String number, DesiredConfig expected) throws Exception {
+        AgentCheckInRequest req = request(number);
+        List<AgentCommand> commands = checkIn(req).getCommands();
         assertEquals(1, commands.size());
         AgentCommand apply = commands.get(0);
         assertEquals("config.apply", apply.getType());
@@ -161,9 +183,200 @@ public class DeviceAppPermissionsPgTest {
         AgentDeviceState state = new AgentDeviceState();
         state.setAppliedConfigRevision(expected.getRevision());
         req.setState(state);
-        Response second = agent.checkin(authorization, null, req);
-        assertEquals(second.getMessage(), Response.ResponseStatus.OK, second.getStatus());
-        assertTrue(((AgentCheckInResponse) second.getData()).getCommands().isEmpty());
+        assertTrue(checkIn(req).getCommands().isEmpty());
+    }
+
+    private static final String KEY = "appPermissions." + PKG + "." + CAMERA;
+
+    private AgentCheckInRequest apply(String number, String versionName) throws Exception {
+        AgentCheckInRequest req = request(number);
+        req.setState(new AgentDeviceState());
+        req.getState().setAgentVersion(versionName);
+        AgentCommand command = checkIn(req).getCommands().get(0);
+        AgentCommandResult ack = new AgentCommandResult();
+        ack.setCommandId(command.getCommandId());
+        req.setResults(List.of(ack));
+        return req;
+    }
+
+    @Test public void lateInstallUpdatesLiveStatusAndSummaryWithoutChangingCommandHistory() throws Exception {
+        ObjectNode vector = (ObjectNode) JSON.readTree(new File("../proto/vectors/deferred-permissions.json"));
+        AgentCheckInRequest req = apply(a, "1.2.3");
+        AgentCommandResult ack = req.getResults().get(0);
+        String revision = document(a).getRevision();
+        ObjectNode waiting = ((ObjectNode) vector.get("waiting")).put("revision", revision);
+        ((ObjectNode) waiting.get("outcomes")).put("kiosk", "applied");
+        ObjectNode installed = ((ObjectNode) vector.get("installed")).put("revision", revision)
+                .put("commandId", ack.getCommandId());
+        ack.setStatus("done");
+        ack.setDetail(waiting.toString());
+        req.getState().setAppliedConfigRevision(revision);
+        AgentCheckInRequest early = request(a);
+        early.setState(req.getState());
+        early.setPermissionOutcomes(installed);
+        assertEquals(Boolean.FALSE, checkIn(early).getPermissionOutcomesAccepted());
+        assertTrue(checkIn(req).getCommands().isEmpty());
+        req.setResults(null);
+        assertTrue(status().isInSync());
+        assertEquals(1, summary().getDeferred());
+        AgentCommandDAO dao = DB.get(AgentCommandDAO.class);
+        com.hmdm.persistence.domain.AgentCommand before = dao.findLatestOfType(a, "config.apply");
+        DB.sql("UPDATE agentCommand SET completedAt=1 WHERE id=" + ack.getCommandId());
+        assertTrue(checkIn(req).getCommands().isEmpty());
+
+        ObjectNode unknown = installed.deepCopy();
+        ((ObjectNode) unknown.get("outcomes")).put("kiosk", "unsupported");
+        ObjectNode invalid = installed.deepCopy();
+        ((ObjectNode) invalid.get("outcomes")).put(KEY, "failed: not a reading");
+        AgentCheckInRequest omitted = request(a);
+        omitted.setPermissionOutcomes(installed);
+        assertTrue(checkIn(omitted).getCommands().isEmpty());
+        assertEquals(waiting.toString(), status().getLastCommand().getDetail());
+        for (ObjectNode bad : List.of(unknown, invalid, installed.deepCopy().put("revision", "other"),
+                installed.deepCopy().put("commandId", "0"), JSON.createObjectNode(),
+                installed.deepCopy().put("extra", "x".repeat(AgentResource.MAX_RESULT_DETAIL_CHARS)))) {
+            req.setPermissionOutcomes(bad);
+            assertTrue(checkIn(req).getCommands().isEmpty());
+            assertEquals(waiting.toString(), status().getLastCommand().getDetail());
+        }
+        req.setPermissionOutcomes(installed);
+        assertEquals(Boolean.TRUE, checkIn(req).getPermissionOutcomesAccepted());
+        assertTrue(checkIn(req).getCommands().isEmpty()); // the previous response could have been lost
+        ObjectNode current = waiting.deepCopy();
+        ((ObjectNode) current.get("outcomes")).put(KEY, "applied");
+        assertEquals(current, JSON.readTree(status().getLastCommand().getDetail()));
+        assertEquals(0, summary().getDeferred());
+        assertEquals(1, summary().getInSync());
+        assertEquals(waiting.toString(), dao.findLatestOfType(a, "config.apply").getDetail());
+        assertFalse(dao.updatePermissionReport(a, before, revision, waiting.toString())); // stale concurrent writer
+        assertFalse(dao.updatePermissionReport(b, dao.findLatestOfType(a, "config.apply"), revision, waiting.toString()));
+
+        // A reapply by the next agent can have the same revision. An earlier command's result cannot update it.
+        req.setPermissionOutcomes(null);
+        req.getState().setAgentVersion("1.2.4");
+        AgentCommand next = checkIn(req).getCommands().get(0);
+        ack.setCommandId(next.getCommandId());
+        req.setResults(List.of(ack));
+        req.setPermissionOutcomes(installed);
+        assertTrue(checkIn(req).getCommands().isEmpty());
+        assertEquals(1, summary().getDeferred());
+        installed.put("commandId", next.getCommandId());
+        assertEquals(Boolean.TRUE, checkIn(req).getPermissionOutcomesAccepted());
+        assertEquals(0, summary().getDeferred());
+    }
+
+    private AgentCheckInRequest missing(String number, boolean mixed) throws Exception {
+        AgentCheckInRequest req = apply(number, "1.2.3");
+        AgentCommandResult ack = req.getResults().get(0);
+        ObjectNode report = JSON.createObjectNode().put("revision", document(number).getRevision());
+        report.putObject("outcomes").put(KEY, "failed: app not installed")
+                .put("kiosk", mixed ? "failed: lost owner" : "applied");
+        ack.setStatus("failed");
+        ack.setDetail(report.toString());
+        assertTrue(checkIn(req).getCommands().isEmpty());
+        DB.sql("UPDATE agentCommand SET completedAt=1 WHERE id=" + ack.getCommandId());
+        req.setResults(null);
+        return req;
+    }
+
+    @Test public void oldAgentPausesOnlyForMissingAppsAndResumesForTheExactInstall() throws Exception {
+        AgentCheckInRequest req = missing(a, false);
+        assertEquals(Boolean.TRUE, status().getAwaitingAppInstall());
+        assertFalse(status().isInSync());
+        assertEquals("failed", status().getLastCommand().getStatus());
+        assertTrue(checkIn(request(a)).getCommands().isEmpty()); // a check-in without state keeps the pause
+        assertTrue(checkIn(req).getCommands().isEmpty());
+        assertEquals(1, checkIn(missing(b, true)).getCommands().size());
+
+        long now = System.currentTimeMillis();
+        DB.sql("INSERT INTO agentCommand(deviceNumber,type,payload,status,createdAt,completedAt) VALUES "
+                + "('" + a + "','app.install','{\"packageName\":\"other\"}','done',1," + now + "),"
+                + "('" + b + "','app.install','{\"packageName\":\"" + PKG + "\"}','done',1," + now + ")");
+        assertTrue(checkIn(req).getCommands().isEmpty());
+        DB.sql("INSERT INTO agentCommand(deviceNumber,type,payload,status,createdAt,completedAt) VALUES "
+                + "('" + a + "','app.install','{\"packageName\":\"" + PKG + "\"}','done',1," + now + ")");
+        assertEquals("config.apply", checkIn(req).getCommands().get(0).getType());
+        assertNull(status().getAwaitingAppInstall());
+    }
+
+    @Test public void aLegacyAgentCanFinishTheDocumentLocallyAfterInstallation() throws Exception {
+        AgentCheckInRequest req = missing(a, false);
+        DB.sql("UPDATE device_state SET configAgentVersion='older' WHERE deviceNumber='" + a + "'");
+        assertTrue(checkIn(req).getCommands().isEmpty());
+        assertEquals(Boolean.TRUE, status().getAwaitingAppInstall());
+        req.getState().setAppliedConfigRevision(document(a).getRevision());
+        assertTrue(checkIn(req).getCommands().isEmpty());
+        assertTrue(status().isInSync());
+        assertNull(status().getLastCommand());
+        assertNull(status().getAwaitingAppInstall());
+        AgentCommandDAO dao = DB.get(AgentCommandDAO.class);
+        assertEquals("1.2.3", dao.getState(a).getConfigAgentVersion());
+        assertEquals("failed", dao.findLatestOfType(a, "config.apply").getStatus());
+    }
+
+    @Test public void aMixedFailureStaysVisibleUntilTheWholeDocumentIsApplied() throws Exception {
+        AgentCheckInRequest req = apply(a, "1.2.3");
+        AgentCommandResult ack = req.getResults().get(0);
+        String revision = document(a).getRevision();
+        ObjectNode report = JSON.createObjectNode().put("revision", revision);
+        report.putObject("outcomes").put(KEY, "deferred: app not installed").put("kiosk", "failed: lost owner");
+        ack.setStatus("failed");
+        ack.setDetail(report.toString());
+        assertTrue(checkIn(req).getCommands().isEmpty());
+        assertFalse(status().isInSync());
+        assertNull(status().getAwaitingAppInstall());
+        assertEquals(report.toString(), status().getLastCommand().getDetail());
+        req.setResults(null);
+        req.getState().setAppliedConfigRevision(revision);
+        assertTrue(checkIn(req).getCommands().isEmpty());
+        assertTrue(status().isInSync());
+        assertNull(status().getLastCommand());
+        assertEquals(0, summary().getDeferred());
+        assertEquals(report.toString(), DB.get(AgentCommandDAO.class).findLatestOfType(a, "config.apply").getDetail());
+    }
+
+    @Test public void oldAgentPauseEndsOnPackageEventOrAgentUpgrade() throws Exception {
+        AgentCheckInRequest req = missing(a, false);
+        DB.sql("INSERT INTO device_event(deviceNumber,type,ts,detail) VALUES ('" + a + "','appInstalled',"
+                + System.currentTimeMillis() + ",'" + PKG + "')");
+        assertEquals(1, checkIn(req).getCommands().size());
+        AgentCheckInRequest other = missing(b, false);
+        other.getState().setAgentVersion("1.2.4");
+        assertEquals(1, checkIn(other).getCommands().size());
+    }
+
+    @Test public void protocolUpgradeWithoutAVersionNameChangeCanDeferTheLegacyFailure() throws Exception {
+        AgentCheckInRequest req = missing(a, false);
+        req.setProtocolVersion("1.20");
+        assertTrue(checkIn(req).getCommands().isEmpty());
+        req.setProtocolVersion("1.21");
+        AgentCommand next = checkIn(req).getCommands().get(0);
+        String revision = document(a).getRevision();
+        ObjectNode report = JSON.createObjectNode().put("revision", revision);
+        report.putObject("outcomes").put(KEY, "deferred: app not installed");
+        AgentCommandResult ack = new AgentCommandResult();
+        ack.setCommandId(next.getCommandId());
+        ack.setStatus("done");
+        ack.setDetail(report.toString());
+        req.setResults(List.of(ack));
+        req.getState().setAppliedConfigRevision(revision);
+        assertTrue(checkIn(req).getCommands().isEmpty());
+        req.setResults(null);
+        DB.sql("UPDATE agentCommand SET completedAt=1 WHERE id=" + ack.getCommandId());
+        assertTrue(checkIn(req).getCommands().isEmpty());
+        assertTrue(status().isInSync());
+        assertNull(status().getAwaitingAppInstall());
+        assertEquals(1, summary().getDeferred());
+    }
+
+    @Test public void manualRetryAndNewPolicyBypassLegacyPause() throws Exception {
+        AgentCheckInRequest req = missing(a, false);
+        assertEquals(ConfigReconciler.Retry.QUEUED, reconciler.retryNow(
+                DB.get(DeviceDAO.class).getAccessibleDeviceByNumber(a), System.currentTimeMillis()));
+        assertEquals(1, checkIn(req).getCommands().size());
+        AgentCheckInRequest other = missing(b, false);
+        DB.sql("UPDATE configurationAppPermissions SET state='deny' WHERE configurationId=" + config);
+        assertEquals(1, checkIn(other).getCommands().size());
     }
 
     @Test public void overridesOnlyOnePairAndSyncCountsBothDocuments() throws Exception {
@@ -192,10 +405,7 @@ public class DeviceAppPermissionsPgTest {
         assertNotEquals(first.getRevision(), second.getRevision());
         sync(a, first);
         sync(b, second);
-        AgentAdminResource admin = new AgentAdminResource(null, DB.get(AgentCommandDAO.class), DB.get(UnsecureDAO.class),
-                DB.get(DeviceDAO.class), null, null, reconciler, null, null);
-        ConfigSyncSummary summary = (ConfigSyncSummary) ((List<?>) admin.getSyncSummary().getData()).get(0);
-        assertEquals(2, summary.getInSync());
+        assertEquals(2, summary().getInSync());
         DevicePermissionPolicy reset = view(api.update(a, edit(mic, CAMERA, "inherit")));
         assertEquals("deny", reset.apps.get(0).effective.get(CAMERA));
         view(api.update(a, edit(reset, MIC, "inherit")));

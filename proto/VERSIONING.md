@@ -53,3 +53,4 @@ version; one cut from `main` would take the open row with it, and the next featu
 | 1.18 | next | Optional `locationModes` support flag in `apps.permissions` reports and a grouped location change for one app. |
 | 1.19 | next | Optional check-in response `configProgress` and authenticated `POST /config-progress` for per-install permission results while the same command batch is running. |
 | 1.20 | next | Optional installed `versionCode`, permission `implicit` flag and `appOp` mode in `apps.permissions` reports. |
+| 1.21 | next | Missing apps defer their permissions. Optional `permissionOutcomes` and `permissionOutcomesAccepted` update the permission status at check-in after installation. |

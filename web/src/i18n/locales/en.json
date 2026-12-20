@@ -215,14 +215,26 @@
   "device.config.appUninstallUnsupported.title": {
     "defaultMessage": "App uninstall not enforced"
   },
+  "device.config.otherDeferred": {
+    "defaultMessage": "Other deferred settings are retried when the configuration changes, the device restarts or the agent updates."
+  },
   "device.config.outcome.appAccess": {
     "defaultMessage": "App access allowlist"
+  },
+  "device.config.permissionsAfterInstall": {
+    "defaultMessage": "The agent will apply each deferred permission when its app is installed."
+  },
+  "device.config.permissionsRetryPaused": {
+    "defaultMessage": "Automatic retries are paused for older agents. After installing the missing packages, use Retry apply if needed."
   },
   "device.config.status.appAccessUnsupported": {
     "defaultMessage": "App allowlist unsupported"
   },
   "device.config.status.outOfSync": {
     "defaultMessage": "Out of sync"
+  },
+  "device.config.waitingForInstall": {
+    "defaultMessage": "Waiting for app installation"
   },
   "device.configApps.notQueued": {
     "defaultMessage": "{failed, plural, one {# app wasn’t queued} other {# apps weren’t queued}}: the device’s Activity tab or the server log says why.",

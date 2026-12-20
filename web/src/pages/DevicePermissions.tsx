@@ -1,7 +1,7 @@
 import { useIntl } from 'react-intl';
 import { useMemo, useState } from 'react';
 import type { CommandHistoryItem, QueueCommandRequest } from '../api/commands';
-import { configResult, type ConfigStatus } from '../api/configSync';
+import { appInstallPause, appInstallWait, configResult, waitsForApp, type ConfigStatus } from '../api/configSync';
 import type { DevicePermissionApp } from '../api/deviceAppPermissions';
 import { classifyOutcome } from '../data/configOutcomes';
 import { useDeviceAppPermissions } from './useDeviceAppPermissions';
@@ -109,6 +109,8 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
   const result = configResult(statusCurrent);
   const outcomes = result && result.revision && result.revision === statusCurrent?.currentRevision ? result.outcomes : {};
   const failedApply = statusCurrent?.lastCommand?.status === 'failed' && Object.keys(outcomes).some(k => k.startsWith('appPermissions.'));
+  const missingApp = statusCurrent?.lastCommand?.status === 'done' && statusCurrent.inSync &&
+    Object.entries(outcomes).some(([key, value]) => waitsForApp(key, value));
   const [query, setQuery] = useState('');
   const [system, setSystem] = useState(true);
   const [page, setPage] = useState(0);
@@ -273,11 +275,12 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
       {denied && <div className="v2-device-meta">{intl.formatMessage({ id: 'device.permissions.restricted', defaultMessage: 'The shared configuration is restricted. Only scan results are shown.' })}</div>}
       {hasPolicy && policy && <>
         {!policy.supported ? <Callout tone="warn">{intl.formatMessage({ id: 'device.permissions.unsupported', defaultMessage: 'This agent has not reported support for app permission rules.' })}</Callout> :
-          failedApply ? <Callout tone="alert" role="alert">
-            {intl.formatMessage({ id: 'device.permissions.failed', defaultMessage: 'The configuration did not fully apply. Check the permission results below.' })}
+          failedApply ? <Callout tone={statusCurrent?.awaitingAppInstall ? 'warn' : 'alert'} role="alert">
+            {statusCurrent?.awaitingAppInstall ? intl.formatMessage(appInstallPause) :
+              intl.formatMessage({ id: 'device.permissions.failed', defaultMessage: 'The configuration did not fully apply. Check the permission results below.' })}
             {retry && <Button size="sm" onClick={retry}>{intl.formatMessage({ id: 'device.permissions.retry', defaultMessage: 'Retry apply' })}</Button>}
           </Callout> :
-          <div className="v2-device-meta" role="status">{statusCurrent?.inSync ?
+          <div className="v2-device-meta" role="status">{missingApp ? intl.formatMessage(appInstallWait) : statusCurrent?.inSync ?
             intl.formatMessage({ id: 'device.permissions.inSync', defaultMessage: 'Configuration in sync. Scan again to check actual access.' }) :
             statusCurrent?.lastCommand?.status === 'delivered' ?
               intl.formatMessage({ id: 'device.permissions.applying', defaultMessage: 'Applying configuration…' }) :

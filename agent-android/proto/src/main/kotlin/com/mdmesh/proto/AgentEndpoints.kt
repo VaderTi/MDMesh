@@ -69,7 +69,12 @@ data class AgentCheckInRequest(
     val events: List<TelemetryEventDto> = emptyList(),
     /** Same stable device id as enroll — lets already-enrolled devices backfill it. */
     val hardwareId: String? = null,
+    /** Changes to app permission outcomes after the original config.apply finished (protocol 1.21). */
+    val permissionOutcomes: PermissionOutcomes? = null,
 )
+
+@Serializable
+data class PermissionOutcomes(val commandId: String, val revision: String, val outcomes: Map<String, String>)
 
 /** Compact device-state snapshot (device -> server) reported on each check-in. */
 @Serializable
@@ -110,6 +115,8 @@ data class AgentCheckInResponse(
     val eventsAccepted: Int? = null,
     /** Only these servers accept mid-batch permission updates on /config-progress. */
     val configProgress: Boolean = false,
+    /** False asks for a retry. Earlier servers omit this field. */
+    val permissionOutcomesAccepted: Boolean? = null,
 ) {
     companion object {
         const val INSTALL_INTEGRITY_REQUIRED: String = "required"

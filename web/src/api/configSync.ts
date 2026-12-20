@@ -17,6 +17,8 @@ export interface ConfigStatus {
    * older servers). It stays out of sync, and sending the configuration again changes nothing.
    */
   appPermissionsUnsupported?: boolean;
+  /** Automatic retries paused after a legacy agent failed only on missing apps. */
+  awaitingAppInstall?: boolean;
   /** Agent cannot suspend packages, so the configured app-use allowlist is not enforced (absent on older servers). */
   appAccessUnsupported?: boolean;
   /** Agent cannot enforce the configured app uninstall policy. */
@@ -114,6 +116,19 @@ export function staleCause(
 /** In sync, but the agent skipped some settings on purpose (e.g. Wi-Fi radio Off while Wi-Fi is the only network). */
 export const SOME_DEFERRED_LABEL = 'In sync (some settings deferred)';
 
+export const appInstallWait = defineMessage({
+  id: 'device.config.permissionsAfterInstall',
+  defaultMessage: 'The agent will apply each deferred permission when its app is installed.',
+});
+export const appInstallPause = defineMessage({
+  id: 'device.config.permissionsRetryPaused',
+  defaultMessage: 'Automatic retries are paused for older agents. After installing the missing packages, use Retry apply if needed.',
+});
+
+export function waitsForApp(key: string, value: string) {
+  return key.startsWith('appPermissions.') && value === 'deferred: app not installed';
+}
+
 /** In-flight outcomes are partial and only valid for the latest delivered revision. */
 export function configResult(s: ConfigStatus | null): ConfigOutcomes | null {
   const command = s?.lastCommand;
@@ -141,6 +156,7 @@ export function summarizeStatus(s: ConfigStatus | null): { tone: 'ok' | 'warn' |
   }
   const st = s.lastCommand?.status;
   if (st === 'pending' || st === 'delivered') return applying;
+  if (s.awaitingAppInstall && st === 'failed') return { tone: 'warn', label: outOfSync };
   if (st === 'failed') return { tone: 'alert', label: 'Apply failed' };
   if (!s.appliedRevision) return { tone: 'idle', label: 'Not reported yet' };
   if (s.appliedRevision === DEVICE_RESET_REVISION) return { tone: 'warn', label: DEVICE_RESET_LABEL };
