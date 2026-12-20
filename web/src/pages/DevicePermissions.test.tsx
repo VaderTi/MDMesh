@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
+import type { CommandHistoryItem } from '../api/commands';
 import type { ConfigStatus } from '../api/configSync';
 import type { DeviceAppPermissions, DevicePermissionApp } from '../api/deviceAppPermissions';
 import { renderInConsole, settled, stubApi } from '../test/console';
@@ -39,7 +40,7 @@ async function open({
   rules = noApps, scans = history, canEdit = true, status = null,
   write = rules, saveError = '', readError = '',
 }: {
-  rules?: DeviceAppPermissions; scans?: typeof history; canEdit?: boolean; status?: ConfigStatus | null;
+  rules?: DeviceAppPermissions; scans?: CommandHistoryItem[]; canEdit?: boolean; status?: ConfigStatus | null;
   write?: DeviceAppPermissions; saveError?: string; readError?: string;
 } = {}) {
   const queue = vi.fn(async (_label: string, _request: () => { payload?: string }) => true);
@@ -169,6 +170,8 @@ describe('Device permissions', () => {
 });
 
 describe('Device permission rules', () => {
+  const synced = { configurationId: 3, supported: true, inSync: true, currentRevision: 'current', appliedAt: 200 };
+  const rescan = /Scan again to check actual access/;
   const grant = { [camera]: 'grant' } as const;
   const deny = { [camera]: 'deny' } as const;
   const denied = { ...assigned, overrides: deny, effective: deny };
@@ -455,9 +458,11 @@ describe('Device permission rules', () => {
   });
 
   it('keeps saved rules and scans read-only on a wiped device', async () => {
-    await open({ rules: { ...policy, apps: [denied] }, canEdit: false, scans: cameraScan(true) });
+    await open({ rules: { ...policy, apps: [denied] }, canEdit: false, status: synced,
+      scans: [{ ...cameraScan(true)[0], completedAt: 100 }] });
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.queryByText('Scan now')).toBeNull();
+    expect(screen.queryByText(rescan)).toBeNull();
     expect(screen.getByText('Allowed')).toBeTruthy();
   });
 
@@ -562,11 +567,56 @@ describe('Device permission rules', () => {
     expect(selectValue(screen.getByRole('combobox'))).toBe('inherit');
   });
 
+  it('clears the rescan hint during a scan and after polling a fresh report', async () => {
+    stubApi(url => url === path ? policy : null);
+    const old = { ...history[0], completedAt: 100 };
+    const next = { ...history[0], id: 2, completedAt: 300 };
+    function Poll() {
+      const [scans, setScans] = useState<CommandHistoryItem[]>([old]);
+      return <>
+        <button onClick={() => setScans([{ id: 2, type: next.type, status: 'delivered' }, old])}>Start scan</button>
+        <button onClick={() => setScans([next, old])}>Finish scan</button>
+        <DevicePermissions number="A" history={scans} queue={vi.fn()} canEdit refresh={vi.fn()} status={synced} />
+      </>;
+    }
+    renderInConsole(<Poll />);
+    await screen.findByText(rescan);
+    fireEvent.click(screen.getByText('Start scan'));
+    await settled();
+    expect(screen.getByText(/Waiting for the device/)).toBeTruthy();
+    expect(screen.queryByText(rescan)).toBeNull();
+    fireEvent.click(screen.getByText('Finish scan'));
+    await settled();
+    expect(screen.getByText('Configuration in sync.')).toBeTruthy();
+    expect(screen.queryByText(rescan)).toBeNull();
+    expect(screen.getByText('Scan now')).toBeTruthy();
+  });
+
+  it.each([
+    ['current', 250, true], ['current', 300, false], ['current', 350, false], ['old', 250, false],
+  ] as const)('checks a reapply of revision %s against a scan at %i', async (revision, completedAt, prompt) => {
+    const detail = JSON.stringify({ revision, outcomes: {} });
+    await open({ rules: policy, scans: [{ ...history[0], completedAt }], status: {
+      ...synced, lastCommand: { id: 2, status: 'done', completedAt: 300, detail },
+    } });
+    expect(!!screen.queryByText(rescan)).toBe(prompt);
+  });
+
+  it.each([
+    ['no scan', []], ['undated scan', history], ['invalid report', [{ ...history[0], completedAt: 100, detail: '{}' }]],
+    ['failed scan', [{ ...history[0], id: 2, status: 'failed', detail: 'Scan failed' }, { ...history[0], completedAt: 100 }]],
+  ] as const)('keeps the sync message neutral with %s', async (_, scans) => {
+    await open({ rules: policy, scans: [...scans], status: synced });
+    expect(screen.getByText('Configuration in sync.')).toBeTruthy();
+    expect(screen.queryByText(rescan)).toBeNull();
+  });
+
   it.each(['current', 'old'])('explains deferred permission rules only on the current revision (%s)', async revision => {
     const detail = JSON.stringify({ revision, outcomes: { [`appPermissions.${app.pkg}.${camera}`]: 'deferred: app not installed' } });
-    await open({ rules: policy, status: {
-      configurationId: 3, supported: true, inSync: true, currentRevision: 'current', lastCommand: { id: 1, status: 'done', detail },
+    await open({ rules: policy, scans: [{ ...history[0], completedAt: 100 }], status: {
+      ...synced, lastCommand: { id: 1, status: 'done', detail },
     } });
+    expect(!!screen.queryByText(rescan)).toBe(revision === 'old');
     expect(!!screen.queryByText(/when its app is installed/)).toBe(revision === 'current');
     expect(!!screen.queryByText(/Deferred · app not installed/)).toBe(revision === 'current');
     expect(screen.queryByText('Retry apply')).toBeNull();

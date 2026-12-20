@@ -516,6 +516,9 @@
   "device.permissions.sync": {
     "defaultMessage": "The device will apply the configuration at check-in. Scan again afterwards to verify access."
   },
+  "device.permissions.synced": {
+    "defaultMessage": "Configuration in sync."
+  },
   "device.permissions.system": {
     "defaultMessage": "· System"
   },

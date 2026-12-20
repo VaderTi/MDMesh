@@ -17,6 +17,8 @@ The agent must report support for configuration and runtime permission managemen
    new sync. A change can reapply the whole configuration, including kiosk and Wi-Fi settings. An offline device or
    an app installed by an earlier command may still use the previous policy until the device applies the new one.
 4. Select **Scan now** to check what Android reports. **On device** is the last report and can predate your edit.
+   If the report predates the last successful configuration apply, the console suggests scanning again.
+   The reminder clears when a new scan starts. **Configuration in sync** describes the configuration only.
 
 Save up to 256 changes together. A location group counts as one change. The server checks the whole selection
 against the version you edited. If another editor changes the rules, discard the stale draft, review the

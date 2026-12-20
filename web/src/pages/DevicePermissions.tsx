@@ -107,7 +107,8 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
   const guard = useLeaveGuard(count > 0, count);
   const statusCurrent = policy && policy.configurationId === status?.configurationId ? status : null;
   const result = configResult(statusCurrent);
-  const outcomes = result && result.revision && result.revision === statusCurrent?.currentRevision ? result.outcomes : {};
+  const currentResult = result?.revision && result.revision === statusCurrent?.currentRevision ? result : null;
+  const outcomes = currentResult?.outcomes ?? {};
   const failedApply = statusCurrent?.lastCommand?.status === 'failed' && Object.keys(outcomes).some(k => k.startsWith('appPermissions.'));
   const missingApp = statusCurrent?.lastCommand?.status === 'done' && statusCurrent.inSync &&
     Object.entries(outcomes).some(([key, value]) => waitsForApp(key, value));
@@ -129,6 +130,11 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
   const oneTime = visible.filter(r => !r.assignment);
   const failed = latest && ['failed', 'unsupported', 'expired'].includes(latest.status);
   const pending = sending || (!!latest && !failed && latest.status !== 'done');
+  // Reapplying the same revision leaves appliedAt unchanged.
+  const completedApply = currentResult && statusCurrent?.lastCommand?.status === 'done'
+    ? statusCurrent.lastCommand.completedAt : undefined;
+  const needsRescan = canEdit && !pending && !failed && data && scan?.completedAt != null &&
+    scan.completedAt < Math.max(statusCurrent?.appliedAt ?? 0, completedApply ?? 0);
   const change = draft && draft.id === scan?.id ? draft : undefined;
   const editable = canEdit && (!!policy || denied);
   const protectedApp = (pkg: string) =>
@@ -281,7 +287,9 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
             {retry && <Button size="sm" onClick={retry}>{intl.formatMessage({ id: 'device.permissions.retry', defaultMessage: 'Retry apply' })}</Button>}
           </Callout> :
           <div className="v2-device-meta" role="status">{missingApp ? intl.formatMessage(appInstallWait) : statusCurrent?.inSync ?
-            intl.formatMessage({ id: 'device.permissions.inSync', defaultMessage: 'Configuration in sync. Scan again to check actual access.' }) :
+            needsRescan
+              ? intl.formatMessage({ id: 'device.permissions.inSync', defaultMessage: 'Configuration in sync. Scan again to check actual access.' })
+              : intl.formatMessage({ id: 'device.permissions.synced', defaultMessage: 'Configuration in sync.' }) :
             statusCurrent?.lastCommand?.status === 'delivered' ?
               intl.formatMessage({ id: 'device.permissions.applying', defaultMessage: 'Applying configuration…' }) :
               intl.formatMessage({ id: 'device.permissions.waiting', defaultMessage: 'Waiting for configuration sync.' })}</div>}
