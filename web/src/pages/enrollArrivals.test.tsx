@@ -131,6 +131,9 @@ describe('Enroll: each piece of arrival news is read, repeats too', () => {
     });
     expect(said()).toEqual([]);
     expect(main.getByRole('button', { name: 'Look again' })).toBeTruthy();
+    // Advancing the clock can also start the sidebar's device count poll.
+    vi.useRealTimers();
+    await settled();
   });
 
   it('announces the same sentence twice when two looks bring the same news', async () => {

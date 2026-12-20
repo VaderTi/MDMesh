@@ -96,12 +96,15 @@ Before tagging the fork for the first time:
    `gh workflow run t2-native.yml --ref release/vX.Y.Z`
    Check that the native installer's `TOMCAT_VER` is the newest 9.0.x on tomcat.apache.org; if not, merge the Tomcat
    bump first, or bump it by hand when Dependabot hasn't yet. After a release candidate, only whole new changeSets at
-   the end of `db.changelog.xml`, or new files, may follow rc.1: every changeSet and file rc.1 had stays byte for byte
-   ([Release candidates](#release-candidates)). This prints `ok`, and anything else is a migration to fix first:
+   the end of a changelog, new files, or a changelog `<property>` with a new name, may follow rc.1: every changeSet,
+   property and file rc.1 had stays byte for byte, and a property name it had gets no new definition ([Release
+   candidates](#release-candidates)). t0-fast's `migrations` job checks those of every `v*` tag, release candidates
+   included, on each PR and push to `main` that touches a changelog; that new changeSets go at the end is for the
+   review to check. Run it on the release branch too; it prints `ok`, and anything else names a changeSet, property or
+   file to put back first:
 
    ```bash
-   f=server/src/main/resources/liquibase/db.changelog.xml; n=$(git show "vX.Y.0-rc.1:$f" | grep -n '</changeSet>' | tail -n 1 | cut -d: -f1)
-   cmp <(git show "vX.Y.0-rc.1:$f" | head -n "$n") <(git show "HEAD:$f" | head -n "$n") && git diff --exit-code --stat --diff-filter=DMRT vX.Y.0-rc.1 HEAD -- "${f%/*}" ':!*.xml' && echo ok
+   git fetch origin --tags && release/liquibase-unchanged.py
    ```
 4. **Release candidate sign-off and emulator checks:** each device family's outcome on the testing issue
    ([Release candidates](#release-candidates)), the emulator checks of the release branch, and the owner's go.
@@ -120,6 +123,11 @@ Before tagging the fork for the first time:
    `n=$(…) &&` stops if the script fails (`git tag -F <(…)` would make an empty tag instead), and
    `--cleanup=whitespace` keeps lines that start with `#`. Then approve the `release` environment's deployment
    (setup step 4); the `release` job asks for it once the `gate` job and the image builds are green.
+   The server images build offline from the Maven repository CI saved on `main` for these poms; the `maven` job's
+   summary says whether it found one. Without one it downloads them, once; if that download fails, nothing is
+   published: run `gh workflow run t1-e2e.yml --ref vX.Y.Z`, whose `maven` job saves one for the tag's own poms (a
+   patch tagged from `maint/vX.Y` may differ from `main`), then, once that job is green, re-run the release's failed
+   jobs.
 7. **Verify the published release** ([below](#verifying-a-published-release)): asset SHA-256 against the
    manifest, the minisign signature, the APK's signing certificate, its versionCode, `quickstart.sh`, and the GHCR
    images.

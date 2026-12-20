@@ -1,4 +1,3 @@
-Native install: the installer stops on a new `http://` base URL, because Android 9 and later phones can't enroll
-against it and the address can't change once devices have enrolled. For a lab or test install, set
-`MDMESH_ALLOW_HTTP=1`. A re-run or update keeps an install's current `http://` address without it. Changing the
-case of a letter in the path counts as a new address.
+The native installer rejects new `http://` base URLs unless you set `MDMESH_ALLOW_HTTP=1` for a test installation.
+Phones on Android 9 or later cannot enroll over HTTP. Enrolled devices keep the address they received at enrollment.
+Updates keep existing HTTP addresses. Changing the case of a letter in the path counts as a new address.

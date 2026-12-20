@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
-import { ApiError } from '../api/client';
+import { ApiError, isUnreachable } from '../api/client';
 import type { CommandHistoryItem } from '../api/commands';
 import {
   getDeviceAppPermissions, saveDeviceAppPermissions, type DeviceAppPermissions, type DevicePermissionChange,
@@ -85,12 +85,18 @@ export function useDeviceAppPermissions(number: string, history: readonly Comman
       refresh();
     } catch (err) {
       if (!active.current) return;
+      void load();
+      if (isUnreachable(err)) {
+        toast.push('warn',
+          intl.formatMessage({ id: 'device.permissions.saveUnconfirmed', defaultMessage: 'Could not confirm the permission changes for {number}' }, { number }),
+          intl.formatMessage({ id: 'device.permissions.recheck', defaultMessage: 'The server may have saved your changes. Check the latest rules before retrying.' }));
+        return;
+      }
       const stale = err instanceof ApiError && err.message === 'error.device.permissions.stale';
       if (stale) setDraft({ ...draft, stale: true });
       toast.push('err', intl.formatMessage({ id: 'device.permissions.saveError', defaultMessage: 'Could not save permissions for {number}' }, { number }),
         stale ? intl.formatMessage({ id: 'device.permissions.stale', defaultMessage: 'The rules changed. Review the latest settings and try again.' })
           : intl.formatMessage({ id: 'device.permissions.refused', defaultMessage: 'Check the current assignment, permission and your access before retrying.' }));
-      void load();
     } finally {
       writing.current = false;
       setSaving(false);

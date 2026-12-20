@@ -534,6 +534,20 @@ describe('Device permission rules', () => {
     expect(queue).not.toHaveBeenCalled();
   });
 
+  it('keeps the draft and checks the rules once after a timed-out save without resending the batch', async () => {
+    const { fetch, puts, queue } = await open({ rules: policy, scans: cameraScan(false) });
+    chooseOption(screen.getByRole('combobox'), 'Deny');
+    fetch.mockRejectedValueOnce(new DOMException('Request timed out', 'TimeoutError'));
+    save();
+    await settled();
+    expect(screen.getByText('Could not confirm the permission changes for A')).toBeTruthy();
+    expect(screen.queryByText(/Check the current assignment/)).toBeNull();
+    expect(puts()).toHaveLength(1);
+    expect(fetch.mock.calls.filter(([url, init]) => url === path && init?.method !== 'PUT')).toHaveLength(2);
+    expect(queue).not.toHaveBeenCalled();
+    expect(selectValue(screen.getByRole('combobox'))).toBe('deny');
+  });
+
   it('reloads after a conflicting write and never falls back to a one-time command', async () => {
     const { queue, fetch } = await open({ rules: policy, scans: cameraScan(false), saveError: 'error.device.permissions.stale' });
     chooseOption(screen.getByRole('combobox'), 'Deny');

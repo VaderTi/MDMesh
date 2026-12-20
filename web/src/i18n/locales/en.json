@@ -20,6 +20,18 @@
   "api.error.permissionDenied": {
     "defaultMessage": "You don’t have permission to do this."
   },
+  "api.error.refused": {
+    "defaultMessage": "The server turned the request down."
+  },
+  "api.error.unknownKey": {
+    "defaultMessage": "The server couldn’t do this."
+  },
+  "api.error.unreachable": {
+    "defaultMessage": "The server can’t be reached."
+  },
+  "api.error.unreadable": {
+    "defaultMessage": "The server’s answer couldn’t be read."
+  },
   "app.notFound.empty": {
     "defaultMessage": "No page here"
   },
@@ -170,6 +182,15 @@
   },
   "configurations.name.duplicate": {
     "defaultMessage": "Another configuration has this name. Names must differ in more than upper and lower case or spaces at either end."
+  },
+  "connection.down": {
+    "defaultMessage": "Can’t reach the server."
+  },
+  "connection.down.retry": {
+    "defaultMessage": "The console keeps trying."
+  },
+  "connection.down.since": {
+    "defaultMessage": "It last answered {when}."
   },
   "device.command.someWaitForCapability": {
     "defaultMessage": "{count, plural, one {# device’s agent doesn’t report that it} other {# devices’ agents don’t report that they}} can do this yet. The command waits up to an hour for them."
@@ -441,6 +462,9 @@
   "device.permissions.reapply": {
     "defaultMessage": "Changing the effective policy reapplies the entire configuration."
   },
+  "device.permissions.recheck": {
+    "defaultMessage": "The server may have saved your changes. Check the latest rules before retrying."
+  },
   "device.permissions.refused": {
     "defaultMessage": "Check the current assignment, permission and your access before retrying."
   },
@@ -464,6 +488,9 @@
   },
   "device.permissions.saveError": {
     "defaultMessage": "Could not save permissions for {number}"
+  },
+  "device.permissions.saveUnconfirmed": {
+    "defaultMessage": "Could not confirm the permission changes for {number}"
   },
   "device.permissions.saved": {
     "defaultMessage": "Permissions saved for {number}"
@@ -636,6 +663,9 @@
   "enroll.wifi.securityHelp": {
     "defaultMessage": "WPA / WPA2 also joins a WPA2/WPA3 network, with WPA3 where the phone supports it.",
     "description": "Help under the Wi-Fi Security field: a QR code has no WPA3 choice (Android setup has none)"
+  },
+  "errorState.waiting": {
+    "defaultMessage": "Couldn’t load {thing}. It loads once the server answers."
   },
   "kiosk.custom.blocked.noApp": {
     "defaultMessage": "Pick at least one app."

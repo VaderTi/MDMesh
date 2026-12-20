@@ -610,6 +610,12 @@ From 0.6.x, in this order:
 - **API clients: Return to configured kiosk is `{"configured": true}`.** Queue `kiosk.enter` with that payload and the
   server sends each device the kiosk its configuration defines. A payload with `"configuredPin": true` still works.
   A device returned to its kiosk from a 0.6 console may offer Return once more; sending it again is harmless.
+- **Console extensions: `apiClient` calls give up after 30 seconds.** A call with no answer by then throws an
+  `ApiError` with `httpStatus` 0 (`status` `'ERROR'`), as when the server can't be reached; `postForm` uploads get 30
+  minutes. If an extension's server endpoint can take longer, make it answer at once and let the page poll. A call
+  cancelled through its `signal` now rejects with the signal's reason (an `AbortError`) instead of an `ApiError`:
+  check `signal.aborted` rather than waiting for an `ApiError`
+  ([web/EXTENDING.md](../web/EXTENDING.md#navitem-and-routepage)).
 - **The enrollment QR now uses a configuration's Extra QR parameters.** A configuration carried over from the upstream
   project may hold entries there that the Enroll page's code ignored until now. Open its Enrollment section before
   making codes: the editor says which entries go in the code, which are left out and which it can't check.
@@ -621,6 +627,11 @@ From 0.6.x, in this order:
 - **New installs start with no devices; the update leaves yours as they are.** Earlier releases seeded a device
   that was never enrolled, "My first Android device" (h0001), shown as offline. To delete it, open **Devices**,
   select **⋯** on its row, then **Delete** and **Delete h0001**.
+- **Console extensions: `--hover`, `--pressed` and `--row-selected` are translucent.** Whatever is under them shows
+  through. Where an extension paints one on a sticky or overlapping element, lay it over `--surface`
+  ([Style an extension's pages](../web/EXTENDING.md#style-an-extensions-pages)). In the dark theme, `--elev-2` and
+  `--elev-3` no longer draw a 1px ring around the surface. A floating surface with no border of its own takes
+  `--elev-float` or `--elev-dialog` instead.
 
 </details>
 
