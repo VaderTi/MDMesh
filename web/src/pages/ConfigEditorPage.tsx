@@ -22,6 +22,7 @@ import {
 import { getSyncSummary, type ConfigSyncSummary } from '../api/configSync';
 import {
   CONFIG_FIELDS,
+  configFieldLabel,
   GROUP_NOTES,
   GROUP_ORDER,
   LEGACY_FIELDS,
@@ -743,7 +744,7 @@ function Editor({
     if (!def) return null;
     // A PIN that stops the save stays editable with kiosk off, so it can be fixed or cleared without turning kiosk on.
     const off = def.kioskOnly === true && !kioskOn && !(key === 'password' && pinProblem != null);
-    const label = def.messages?.label ? intl.formatMessage(def.messages.label) : def.label;
+    const label = configFieldLabel(def, intl);
     const noAllowlistApps = key === 'restrictAppUseToAssigned' && !hasAssignedInstallApp;
     const help = noAllowlistApps
       ? intl.formatMessage(APP_USE_ALLOWLIST_EMPTY_MESSAGE)

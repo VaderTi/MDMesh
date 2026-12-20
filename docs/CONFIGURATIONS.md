@@ -191,8 +191,9 @@ Where to look:
   that failed, are out of sync or have old agents.
 - **Configurations**: each card shows how many of its devices are in sync, applying, on too old an agent or not
   reported yet. After a save the cards update for about two minutes.
-- **The device page**, **Control** tab: the configuration's status, each setting's result, and the reason a setting
-  failed or was deferred.
+- On the device's **Control** tab, expand **Show … settings** to see each result. **Install apps outside MDMesh**
+  reports whether the agent applied the installation policy. Check **Allow** or **Block** in the configuration editor.
+  If a setting failed or was deferred, the panel shows the reason.
 
 ## When a configuration doesn't apply
 

@@ -1,10 +1,11 @@
 // config.apply outcomes (the agent's per-key result in a command's `detail`): labels, classification and the one-line
 // summary. Shared by the device page's configuration panel and the command history wording (deviceActivity.ts).
-import { CONFIG_FIELDS } from './configFields';
-import { defineMessage } from 'react-intl';
+import { CONFIG_FIELDS, configFieldLabel } from './configFields';
+import { defineMessage, type IntlShape } from 'react-intl';
 
-/** A field's label by the key its outcome carries. */
-const FIELD_LABEL = new Map(CONFIG_FIELDS.map((f) => [f.wire ?? f.key, f.label]));
+/** A field by the key its outcome carries. */
+const OUTCOME_FIELDS = new Map(CONFIG_FIELDS.map((f) => [f.wire ?? f.key, f]));
+const appAccessLabel = defineMessage({ id: 'device.config.outcome.appAccess', defaultMessage: 'App access allowlist' });
 
 /** A server plugin's policy key, `x.<plugin id>.<key>` (DesiredConfigContributor), as its plugin and its key. */
 const PLUGIN_KEY = /^x\.([a-z][a-z0-9-]*)\.([A-Za-z][A-Za-z0-9]*)$/;
@@ -40,7 +41,7 @@ function words(key: string): string {
  * config.apply outcome key → label: `policies.usbStorage` → "USB storage", `kiosk` → "Kiosk mode", `kiosk.guard` →
  * "Kiosk protection", a server plugin's `policies.x.netaccess.blockTethering` → "netaccess: block tethering".
  */
-export function outcomeKeyLabel(key: string): string {
+export function outcomeKeyLabel(key: string, intl?: IntlShape): string {
   if (key.startsWith('appPermissions.')) {
     const rest = key.slice('appPermissions.'.length);
     const split = rest.indexOf('.android.permission.');
@@ -49,11 +50,12 @@ export function outcomeKeyLabel(key: string): string {
   }
   const k = key.startsWith('policies.') ? key.slice('policies.'.length) : key;
   if (k === 'kiosk.guard') return 'Kiosk protection';
-  if (k === 'appAccess') return defineMessage({ id: 'device.config.outcome.appAccess', defaultMessage: 'App access allowlist' }).defaultMessage;
+  if (k === 'appAccess') return intl?.formatMessage(appAccessLabel) || appAccessLabel.defaultMessage;
   if (k === 'apps' || k === 'applications') return 'Apps';
   const plugin = key.startsWith('policies.') ? PLUGIN_KEY.exec(k) : null;
   if (plugin) return `${plugin[1]}: ${words(plugin[2])}`;
-  return FIELD_LABEL.get(k) ?? key;
+  const field = OUTCOME_FIELDS.get(k);
+  return field ? configFieldLabel(field, intl) : key;
 }
 
 export type OutcomeKind = 'applied' | 'failed' | 'unsupported' | 'deferred';
@@ -88,8 +90,8 @@ export function unsupportedOutcomeReason(key: string, context: OutcomeDeviceCont
 }
 
 /** Classify one outcome string from `lastCommand.detail` (proto config-apply-result). */
-export function classifyOutcome(key: string, raw: string): Outcome {
-  const label = outcomeKeyLabel(key);
+export function classifyOutcome(key: string, raw: string, intl?: IntlShape): Outcome {
+  const label = outcomeKeyLabel(key, intl);
   const reasonOf = (p: string) => {
     const r = raw.slice(p.length).replace(/^[:\s]+/, '').trim();
     return r || undefined;

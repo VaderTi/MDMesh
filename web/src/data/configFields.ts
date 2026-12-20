@@ -1,4 +1,4 @@
-import { defineMessages } from 'react-intl';
+import { defineMessages, type IntlShape } from 'react-intl';
 
 // Field schema for the configuration editor. The main editor shows what the MDMesh agent applies
 // (plus the provisioning Wi-Fi the enrollment QR reads); every other field sits in one collapsed
@@ -67,6 +67,13 @@ export interface FieldDef {
     label?: { id: string; defaultMessage: string };
     help?: { id: string; defaultMessage: string };
   };
+}
+
+/** The editor and device results share a label. Plain-text command summaries use the source message. */
+export function configFieldLabel(field: FieldDef, intl?: IntlShape): string {
+  const message = field.messages?.label;
+  const label = message ? intl?.formatMessage(message) || message.defaultMessage : field.label;
+  return label || field.wire || field.key;
 }
 
 /** Policy where true = allowed, false = blocked. */

@@ -167,11 +167,11 @@ export function ConfigPanel({
   const parsed = configResult(status);
   const progress = status?.lastCommand?.status === 'delivered' && parsed;
   const outcomes = useMemo(() => Object.entries(parsed?.outcomes ?? {}).map(([k, v]) => {
-    const outcome = classifyOutcome(k, String(v));
+    const outcome = classifyOutcome(k, String(v), intl);
     return outcome.kind === 'unsupported'
       ? { ...outcome, reason: unsupportedOutcomeReason(outcome.key, { androidSdkInt, isDeviceOwner }) }
       : outcome;
-  }), [parsed, androidSdkInt, isDeviceOwner]);
+  }), [parsed, androidSdkInt, isDeviceOwner, intl]);
   const cfgId = status?.configurationId ?? null;
   const name = configName ?? 'Its configuration';
   const strongName = <strong>{name}</strong>;

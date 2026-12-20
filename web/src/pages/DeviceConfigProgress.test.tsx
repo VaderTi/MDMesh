@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderInConsole } from '../test/console';
 import { ConfigPanel } from './DeviceDetailControl';
@@ -21,6 +21,25 @@ function show(status: string, revision: string, inSync = false) {
 }
 
 describe('configuration progress', () => {
+  it('names every applied setting when the in-sync panel is expanded', () => {
+    const keys = [
+      'policies.appInstallSources', 'policies.factoryReset', 'policies.locationServices', 'policies.usbStorage',
+      'location', 'connectivity', 'appPermissions.org.example.maps.android.permission.ACCESS_FINE_LOCATION',
+    ];
+    const detail = JSON.stringify({ revision: 'r1', outcomes: Object.fromEntries(keys.map(key => [key, 'applied'])) });
+    panel({ configurationId: 9, currentRevision: 'r1', inSync: true, supported: true,
+      lastCommand: { id: 123, status: 'done', detail } });
+    fireEvent.click(screen.getByText('Show 7 settings'));
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(7);
+    for (const key of keys) {
+      const label = screen.getByTitle(key);
+      expect(label.textContent?.trim()).toBeTruthy();
+      expect(within(label.closest('li')!).getByText('Applied')).toBeTruthy();
+    }
+    expect(screen.getByTitle('policies.appInstallSources').textContent).toBe('Install apps outside MDMesh');
+  });
+
   it('accepts missing packages without suggesting that the entire configuration needs a retry', () => {
     expect(panel({ configurationId: 9, currentRevision: 'r1', inSync: true, supported: true,
       lastCommand: { id: 123, status: 'done', detail: JSON.stringify(waiting) } })).toBe(SOME_DEFERRED_LABEL);

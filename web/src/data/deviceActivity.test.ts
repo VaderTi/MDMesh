@@ -12,6 +12,13 @@ const commands = [
 ];
 
 describe('eventDetail: commandResult', () => {
+  it('names the install source policy before its failure reason', () => {
+    const detail = JSON.stringify({ outcomes: { 'policies.appInstallSources': 'failed: blocked' } });
+    const commands = [cmd({ id: 42, type: 'config.apply', status: 'failed', detail })];
+    expect(eventDetail({ type: 'commandResult', detail: '42:failed' }, { commands }))
+      .toContain('Install apps outside MDMesh: blocked');
+  });
+
   it('names the command and its result, not "1234:done"', () => {
     expect(eventDetail({ type: 'commandResult', detail: '1234:done' }, { commands })).toBe('Lock: done');
   });

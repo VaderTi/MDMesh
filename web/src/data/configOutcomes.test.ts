@@ -1,3 +1,4 @@
+import { createIntl } from 'react-intl';
 import { describe, expect, it } from 'vitest';
 import { classifyOutcome, outcomeKeyLabel, unsupportedOutcomeReason } from './configOutcomes';
 
@@ -14,6 +15,14 @@ describe('outcomeKeyLabel', () => {
     expect(outcomeKeyLabel('policies.screenshots')).toBe('Screenshots');
     expect(outcomeKeyLabel('policies.factoryReset')).toBe('Factory reset');
     expect(outcomeKeyLabel('policies.safeBoot')).toBe('Safe Mode');
+  });
+
+  it('uses the editor’s messages for policy names with no plain label', () => {
+    expect(outcomeKeyLabel('policies.appInstallSources')).toBe('Install apps outside MDMesh');
+    expect(outcomeKeyLabel('restrictAppUseToAssigned')).toBe('Allow only assigned apps to run');
+    expect(outcomeKeyLabel('appAccess')).toBe('App access allowlist');
+    const intl = createIntl({ locale: 'en', messages: { 'config.allowExternalAppInstalls.label': 'External installs' } });
+    expect(classifyOutcome('policies.appInstallSources', 'applied', intl).label).toBe('External installs');
   });
 
   it('names a server plugin’s key (policies.x.<plugin>.<key>) by its plugin and its key in words', () => {
