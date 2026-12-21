@@ -3,6 +3,9 @@
  */
 package com.hmdm.persistence;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.inject.AbstractModule;
 import com.google.inject.Guice;
 import com.google.inject.Injector;
@@ -17,6 +20,8 @@ import com.hmdm.persistence.mapper.AgentCommandMapper;
 import com.hmdm.persistence.mapper.DeviceMapper;
 import com.hmdm.persistence.mapper.DeviceStateMapper;
 import com.hmdm.rest.json.DeviceLookupItem;
+import com.hmdm.rest.resource.support.AndroidUserApps;
+import com.hmdm.rest.resource.support.AndroidUsers;
 import com.hmdm.security.Actor;
 import liquibase.Liquibase;
 import liquibase.database.Database;
@@ -313,6 +318,70 @@ public class DeviceImeiSearchQueriesTest {
         }
         sql("UPDATE " + table + " SET status = 'done' WHERE deviceNumber = '" + number + "'",
                 insert + "'users.remove','pending',3)");
+    }
+
+    @Test
+    public void userAppsPersistByEnrollmentAndSerialUntilReplacedOrTheUserLeaves() throws Exception {
+        int c = customer();
+        String number = "apps-" + c;
+        int id = device(c, number, null, null);
+        int other = device(c, "other-" + c, null, null);
+        AgentCommandDAO dao = injector.getInstance(AgentCommandDAO.class);
+        ObjectMapper json = new ObjectMapper();
+        ObjectNode vector = (ObjectNode) json.readTree(new java.io.File("../proto/vectors/android-user-apps.json"));
+        DeviceState row = new DeviceState();
+        row.setDeviceNumber(number);
+        row.setUpdatedAt(vector.get("androidUsers").get("collectedAt").longValue());
+        row.setAndroidUsersAt(row.getUpdatedAt());
+        row.setAndroidUsersComplete(true);
+        row.setAndroidUsers(AndroidUsers.snapshot(vector).toString());
+        row.setAndroidUserAppReports(AndroidUserApps.reports(vector, row.getUpdatedAt()));
+        dao.upsertState(row);
+        JsonNode counts = json.readTree(dao.userAppCounts(id));
+        assertEquals(2, counts.get("0").get("appCount").intValue());
+        assertEquals(0, counts.get("12").get("appCount").intValue());
+        assertNull(dao.userApps(other, 0));
+        assertNull(dao.userApps(id, 13));
+        JsonNode owner = json.readTree(dao.userApps(id, 0));
+        assertEquals(0, owner.get("serialNumber").intValue());
+        assertEquals(12, json.readTree(dao.userApps(id, 12)).get("serialNumber").intValue());
+        ObjectNode scan = (ObjectNode) vector.path("androidUsers").path("users").get(0).get("appInventory");
+        assertEquals(scan.get("apps"), owner.get("apps"));
+        assertEquals(scan.get("collectedAt"), counts.get("0").get("appsCollectedAt"));
+
+        row.setAndroidUserAppReports(null);
+        dao.upsertState(row);
+        checkIn(number, row.getUpdatedAt() + 1, "{}");
+        assertEquals(owner, json.readTree(dao.userApps(id, 0)));
+        long time = owner.get("collectedAt").longValue();
+        scan.putArray("apps");
+        scan.put("collectedAt", time - 1);
+        row.setAndroidUserAppReports(AndroidUserApps.reports(vector, row.getUpdatedAt()));
+        dao.upsertState(row);
+        assertEquals(owner, json.readTree(dao.userApps(id, 0)));
+        scan.put("collectedAt", time + 60000);
+        row.setAndroidUserAppReports(AndroidUserApps.reports(vector, row.getUpdatedAt()));
+        dao.upsertState(row);
+        assertEquals(time + 60000, json.readTree(dao.userApps(id, 0)).get("collectedAt").longValue());
+        scan.put("collectedAt", time + 1);
+        row.setAndroidUserAppReports(AndroidUserApps.reports(vector, row.getUpdatedAt()));
+        dao.upsertState(row);
+        assertEquals(time + 1, json.readTree(dao.userApps(id, 0)).get("collectedAt").longValue());
+        assertEquals(0, json.readTree(dao.userApps(id, 0)).get("apps").size());
+
+        row.setAndroidUsers("{\"users\":[{\"serialNumber\":0}]}");
+        row.setAndroidUserAppReports(null);
+        dao.upsertState(row);
+        assertNull(dao.userApps(id, 12));
+        assertEquals(1, json.readTree(dao.userAppCounts(id)).size());
+        row.setAndroidUsersAt(row.getAndroidUsersAt() - 1);
+        row.setAndroidUsers(AndroidUsers.snapshot(vector).toString());
+        row.setAndroidUserAppReports(AndroidUserApps.reports(vector, row.getUpdatedAt()));
+        dao.upsertState(row);
+        assertNull(dao.userApps(id, 12));
+        assertEquals(1, json.readTree(dao.getState(number).getAndroidUsers()).get("users").size());
+        sql("DELETE FROM " + schema + ".devices WHERE id = " + id);
+        assertNull(dao.userApps(device(customer(), number, null, null), 0));
     }
 
     @Test

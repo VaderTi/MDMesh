@@ -192,6 +192,15 @@
   "connection.down.since": {
     "defaultMessage": "It last answered {when}."
   },
+  "device.apps.name": {
+    "defaultMessage": "App"
+  },
+  "device.apps.package": {
+    "defaultMessage": "Package"
+  },
+  "device.apps.version": {
+    "defaultMessage": "Version"
+  },
   "device.command.someWaitForCapability": {
     "defaultMessage": "{count, plural, one {# device’s agent doesn’t report that it} other {# devices’ agents don’t report that they}} can do this yet. The command waits up to an hour for them."
   },
@@ -589,6 +598,51 @@
   "device.users.aliasHelp": {
     "defaultMessage": "Only the console displays this alias. Leave it empty to reset it."
   },
+  "device.users.apps": {
+    "defaultMessage": "Non-system apps"
+  },
+  "device.users.apps.denied": {
+    "defaultMessage": "You don’t have access to this user’s apps."
+  },
+  "device.users.apps.empty": {
+    "defaultMessage": "No non-system apps were found in this scan."
+  },
+  "device.users.apps.failed": {
+    "defaultMessage": "Couldn’t load this user’s apps."
+  },
+  "device.users.apps.fields": {
+    "defaultMessage": "Name, package or version"
+  },
+  "device.users.apps.matches": {
+    "defaultMessage": "{shown} of {total, plural, one {# app} other {# apps}}"
+  },
+  "device.users.apps.missing": {
+    "defaultMessage": "No report"
+  },
+  "device.users.apps.missingHelp": {
+    "defaultMessage": "A missing app report can mean the agent needs an update, the user hasn’t unlocked yet or Android hasn’t granted access."
+  },
+  "device.users.apps.noMatch": {
+    "defaultMessage": "No apps match this search."
+  },
+  "device.users.apps.saved": {
+    "defaultMessage": "Saved {when}"
+  },
+  "device.users.apps.savedList": {
+    "defaultMessage": "Saved list"
+  },
+  "device.users.apps.scanned": {
+    "defaultMessage": "Last scan {when}"
+  },
+  "device.users.apps.search": {
+    "defaultMessage": "Search apps"
+  },
+  "device.users.apps.unavailable": {
+    "defaultMessage": "This user’s app report is no longer available."
+  },
+  "device.users.apps.view": {
+    "defaultMessage": "View {count, plural, one {# app} other {# apps}} for {user}, serial {serial}"
+  },
   "device.users.awaiting": {
     "defaultMessage": "Command completed. Waiting for the next user list from the device."
   },
@@ -621,6 +675,9 @@
   },
   "device.users.current": {
     "defaultMessage": "Current user {user}"
+  },
+  "device.users.denied": {
+    "defaultMessage": "You don’t have access to this device’s users."
   },
   "device.users.expiry": {
     "defaultMessage": "The device has 15 minutes to carry out this command."

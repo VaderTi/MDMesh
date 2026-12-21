@@ -12,6 +12,7 @@ import android.os.UserManager
 import com.mdmesh.agent.StatusActivity
 import com.mdmesh.agent.service.CheckInService
 import com.mdmesh.agent.service.runAsync
+import com.mdmesh.agent.service.secondaryUser
 import com.mdmesh.core.config.ServerConfigStore
 import com.mdmesh.core.location.LocationPermissions
 import com.mdmesh.core.store.AgentDataStores
@@ -53,12 +54,17 @@ class AdminReceiver : DeviceAdminReceiver() {
         val recorded = runCatching {
             AndroidUsers(context, componentName(context)).observe(event, user, EventLog(context))
         }.getOrDefault(false)
-        if (recorded) runAsync("reporting Android users") { CheckInWorker.scheduleAfterCurrentOnce(context) }
+        if (recorded) runAsync("reporting Android users") {
+            if (event == AndroidUserEvent.STARTED || event == AndroidUserEvent.SWITCHED) {
+                CheckInWorker.scheduleAfterUserSwitch(context)
+            }
+            CheckInWorker.scheduleAfterCurrentOnce(context)
+        }
     }
 
     override fun onEnabled(context: Context, intent: Intent) {
         super.onEnabled(context, intent)
-        if (!(context.getSystemService(Context.USER_SERVICE) as android.os.UserManager).isSystemUser) return
+        if (secondaryUser(context)) return
         // Admin (and, when provisioned this way, Device Owner) is now active.
         setStableOrganizationId(context)
         grantLocationAccess(context)
@@ -68,7 +74,7 @@ class AdminReceiver : DeviceAdminReceiver() {
 
     override fun onProfileProvisioningComplete(context: Context, intent: Intent) {
         super.onProfileProvisioningComplete(context, intent)
-        if (!(context.getSystemService(Context.USER_SERVICE) as android.os.UserManager).isSystemUser) return
+        if (secondaryUser(context)) return
         // Fully-managed provisioning finished. Set the org id FIRST so getEnrollmentSpecificId()
         // is populated before the first check-in reports the hardware id (see HardwareIdCollector).
         setStableOrganizationId(context)

@@ -219,9 +219,22 @@ public class AgentCommandDAO {
         return mapper.listHistory(deviceNumber, since, limit);
     }
 
-    /** Upsert the latest device-state snapshot. */
+    /** A removed user's apps must disappear with its roster entry, even with concurrent check-ins. */
+    @Transactional
     public void upsertState(DeviceState state) {
-        DeviceGoneException.guard(state.getDeviceNumber(), () -> stateMapper.upsert(state));
+        int written = DeviceGoneException.guard(state.getDeviceNumber(), () -> stateMapper.upsert(state));
+        if (written == 1 && state.isAndroidUsersComplete() && state.getAndroidUsers() != null) {
+            stateMapper.pruneUserApps(state);
+            if (state.getAndroidUserAppReports() != null) stateMapper.updateUserApps(state);
+        }
+    }
+
+    public String userAppCounts(int deviceId) {
+        return stateMapper.userAppCounts(deviceId);
+    }
+
+    public String userApps(int deviceId, int serial) {
+        return stateMapper.userApps(deviceId, serial);
     }
 
     /** Current device-state snapshot, or null if none reported yet. */

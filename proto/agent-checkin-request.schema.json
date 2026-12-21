@@ -52,7 +52,28 @@
                   "createdName": { "type": "string", "maxLength": 64 },
                   "sessionState": { "enum": ["foreground", "background", "stopped", "unknown"] },
                   "lastActivityAt": { "type": "integer", "minimum": 1 },
-                  "canRemove": { "type": "boolean" }
+                  "canRemove": { "type": "boolean" },
+                  "appInventory": {
+                    "type": "object", "additionalProperties": true,
+                    "description": "Complete local non-system app scan for this serial, optional since 1.23. Omit to keep the previous scan.",
+                    "required": ["collectedAt", "apps"],
+                    "properties": {
+                      "collectedAt": { "type": "integer", "minimum": 1 },
+                      "apps": {
+                        "type": "array", "maxItems": 1024,
+                        "items": {
+                          "type": "object", "additionalProperties": true,
+                          "required": ["pkg", "label"],
+                          "properties": {
+                            "pkg": { "type": "string", "minLength": 1, "maxLength": 255 },
+                            "label": { "type": "string", "minLength": 1, "maxLength": 160 },
+                            "versionName": { "type": "string", "maxLength": 128 },
+                            "versionCode": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }

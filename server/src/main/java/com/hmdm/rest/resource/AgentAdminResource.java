@@ -7,6 +7,7 @@ package com.hmdm.rest.resource;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.rest.resource.support.AndroidUsers;
+import com.hmdm.rest.resource.support.AndroidUserApps;
 
 import com.hmdm.persistence.DeviceGoneException;
 import com.hmdm.persistence.AgentCommandDAO;
@@ -64,6 +65,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -701,7 +703,17 @@ public class AgentAdminResource {
     @Path("/devices/{deviceId}/android-users")
     @Produces(MediaType.APPLICATION_JSON)
     public Response androidUsers(@PathParam("deviceId") String number) {
-        return androidUsers(number, null, null);
+        return withAndroidDevice(number, device -> androidUsers(device, null, null));
+    }
+
+    @GET
+    @Path("/devices/{deviceId}/android-users/{serial:[0-9]+}/apps")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response androidUserApps(@PathParam("deviceId") String number, @PathParam("serial") int serial) {
+        return withAndroidDevice(number, device -> {
+            ObjectNode report = AndroidUserApps.detail(commandDAO.userApps(device.getId(), serial));
+            return report == null ? Response.ERROR(AndroidUsers.UNAVAILABLE) : Response.OK(report);
+        });
     }
 
     @POST
@@ -711,20 +723,28 @@ public class AgentAdminResource {
     public Response changeAndroidUser(@PathParam("deviceId") String number, @PathParam("action") String action,
                                       JsonNode body) {
         if (!canEditDevices("manage Android users")) return Response.PERMISSION_DENIED();
-        return androidUsers(number, action, body);
+        return withAndroidDevice(number, device -> androidUsers(device, action, body));
     }
 
-    private Response androidUsers(String number, String action, JsonNode body) {
+    private Response withAndroidDevice(String number, Function<Device, Response> request) {
         if (!SecurityContext.get().getCurrentCustomerId().isPresent()) return Response.PERMISSION_DENIED();
         Device device = unsecureDAO.getDeviceByNumber(number);
         if (device == null) return Response.ERROR("error.agent.device.unknown");
         if (!deviceDAO.isAccessibleToUser(device)) return Response.PERMISSION_DENIED();
+        return request.apply(device);
+    }
+
+    private Response androidUsers(Device device, String action, JsonNode body) {
+        String number = device.getNumber();
         String refused = AdminCommandPolicy.refusalFor(device);
         if (action != null && refused != null) return Response.ERROR(refused);
         long now = System.currentTimeMillis();
         boolean supported = refused == null && reportsCapability(device, AndroidUsers.CAPABILITY);
         ObjectNode view = AndroidUsers.view(commandDAO.getState(number), supported, now);
-        if (action == null) return Response.OK(view);
+        if (action == null) {
+            if (view.path("users").size() > 0) AndroidUserApps.addCounts(view, commandDAO.userAppCounts(device.getId()));
+            return Response.OK(view);
+        }
         if (!view.path("canManage").booleanValue()) return Response.ERROR(AndroidUsers.UNAVAILABLE);
         if (body == null || !body.isObject()) return Response.ERROR(AndroidUsers.INVALID);
         if ("rename".equals(action)) {

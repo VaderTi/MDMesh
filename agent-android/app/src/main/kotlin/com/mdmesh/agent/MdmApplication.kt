@@ -6,6 +6,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.mdmesh.agent.provisioning.EnrollmentHideDevice
 import com.mdmesh.agent.service.WakeKeepAlive
+import com.mdmesh.agent.service.UserAppAccess
 import com.mdmesh.core.di.AgentScope
 import com.mdmesh.core.kiosk.AndroidUserSetup
 import com.mdmesh.core.kiosk.KioskGuard
@@ -15,6 +16,7 @@ import com.mdmesh.core.sync.KioskGuardWorker
 import com.mdmesh.kiosk.OverlayAccess
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -39,6 +41,8 @@ class MdmApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // Also runs when an older secondary installation first starts after upgrading.
+        scope.launch(Dispatchers.IO) { UserAppAccess(this@MdmApplication).prepare() }
         if (!(getSystemService(USER_SERVICE) as android.os.UserManager).isSystemUser) return
         CheckInWorker.schedule(this)   // periodic reconcile (WorkManager floor)
         CheckInWorker.scheduleOnProcessStart(this) // prompt check-in on every cold start (install, reboot, kill)

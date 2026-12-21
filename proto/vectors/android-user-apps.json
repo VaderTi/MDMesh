@@ -1,0 +1,42 @@
+{
+  "androidUsers": {
+    "complete": true,
+    "collectedAt": 1797856928000,
+    "users": [
+      {
+        "serialNumber": 0,
+        "type": "owner",
+        "sessionState": "foreground",
+        "canRemove": false,
+        "lastActivityAt": 1797856927000,
+        "appInventory": {
+          "collectedAt": 1797856927500,
+          "apps": [
+            {
+              "pkg": "org.example.notes",
+              "label": "Личные заметки",
+              "versionName": "2.4.1",
+              "versionCode": 241
+            },
+            {
+              "pkg": "org.example.service",
+              "label": "Sync Service"
+            }
+          ]
+        }
+      },
+      {
+        "serialNumber": 12,
+        "type": "secondary",
+        "sessionState": "stopped",
+        "createdName": "Work",
+        "canRemove": true,
+        "lastActivityAt": 1797856918000,
+        "appInventory": {
+          "collectedAt": 1797856915000,
+          "apps": []
+        }
+      }
+    ]
+  }
+}

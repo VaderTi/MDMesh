@@ -520,6 +520,16 @@ Liquibase adds inventory and alias storage and a limit of one pending or deliver
 Wait for a complete check-in from the Device Owner in the system user. Older agents can still check in.
 Existing secondary users can be labelled in the console without ADB or re-enrollment.
 
+For **Users → Non-system apps**, install the new server and console before the protocol 1.23 agent.
+Liquibase creates `android_user_apps`. The Owner list is available after unlock. On Android 12 and later,
+unlock each previously created MDMesh user once after the update so its local admin can join the device's
+affiliation. Keep the existing registration and users. A stopped user keeps its last successful report.
+The feature adds an affiliation shared by this device's MDMesh admins and preserves existing affiliation IDs.
+Android also uses affiliation to determine whether enterprise features such as network logging are available.
+This update does not enable logging. Review the
+[Android enterprise user guide](https://developer.android.com/work/dpc/dedicated-devices/multiple-users)
+if you rely on isolation between managed users.
+
 From 0.6.x, in this order:
 
 1. Make configuration names unique within each customer (the check is below). Each install type's update stops on

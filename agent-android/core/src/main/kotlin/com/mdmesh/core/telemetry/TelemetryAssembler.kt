@@ -6,6 +6,7 @@ import com.mdmesh.proto.HardwareInfo
 import com.mdmesh.proto.IdentityInfo
 import com.mdmesh.proto.SecurityPosture
 import com.mdmesh.proto.TelemetrySnapshot
+import com.mdmesh.core.users.UserAppReports
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -14,12 +15,14 @@ import kotlinx.coroutines.withContext
  * wrapped in runCatching so a missing permission / failure contributes null (graceful degradation).
  * Producers are lambdas so this is unit-testable without Android.
  */
+@Suppress("LongParameterList") // One producer per census section.
 class TelemetryAssembler(
     private val hardware: () -> HardwareInfo,
     private val identity: () -> IdentityInfo,
     private val dynamic: () -> DynamicState,
     private val security: () -> SecurityPosture,
     private val androidUsers: () -> AndroidUsersSnapshot? = { null },
+    private val userApps: UserAppReports? = null,
 ) : TelemetrySource {
     // A GPS fix can take seconds: collect off the caller's thread (the check-in service calls from Main).
     override suspend fun snapshot(): TelemetrySnapshot = withContext(Dispatchers.IO) {
@@ -28,7 +31,13 @@ class TelemetryAssembler(
             hardware = runCatching { hardware() }.getOrNull(),
             identity = runCatching { identity() }.getOrNull(),
             security = runCatching { security() }.getOrNull(),
-            androidUsers = runCatching { androidUsers() }.getOrNull(),
+            androidUsers = runCatching { androidUsers() }.getOrNull()?.let { users ->
+                userApps?.collect(users) ?: users
+            },
         )
+    }
+
+    override fun delivered(snapshot: TelemetrySnapshot) {
+        snapshot.androidUsers?.let { userApps?.delivered(it) }
     }
 }

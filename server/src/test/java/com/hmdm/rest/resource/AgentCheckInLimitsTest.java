@@ -736,6 +736,66 @@ public class AgentCheckInLimitsTest {
     }
 
     @Test
+    public void userAppsRequireACompleteRosterAndAValidScanPerSerial() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        ObjectNode vector = (ObjectNode) json.readTree(new java.io.File("../proto/vectors/android-user-apps.json"));
+        AgentCheckInRequest req = new AgentCheckInRequest();
+        req.setState(new AgentDeviceState());
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        assertNull(commands.state.getAndroidUserAppReports());
+        req.setCapabilities(new AgentCapabilities(json.readTree("{\"device\":[\"androidUsers\"]}")));
+        ObjectNode roster = (ObjectNode) vector.get("androidUsers");
+        ObjectNode owner = (ObjectNode) roster.get("users").get(0);
+        ObjectNode scan = (ObjectNode) owner.get("appInventory");
+        long now = System.currentTimeMillis();
+        scan.put("collectedAt", now);
+        ((ObjectNode) roster.get("users").get(1).get("appInventory")).put("collectedAt", now);
+        ObjectNode first = (ObjectNode) scan.get("apps").get(0);
+        first.put("permissions", "untrusted");
+        scan.put("serialNumber", 12);
+        owner.put("appCount", 1000);
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        String reports = commands.state.getAndroidUserAppReports();
+        assertFalse(reports.contains("untrusted"));
+        assertEquals(0, json.readTree(reports).get(0).get("serialNumber").intValue());
+        assertEquals(2, json.readTree(reports).get(0).get("apps").size());
+        assertEquals(0, json.readTree(reports).get(1).get("apps").size());
+        assertFalse(commands.state.getAndroidUsers().contains("appInventory"));
+        assertFalse(commands.state.getAndroidUsers().contains("appCount"));
+        assertFalse(commands.state.getTelemetry().contains("org.example"));
+
+        for (String invalid : Arrays.asList("{\"label\":\"a\\u0000b\"}", "{\"label\":\"\\ud800\"}",
+                "{\"pkg\":\"org.example.service\"}", "{\"system\":true}", "{\"versionCode\":-1}",
+                "{\"versionName\":[]}", "{\"pkg\":\"not a package\"}")) {
+            ObjectNode bad = vector.deepCopy();
+            ObjectNode app = (ObjectNode) bad.path("androidUsers").path("users").get(0)
+                    .path("appInventory").path("apps").get(0);
+            app.setAll((ObjectNode) json.readTree(invalid));
+            req.setTelemetry(bad);
+            checkin(req);
+            assertTrue(commands.state.isAndroidUsersComplete());
+            assertEquals(1, json.readTree(commands.state.getAndroidUserAppReports()).size());
+            assertEquals(12, json.readTree(commands.state.getAndroidUserAppReports()).get(0).get("serialNumber").intValue());
+        }
+        scan.put("collectedAt", now + 86_400_000);
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        assertEquals(12, json.readTree(commands.state.getAndroidUserAppReports()).get(0).get("serialNumber").intValue());
+        scan.put("collectedAt", now);
+        com.fasterxml.jackson.databind.node.ArrayNode excess = scan.putArray("apps");
+        for (int i = 0; i <= 1024; i++) excess.addObject().put("label", "App").put("pkg", "org.example.p" + i);
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        assertEquals(1, json.readTree(commands.state.getAndroidUserAppReports()).size());
+        roster.put("complete", false);
+        req.setTelemetry(vector);
+        checkin(req);
+        assertNull(commands.state.getAndroidUserAppReports());
+    }
+
+    @Test
     public void userDeliveryRequiresTheCurrentReportAndBindsTheSerialAndTime() throws Exception {
         ObjectMapper json = new ObjectMapper();
         ObjectNode vector = (ObjectNode) json.readTree(new java.io.File("../proto/vectors/android-users.json"));

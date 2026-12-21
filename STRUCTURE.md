@@ -11,7 +11,7 @@ cooperating planes plus shared protocol and docs.
 │   pom.xml                                            #   (existing Maven multi-module project, builds launcher.war)
 ├── web/                                               # PLANE 2 — Admin frontend (new, React + Vite + TypeScript)
 ├── agent-android/                                     # PLANE 3 — Device agent (new, Kotlin Device-Owner app)
-│   ├── core/src/{main,test}/kotlin/com/mdmesh/core/users/  # Android users, sessions and Device Owner commands
+│   ├── core/src/{main,test}/kotlin/com/mdmesh/core/users/  # User sessions, per-user app scans and Device Owner commands
 │   └── (remote-control transport lives in :remote)    # PLANE 4 — Remote control (planned: WebRTC + coturn, signaling over WebSocket)
 ├── proto/                                             # Shared protocol: capability matrix + command model (source of truth)
 ├── supervisor/                                        # Updater + recovery page (Node): polls releases, verifies, applies/rolls back

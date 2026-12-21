@@ -38,14 +38,18 @@ public final class AndroidUsers {
 
     /** Reject unpaired surrogates, control characters and overlong fields before storing a name or queuing it. */
     public static String name(JsonNode value, boolean allowEmpty) {
+        String text = printable(value, 64);
+        return text == null || (!allowEmpty && text.isEmpty()) ? null : text;
+    }
+
+    static String printable(JsonNode value, int limit) {
         if (value == null || !value.isTextual()) return null;
         String raw = value.textValue();
-        String text = raw.trim();
-        if (raw.length() > 64 || (!allowEmpty && text.isEmpty()) ||
+        if (raw.length() > limit ||
                 raw.codePoints().anyMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.SURROGATE)) {
             return null;
         }
-        return text;
+        return raw.trim();
     }
 
     public static int serial(JsonNode value) {
@@ -53,7 +57,7 @@ public final class AndroidUsers {
                 ? value.intValue() : -1;
     }
 
-    private static boolean timestamp(JsonNode value) {
+    static boolean timestamp(JsonNode value) {
         return value.isIntegralNumber() && value.canConvertToLong() && value.longValue() > 0
                 && value.longValue() < 253402300800000L;
     }
@@ -87,7 +91,7 @@ public final class AndroidUsers {
         return seen.contains(0) ? result : null;
     }
 
-    private static ObjectNode parse(String text) {
+    static ObjectNode parse(String text) {
         if (text == null) return null;
         try {
             JsonNode object = JSON.readTree(text);

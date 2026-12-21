@@ -3525,4 +3525,19 @@
         </rollback>
     </changeSet>
 
+    <changeSet id="26.12.21-android-user-apps" author="mdmesh" context="common">
+        <comment>Keep one last successful non-system app scan per enrollment and Android user serial.</comment>
+        <sql>
+            CREATE TABLE android_user_apps (
+                deviceNumber VARCHAR(255) REFERENCES device_state(deviceNumber) ON UPDATE CASCADE ON DELETE CASCADE,
+                serialNumber INTEGER CHECK (serialNumber >= 0),
+                collectedAt BIGINT NOT NULL,
+                apps JSONB NOT NULL,
+                appCount INTEGER GENERATED ALWAYS AS (jsonb_array_length(apps)) STORED,
+                PRIMARY KEY (deviceNumber, serialNumber)
+            );
+        </sql>
+        <rollback>DROP TABLE android_user_apps;</rollback>
+    </changeSet>
+
 </databaseChangeLog>

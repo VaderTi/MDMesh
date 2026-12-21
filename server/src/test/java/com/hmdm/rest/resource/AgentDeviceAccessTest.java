@@ -184,6 +184,12 @@ public class AgentDeviceAccessTest {
                 state.setPowerMode(statePowerMode);
                 return state;
             }
+            @Override public String userAppCounts(int deviceId) {
+                return "{\"0\":{\"appCount\":0,\"appsCollectedAt\":234}}";
+            }
+            @Override public String userApps(int deviceId, int serial) {
+                return serial == 0 ? "{\"serialNumber\":0,\"collectedAt\":234,\"apps\":[]}" : null;
+            }
             @Override public boolean renameAndroidUser(String number, int serial, String alias, long since) {
                 sideEffects.add("rename " + number + "/" + serial + " " + alias);
                 return true;
@@ -442,6 +448,7 @@ public class AgentDeviceAccessTest {
         routes.put("configStatus", () -> resource.getConfigStatus(number));
         routes.put("telemetry", () -> resource.getTelemetry(number));
         routes.put("androidUsers", () -> resource.androidUsers(number));
+        routes.put("androidUserApps", () -> resource.androidUserApps(number, 0));
         routes.put("androidUserChange", () -> resource.changeAndroidUser(number, "rename",
                 new ObjectMapper().createObjectNode().put("serialNumber", 0).put("alias", "Owner desk")));
         routes.put("events", () -> resource.listEvents(number, null, null));
@@ -481,6 +488,28 @@ public class AgentDeviceAccessTest {
         // No state row yet (a device that never reported): no mode, as before.
         noState = true;
         assertEquals(Collections.singletonMap("connected", false), resource.forceSync(VISIBLE).getData());
+    }
+
+    @Test
+    public void savedUserAppsAreReadableWithoutEditPermissionAndDistinctFromMissingReports() {
+        login(Fakes.user(9, CUSTOMER, "devices"));
+        perDeviceRoutes(VISIBLE);
+        androidState.setAndroidUsersComplete(false);
+        androidState.setAndroidUsersAt(1L);
+        androidState.setAndroidUsers("{\"users\":[{\"serialNumber\":0},{\"serialNumber\":12}]}");
+        JsonNode view = (JsonNode) resource.androidUsers(VISIBLE).getData();
+        JsonNode owner = view.path("users").get(0);
+        assertEquals(0, owner.get("appCount").intValue());
+        assertEquals(234, owner.get("appsCollectedAt").longValue());
+        assertFalse(owner.has("apps"));
+        assertFalse(view.path("users").get(1).has("appCount"));
+        JsonNode detail = (JsonNode) resource.androidUserApps(VISIBLE, 0).getData();
+        assertTrue(detail.get("apps").isArray());
+        assertEquals(0, detail.get("apps").size());
+        assertEquals(234, detail.get("collectedAt").longValue());
+        assertEquals(AndroidUsers.UNAVAILABLE, resource.androidUserApps(VISIBLE, 12).getMessage());
+        assertEquals("error.agent.device.unknown", resource.androidUserApps("NO-SUCH-DEVICE", 0).getMessage());
+        assertTrue(sideEffects.isEmpty());
     }
 
     @Test

@@ -25,6 +25,9 @@ public class DeviceState implements Serializable {
     private boolean androidUsersComplete;
     @com.fasterxml.jackson.annotation.JsonIgnore @lombok.Getter @lombok.Setter
     private String androidUserAliases;
+    /** Validated complete app reports in this check-in only. Never load package lists with the device state. */
+    @com.fasterxml.jackson.annotation.JsonIgnore @lombok.Getter @lombok.Setter
+    private String androidUserAppReports;
     /** When {@link #telemetry} was reported: a check-in without telemetry keeps the last one, so this can be older. */
     private Long telemetryAt;
     /**

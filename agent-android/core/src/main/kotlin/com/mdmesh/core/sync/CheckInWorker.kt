@@ -56,6 +56,7 @@ class CheckInWorker @AssistedInject constructor(
         private const val NOW_NAME = "$UNIQUE_NAME-now"
         private const val LEGACY_START_NAME = "$UNIQUE_NAME-start"
         private const val INTERVAL_MINUTES = 15L
+        private const val UNLOCK_DELAY_SECONDS = 20L
 
         /** Server envelope messages (passed through [EnrollmentException]) that mean "never retry". */
         private val TERMINAL_ENROLL_MARKERS =
@@ -160,8 +161,16 @@ class CheckInWorker @AssistedInject constructor(
             if (!waiting) scheduleAfterCurrent(context)
         }
 
-        /** A one-time check-in that waits for a network; shared by [scheduleNow] and [scheduleAfterCurrent]. */
-        private fun immediateRequest() = OneTimeWorkRequestBuilder<CheckInWorker>()
+        /** The first check-in on switch can precede unlock and affiliation of a newly upgraded user. */
+        fun scheduleAfterUserSwitch(context: Context) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "$UNIQUE_NAME-user-unlock", ExistingWorkPolicy.KEEP, immediateRequest(UNLOCK_DELAY_SECONDS),
+            )
+        }
+
+        /** A one-time check-in that waits for a network. */
+        private fun immediateRequest(delaySeconds: Long = 0L) = OneTimeWorkRequestBuilder<CheckInWorker>()
+            .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)

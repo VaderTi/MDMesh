@@ -21,7 +21,8 @@ import com.mdmesh.proto.EventType
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (!(context.getSystemService(Context.USER_SERVICE) as android.os.UserManager).isSystemUser) return
+        // BOOT_COMPLETED is delivered after this user's first unlock. A secondary never starts check-in.
+        if (secondaryUser(context)) return
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             runCatching { EventLog(context).record(EventType.BOOT) }
         }

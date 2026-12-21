@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.os.PersistableBundle
+import android.os.UserManager
 import com.mdmesh.agent.MdmApplication
 import com.mdmesh.agent.admin.AdminReceiver
 import com.mdmesh.agent.service.CheckInService
@@ -37,6 +38,11 @@ class AdminPolicyComplianceActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val ctx = applicationContext
+        if (!ctx.getSystemService(UserManager::class.java).isSystemUser) {
+            setResult(RESULT_OK)
+            finish()
+            return
+        }
         // Server URL first (synchronous SharedPreferences), so no check-in scheduled below can
         // ever run against the baked fallback. save() is a no-op for an absent/blank extra.
         ServerConfigStore(ctx).save(extrasString(AdminReceiver.EXTRA_SERVER_URL))

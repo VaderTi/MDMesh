@@ -88,6 +88,13 @@ class ManifestTest {
         assertEquals("true", component("activity", ".BootstrapActivity").getAttributeNS(ANDROID, "exported"))
     }
 
+    @Test fun `cross user inventory service is private explicit and protected by Android`() {
+        val service = component("service", ".service.UserAppInventoryService")
+        assertEquals("false", service.getAttributeNS(ANDROID, "exported"))
+        assertEquals("android.permission.BIND_DEVICE_ADMIN", service.getAttributeNS(ANDROID, "permission"))
+        assertEquals(0, service.getElementsByTagName("intent-filter").length)
+    }
+
     private companion object {
         const val ANDROID = "http://schemas.android.com/apk/res/android"
     }

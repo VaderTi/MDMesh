@@ -32,6 +32,7 @@ import com.hmdm.rest.json.agent.DesiredAppPermissions;
 import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.rest.resource.support.PermissionReports;
 import com.hmdm.rest.resource.support.AndroidUsers;
+import com.hmdm.rest.resource.support.AndroidUserApps;
 import com.hmdm.util.AgentCapabilityTokens;
 import com.hmdm.util.ConfigReconcileDecision;
 import com.hmdm.util.CryptoUtil;
@@ -483,6 +484,7 @@ public class AgentResource {
             if (tel != null && tel.isObject()) {
                 if (capsJson != null && deviceTokens.contains(AndroidUsers.CAPABILITY)) {
                     androidUsers = AndroidUsers.snapshot(tel);
+                    if (androidUsers != null) row.setAndroidUserAppReports(AndroidUserApps.reports(tel, receivedAt));
                 }
                 // Stored separately with its own age. Never expose unvalidated agent-supplied aliases.
                 ((ObjectNode) tel).remove("androidUsers");
@@ -502,7 +504,7 @@ public class AgentResource {
             row.setUpdatedAt(System.currentTimeMillis());
             if (androidUsers != null) {
                 row.setAndroidUsers(androidUsers.toString());
-                row.setAndroidUsersAt(row.getUpdatedAt());
+                row.setAndroidUsersAt(receivedAt);
                 row.setAndroidUsersComplete(true);
             }
             unlessRefused(deviceNumber, "state", () -> commandDAO.upsertState(row));

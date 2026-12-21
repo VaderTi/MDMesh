@@ -3,25 +3,27 @@ import { resolve } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
-import type { AndroidUsers } from '../api/androidUsers';
+import type { AndroidUser, AndroidUserApps, AndroidUsers } from '../api/androidUsers';
 import type { CommandHistoryItem } from '../api/commands';
 import { renderInConsole, ROLES, settled, stubApi, usable } from '../test/console';
 import { DeviceUsers } from './DeviceUsers';
 
-const vector = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../proto/vectors/android-users.json'), 'utf8'));
+const readVector = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../proto/vectors', name), 'utf8'));
+const vector = readVector('android-users.json');
 const snapshot: AndroidUsers = { ...vector.androidUsers, reportedAt: Date.now(), canManage: true };
 const path = '/rest/private/agent/v1/devices/A/android-users';
 const button = (name: string) => screen.getByRole('button', { name });
 const userTable = () => within(screen.getByRole('table', { name: 'Android users' }));
 
-async function open(data = snapshot, commands: CommandHistoryItem[] = []) {
+async function open(data = snapshot, commands: CommandHistoryItem[] = [], reports: Record<string, AndroidUserApps> = {}, canEdit = true) {
   const refresh = vi.fn();
   const fetch = stubApi((url) => {
     if (url === path) return data;
+    if (url.endsWith('/apps')) return reports[url];
     if (url.startsWith(path + '/')) return { id: 8, type: 'users.' + url.split('/').pop(), status: 'pending' };
     return null;
   });
-  renderInConsole(<DeviceUsers number="A" history={commands} canEdit loaded refresh={refresh} now={Date.now()} />);
+  renderInConsole(<DeviceUsers number="A" history={commands} canEdit={canEdit} loaded refresh={refresh} now={Date.now()} />);
   await settled();
   const writes = () => fetch.mock.calls.filter(([, init]) => init?.method === 'POST')
     .map(([url, init]) => [url, JSON.parse(String(init?.body))]);
@@ -173,5 +175,119 @@ describe('Device Owner users', () => {
     await screen.findByText('Android user started');
     expect(screen.getByText('User serial 12')).toBeTruthy();
     await settled();
+  });
+});
+
+describe('Non-system apps for each Android user', () => {
+  const owner = path + '/0/apps';
+  const work = path + '/12/apps';
+  const modal = () => within(screen.getByRole('dialog', { name: 'Non-system apps' }));
+
+  // The list endpoint gives summaries. Only the selected user’s report is sent by the detail endpoint.
+  function inventory() {
+    const reports: Record<string, AndroidUserApps> = {};
+    const rows: (AndroidUser & { appInventory: Omit<AndroidUserApps, 'serialNumber'> })[] =
+      readVector('android-user-apps.json').androidUsers.users;
+    const users = rows.map(({ appInventory, ...user }) => {
+      const { serialNumber } = user;
+      reports[`${path}/${serialNumber}/apps`] = { serialNumber, ...appInventory };
+      return { ...user, appCount: appInventory.apps.length, appsCollectedAt: appInventory.collectedAt };
+    });
+    return { data: { ...snapshot, users }, reports };
+  }
+
+  it('fetches apps for the selected serial only, even without editing rights, and searches all fields', async () => {
+    const { data, reports } = inventory();
+    const { fetch, writes } = await open(data, [], reports, false);
+    const reads = () => fetch.mock.calls.filter(([url]) => String(url).endsWith('/apps')).map(([url]) => url);
+    expect(reads()).toEqual([]);
+    fireEvent.click(button('View 2 apps for Owner, serial 0'));
+    await settled();
+    expect(reads()).toEqual([owner]);
+    expect(modal().getByText('Личные заметки')).toBeTruthy();
+    expect(modal().getByText('2.4.1 (241)')).toBeTruthy();
+    expect(modal().getByText('Sync Service')).toBeTruthy();
+    const field = modal().getByRole('searchbox');
+    for (const value of [' ЗАМЕТКИ ', 'org.example.notes', '2.4.1', '241']) {
+      fireEvent.change(field, { target: { value } });
+      expect(modal().getByText('Личные заметки')).toBeTruthy();
+      expect(modal().queryByText('Sync Service')).toBeNull();
+    }
+    fireEvent.change(field, { target: { value: 'absent' } });
+    expect(modal().getByText(/No apps match/)).toBeTruthy();
+    fireEvent(document, new Event('visibilitychange'));
+    await settled();
+    expect(reads()).toEqual([owner]);
+    reports[owner].apps.push({ label: 'Absent before', pkg: 'org.example.new' });
+    reports[owner].collectedAt = Date.now();
+    data.users[0].appsCollectedAt = reports[owner].collectedAt;
+    data.users[0].appCount++;
+    fireEvent(document, new Event('visibilitychange'));
+    await modal().findByText('Absent before');
+    expect(modal().queryByText('Sync Service')).toBeNull();
+    expect(reads()).toEqual([owner, owner]);
+    expect(writes()).toHaveLength(0);
+    await settled();
+  });
+
+  it('distinguishes no report from a stopped user’s saved empty scan and shows its actual scan time', async () => {
+    const { data, reports } = inventory();
+    const { fetch } = await open({ ...data, users: [snapshot.users[0], data.users[1]] }, [], reports);
+    expect(userTable().getByText('No report')).toBeTruthy();
+    expect(screen.getByText(/Android hasn’t granted access/)).toBeTruthy();
+    fireEvent.click(button('View 0 apps for Work, serial 12'));
+    await settled();
+    expect(modal().getByText('Saved list')).toBeTruthy();
+    expect(modal().getByText(/No non-system apps were found/)).toBeTruthy();
+    expect(modal().getByText(/Last scan/).querySelector('time')?.dateTime).toBe(new Date(reports[work].collectedAt).toISOString());
+    expect(fetch.mock.calls.some(([url]) => url === owner)).toBe(false);
+  });
+
+  it('marks an old scan as saved, never falls back to Owner and closes the list when the user disappears', async () => {
+    const { data, reports } = inventory();
+    data.users[1].sessionState = 'background';
+    data.users[1].appsCollectedAt = reports[work].collectedAt = Date.now() - 16 * 60_000;
+    await open(data, [], reports);
+    fireEvent.click(button('View 0 apps for Work, serial 12'));
+    await settled();
+    expect(modal().getByText('Saved list')).toBeTruthy();
+    data.users.pop();
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await settled();
+  });
+
+  it('drops the open app list and user rows when a poll detects revoked access', async () => {
+    const { data, reports } = inventory();
+    const { fetch } = await open(data, [], reports);
+    fireEvent.click(button('View 2 apps for Owner, serial 0'));
+    await settled();
+    expect(modal().getByText('Sync Service')).toBeTruthy();
+    const answer = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (url, init) => url === path
+      ? new Response(JSON.stringify({ status: 'ERROR', message: 'error.permission.denied', data: null })) : answer(url, init));
+    fireEvent(document, new Event('visibilitychange'));
+    await screen.findByText(/access to this device’s users/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText('Sync Service')).toBeNull();
+    await settled();
+  });
+
+  it.each([
+    ['error.permission.denied', /don’t have access/],
+    ['error.agent.androidUsers.unavailable', /no longer available/],
+    ['wrong serial', /Couldn’t load/],
+  ] as const)('handles %s without exposing another list or displaying zero apps', async (error, message) => {
+    const { data, reports } = inventory();
+    const { fetch } = await open(data, [], { [work]: reports[owner] });
+    const answer = fetch.getMockImplementation()!;
+    if (error !== 'wrong serial') fetch.mockImplementation(async (url, init) => url === work
+      ? new Response(JSON.stringify({ status: 'ERROR', message: error, data: null })) : answer(url, init));
+    fireEvent.click(button('View 0 apps for Work, serial 12'));
+    await settled();
+    expect(modal().getByRole('alert').textContent).toMatch(message);
+    expect(modal().queryByText('Sync Service')).toBeNull();
+    expect(modal().queryByText(/No non-system apps were found/)).toBeNull();
   });
 });

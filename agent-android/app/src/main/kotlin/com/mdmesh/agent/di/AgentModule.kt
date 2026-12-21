@@ -10,6 +10,7 @@ import android.util.Log
 import com.mdmesh.agent.BuildConfig
 import com.mdmesh.agent.UserSetupState
 import com.mdmesh.agent.admin.AdminReceiver
+import com.mdmesh.agent.service.UserAppClient
 import com.mdmesh.core.capability.CapabilityCollector
 import com.mdmesh.core.capability.CapabilityDetails
 import com.mdmesh.core.capability.AgentIdentity
@@ -82,6 +83,7 @@ import com.mdmesh.core.telemetry.TelemetryAssembler
 import com.mdmesh.core.telemetry.TelemetrySource
 import com.mdmesh.core.users.AndroidUserCommands
 import com.mdmesh.core.users.AndroidUsers
+import com.mdmesh.core.users.UserAppReports
 import com.mdmesh.proto.AppManagement
 import com.mdmesh.proto.DeviceAction
 import com.mdmesh.proto.EventType
@@ -300,18 +302,21 @@ object AgentModule {
     /** Compose the telemetry collectors into the census source (graceful degradation per collector). */
     @Provides
     @Singleton
+    @Suppress("LongParameterList") // One producer per census section.
     fun provideTelemetrySource(
         deviceInfo: DeviceInfoCollector,
         identity: IdentityCollector,
         dynamic: DynamicStateCollector,
         security: SecurityCollector,
         androidUsers: AndroidUsers,
+        @ApplicationContext context: Context,
     ): TelemetrySource = TelemetryAssembler(
         hardware = { deviceInfo.collect() },
         identity = { identity.collect() },
         dynamic = { dynamic.collect() },
         security = { security.collect() },
         androidUsers = androidUsers::snapshot,
+        userApps = UserAppReports(scan = UserAppClient(context)::scan),
     )
 
     @Provides

@@ -1,5 +1,6 @@
 import { defineMessages, type IntlShape, type MessageDescriptor } from 'react-intl';
-import { apiClient } from './client';
+import { apiClient, ApiError } from './client';
+import type { AppInfo } from './deviceApps';
 import { commandErrorText, type CommandHistoryItem } from './commands';
 
 export interface AndroidUser {
@@ -10,6 +11,14 @@ export interface AndroidUser {
   sessionState: 'foreground' | 'background' | 'stopped' | 'unknown';
   lastActivityAt?: number;
   canRemove: boolean;
+  appCount?: number;
+  appsCollectedAt?: number;
+}
+
+export interface AndroidUserApps {
+  serialNumber: number;
+  collectedAt: number;
+  apps: AppInfo[];
 }
 
 export interface AndroidUsers {
@@ -24,6 +33,12 @@ const endpoint = (number: string) => `/private/agent/v1/devices/${encodeURICompo
 
 export const getAndroidUsers = (number: string, signal: AbortSignal) =>
   apiClient.get<AndroidUsers>(endpoint(number), signal);
+
+export const getAndroidUserApps = (number: string, serial: number, signal: AbortSignal) =>
+  apiClient.get<AndroidUserApps>(`${endpoint(number)}/${serial}/apps`, signal);
+
+export const androidUserAccessDenied = (error: unknown) =>
+  error instanceof ApiError && (error.message === 'error.permission.denied' || [401, 403].includes(error.httpStatus));
 
 export const createAndroidUser = (number: string, name: string) =>
   apiClient.post<CommandHistoryItem>(`${endpoint(number)}/create`, { name });

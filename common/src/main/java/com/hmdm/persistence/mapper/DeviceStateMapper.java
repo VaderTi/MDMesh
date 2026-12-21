@@ -1,6 +1,7 @@
 package com.hmdm.persistence.mapper;
 
 import com.hmdm.persistence.domain.DeviceState;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -49,8 +50,37 @@ public interface DeviceStateMapper {
             "appliedConfigRevision = COALESCE(EXCLUDED.appliedConfigRevision, device_state.appliedConfigRevision), " +
             "appliedConfigAt = CASE WHEN EXCLUDED.appliedConfigRevision IS NULL THEN device_state.appliedConfigAt " +
             "                       WHEN EXCLUDED.appliedConfigRevision IS DISTINCT FROM device_state.appliedConfigRevision THEN EXCLUDED.updatedAt " +
-            "                       ELSE COALESCE(device_state.appliedConfigAt, EXCLUDED.updatedAt) END"})
-    void upsert(DeviceState state);
+            "                       ELSE COALESCE(device_state.appliedConfigAt, EXCLUDED.updatedAt) END " +
+            // A slower concurrent check-in must not undo the newer roster, prune its apps or revive retired serials.
+            "WHERE EXCLUDED.androidUsersAt IS NULL OR device_state.androidUsersAt IS NULL " +
+            "OR device_state.androidUsersAt <= EXCLUDED.androidUsersAt"})
+    int upsert(DeviceState state);
+
+    // Called with this enrollment's device_state row locked by upsert. Only a complete roster retires a serial.
+    @Delete("DELETE FROM android_user_apps a WHERE deviceNumber = #{deviceNumber} AND NOT EXISTS " +
+            "(SELECT 1 FROM jsonb_array_elements(CAST(#{androidUsers} AS jsonb) -> 'users') u " +
+            "WHERE (u ->> 'serialNumber')::integer = a.serialNumber)")
+    void pruneUserApps(DeviceState state);
+
+    @Insert("INSERT INTO android_user_apps (deviceNumber, serialNumber, collectedAt, apps) " +
+            "SELECT #{deviceNumber}, (r ->> 'serialNumber')::integer, (r ->> 'collectedAt')::bigint, r -> 'apps' " +
+            "FROM jsonb_array_elements(CAST(#{androidUserAppReports} AS jsonb)) r " +
+            "ON CONFLICT (deviceNumber, serialNumber) DO UPDATE SET " +
+            "collectedAt = EXCLUDED.collectedAt, apps = EXCLUDED.apps " +
+            "WHERE android_user_apps.collectedAt < EXCLUDED.collectedAt " +
+            // If the device clock jumped ahead then recovered, allow a corrected report immediately.
+            "OR (android_user_apps.collectedAt > #{updatedAt} AND EXCLUDED.collectedAt <= #{updatedAt})")
+    void updateUserApps(DeviceState state);
+
+    @Select("SELECT jsonb_object_agg(a.serialNumber, jsonb_build_object(" +
+            "'appCount', a.appCount, 'appsCollectedAt', a.collectedAt))::text " +
+            "FROM android_user_apps a JOIN devices d ON d.number = a.deviceNumber WHERE d.id = #{deviceId}")
+    String userAppCounts(@Param("deviceId") int deviceId);
+
+    @Select("SELECT jsonb_build_object('serialNumber', a.serialNumber, 'collectedAt', a.collectedAt, " +
+            "'apps', a.apps)::text FROM android_user_apps a JOIN devices d ON d.number = a.deviceNumber " +
+            "WHERE d.id = #{deviceId} AND a.serialNumber = #{serial}")
+    String userApps(@Param("deviceId") int deviceId, @Param("serial") int serial);
 
     @Select({"SELECT deviceNumber, battery, charging, locked, kioskActive, androidRelease, lastBootAt, updatedAt, agentVersion, powerMode, telemetry, telemetryAt, appliedConfigRevision, appliedConfigAt, configAgentVersion, appsRevision, kioskGeneration, kioskReturnGeneration, " +
             "androidUsers::text AS androidUsers, androidUsersAt, androidUsersComplete, androidUserAliases::text AS androidUserAliases " +

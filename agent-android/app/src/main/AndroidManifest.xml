@@ -209,6 +209,12 @@
                 android:value="Device Owner MDM agent: maintains the management command channel (check-in + push socket) so the organization can administer this dedicated device." />
         </service>
 
+        <!-- Bound only via DevicePolicyManager by our own Device Owner, after the target user unlocks. -->
+        <service
+            android:name=".service.UserAppInventoryService"
+            android:exported="false"
+            android:permission="android.permission.BIND_DEVICE_ADMIN" />
+
         <!-- PackageInstaller commit results land here (explicit, non-exported). -->
         <receiver
             android:name=".install.InstallResultReceiver"

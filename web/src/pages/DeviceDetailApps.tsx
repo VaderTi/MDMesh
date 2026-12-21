@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useIntl, type IntlShape } from 'react-intl';
 import type { Application } from '../api/applications';
 import type { CommandHistoryItem, QueueCommandRequest } from '../api/commands';
 import type { AppInfo } from '../api/deviceApps';
@@ -93,17 +94,19 @@ export function useAppScan(number: string | undefined, history: readonly Command
   };
 }
 
-const COLUMNS: ReadonlyArray<Column<AppInfo>> = [
+export const appColumns = (intl: IntlShape): Column<AppInfo>[] => [
   // An app without a name is listed by its package: that one wraps after its dots too.
-  { key: 'app', header: 'App', cell: (a) => (a.label === a.pkg ? breakAfter(a.pkg, '.') : a.label), className: 'v2-device-apps__name' },
-  { key: 'pkg', header: 'Package', cell: (a) => breakAfter(a.pkg, '.'), mono: true, className: 'v2-device-apps__name' },
+  { key: 'app', header: intl.formatMessage({ id: 'device.apps.name', defaultMessage: 'App' }),
+    cell: (a) => a.label === a.pkg ? breakAfter(a.pkg, '.') : a.label, className: 'v2-device-apps__name' },
+  { key: 'pkg', header: intl.formatMessage({ id: 'device.apps.package', defaultMessage: 'Package' }),
+    cell: (a) => breakAfter(a.pkg, '.'), mono: true, className: 'v2-device-apps__name' },
   {
     key: 'version',
-    header: 'Version',
+    header: intl.formatMessage({ id: 'device.apps.version', defaultMessage: 'Version' }),
     cell: (a) => `${a.versionName ?? DASH}${a.versionCode != null ? ` (${a.versionCode})` : ''}`,
+    className: 'v2-device-apps__name',
     mono: true,
   },
-  { key: 'type', header: 'Type', cell: (a) => (a.system ? 'System' : 'User') },
 ];
 
 function downloadCsv(name: string, text: string) {
@@ -144,6 +147,7 @@ export function AppsTab({
   library?: readonly Application[] | null;
 }) {
   const titleId = useId();
+  const intl = useIntl();
   const [query, setQuery] = useState('');
   const [showSystem, setShowSystem] = useState(false);
   const latest = useMemo(() => latestScan(history), [history]);
@@ -242,7 +246,7 @@ export function AppsTab({
       ) : (
         <Table
           aria-label="Installed apps"
-          columns={COLUMNS}
+          columns={[...appColumns(intl), { key: 'type', header: 'Type', cell: (a) => (a.system ? 'System' : 'User') }]}
           rows={shown}
           rowKey={(a) => a.pkg}
           minWidth={560}

@@ -21,6 +21,7 @@ import com.mdmesh.proto.DeviceAction
 import com.mdmesh.proto.EventType
 import com.mdmesh.proto.PermissionOutcomes
 import com.mdmesh.proto.TelemetryEventDto
+import com.mdmesh.proto.TelemetrySnapshot
 import androidx.annotation.VisibleForTesting
 import com.mdmesh.policy.factoryreset.FactoryResetWipeHold
 import kotlinx.coroutines.CancellationException
@@ -257,6 +258,7 @@ class CheckInCoordinator @Inject constructor(
         val matrix = capabilitySource.matrix(deviceId)
         val permissions = config?.permissionOutcomes()
         val report: PermissionOutcomes?
+        val telemetry: TelemetrySnapshot?
         val acks = pending.drain()
         var bufferedEvents: List<TelemetryEventDto>? = null
         val data = try {
@@ -264,6 +266,7 @@ class CheckInCoordinator @Inject constructor(
             sending()
             val state = runCatching { stateSource.snapshot() }.getOrNull()
             report = permissions?.takeIf { it.revision == state?.appliedConfigRevision }
+            telemetry = runCatching { telemetrySource.snapshot() }.getOrNull()
             val response = api.checkIn(
                 authorization,
                 AgentCheckInRequest(
@@ -272,7 +275,7 @@ class CheckInCoordinator @Inject constructor(
                     results = acks,
                     state = state,
                     permissionOutcomes = report,
-                    telemetry = runCatching { telemetrySource.snapshot() }.getOrNull(),
+                    telemetry = telemetry,
                     events = bufferedEvents,
                     hardwareId = runCatching { hardwareIdSource.get() }.getOrNull(),
                 ),
@@ -285,6 +288,7 @@ class CheckInCoordinator @Inject constructor(
             throw t
         }
         pending.delivered(acks, data.resultsAccepted)
+        telemetry?.let { runCatching { telemetrySource.delivered(it) } }
         // The server answered: recorded now, not after the commands (an app.install can download for minutes).
         syncStatus.recordSuccess()
         eventSink.delivered(data.eventsAccepted)

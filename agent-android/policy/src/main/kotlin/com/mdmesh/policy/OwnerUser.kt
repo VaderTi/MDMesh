@@ -20,4 +20,8 @@ package com.mdmesh.policy
 object OwnerUser {
     private const val UID_PER_USER_RANGE = 100_000
     fun isCurrent(uid: Int) = uid / UID_PER_USER_RANGE == 0
+
+    /** Android allocates one app id to the package across all users. */
+    fun sameApp(uid: Int, other: Int) = uid >= 0 && other >= 0 &&
+        uid % UID_PER_USER_RANGE == other % UID_PER_USER_RANGE
 }

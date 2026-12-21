@@ -55,3 +55,4 @@ version; one cut from `main` would take the open row with it, and the next featu
 | 1.20 | next | Optional installed `versionCode`, permission `implicit` flag and `appOp` mode in `apps.permissions` reports. |
 | 1.21 | next | Missing apps defer their permissions. Optional `permissionOutcomes` and `permissionOutcomesAccepted` update the permission status at check-in after installation. |
 | 1.22 | next | Optional `telemetry.androidUsers`, Android user lifecycle events and the `device.androidUsers` capability for short-lived `users.create` and `users.remove` commands on Device Owner devices. |
+| 1.23 | next | Optional `appInventory` per Android user in a complete `telemetry.androidUsers` report. The console can read non-system packages by user serial. |

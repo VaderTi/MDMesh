@@ -29,6 +29,22 @@ data class AndroidUser(
     val sessionState: String, // foreground | background | stopped | unknown
     val lastActivityAt: Long? = null,
     val canRemove: Boolean,
+    /** A complete local scan only. Absence preserves any previous successful scan for this serial. */
+    val appInventory: AndroidUserApps? = null,
+)
+
+@Serializable
+data class AndroidUserApps(
+    val collectedAt: Long,
+    val apps: List<AndroidUserApp>,
+)
+
+@Serializable
+data class AndroidUserApp(
+    val pkg: String,
+    val label: String,
+    val versionName: String? = null,
+    val versionCode: Long? = null,
 )
 
 @Serializable

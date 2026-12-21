@@ -171,6 +171,25 @@ device and checks it against the delivering check-in. Both commands require `dev
 `issuedAt` and a 900-second TTL. The agent records the command ID before invoking Android and checks the target
 again at execution. If the result is uncertain, check a new complete list before issuing another command.
 
+#### Non-system apps per Android user
+
+From 1.23 a row in a complete `telemetry.androidUsers.users` list can include an optional `appInventory`.
+See the [shared example](vectors/android-user-apps.json). Its `collectedAt` is the scan time in Unix
+milliseconds, independent of the roster timestamp. `apps` contains the complete list visible to the agent in
+that user. Each app has `pkg`, `label` and optional `versionName` and `versionCode`. System apps and updated
+system apps are excluded. There is no launcher requirement.
+
+The server keys each report by enrollment and the enclosing user's serial. Only a successful scan with
+`apps: []` clears the list. An omitted or malformed scan leaves the previous report intact. A complete
+roster that no longer includes a serial retires its app report. Report times more than five minutes ahead
+of the server are ignored. The agent sends at most 1,024 apps per user and budgets 500 KiB per check-in
+for these scans, deferring whole lists as needed.
+
+The existing Android users GET adds optional `appCount` and `appsCollectedAt` to each row with a saved report.
+`GET /private/agent/v1/devices/{number}/android-users/{serial}/apps` requires the same device access and returns
+`serialNumber`, `collectedAt` and `apps`. Missing reports return `error.agent.androidUsers.unavailable`.
+These reads do not wake the device or start any user.
+
 ### Permission results after installation
 
 From protocol 1.21, `deferred: app not installed` in a `config.apply` result leaves the rule active without

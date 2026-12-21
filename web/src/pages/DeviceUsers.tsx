@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { defineMessages, FormattedMessage, useIntl, type IntlShape } from 'react-intl';
 import {
-  androidUserError, createAndroidUser, getAndroidUsers, removeAndroidUser, renameAndroidUser,
+  androidUserAccessDenied, androidUserError, createAndroidUser, getAndroidUsers, removeAndroidUser, renameAndroidUser,
   type AndroidUser, type AndroidUsers,
 } from '../api/androidUsers';
 import { isAndroidUserCommand, mayHaveBeenQueued, type CommandHistoryItem } from '../api/commands';
@@ -10,6 +10,7 @@ import {
   RelativeTime, SkeletonRows, StatusPill, Table, useToast, type Column,
 } from '../ui';
 import { CommandsCard } from './DeviceDetailControl';
+import { hasAppReport, UserApps } from './DeviceUserApps';
 
 const session = defineMessages({
   foreground: { id: 'device.users.foreground', defaultMessage: 'Foreground' },
@@ -34,7 +35,7 @@ function displayName(intl: IntlShape, user: AndroidUser): string {
 // Only the active tab is mounted. A write triggers a fresh read and aborts any pre-write response.
 function useInventory(number: string) {
   const [data, setData] = useState<AndroidUsers>();
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<'denied' | 'failed'>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -50,9 +51,12 @@ function useInventory(number: string) {
         if (signal.aborted) return;
         if (!Array.isArray(answer?.users)) throw new Error();
         setData(answer);
-        setFailed(false);
-      } catch {
-        if (!signal.aborted) setFailed(true);
+        setFailed(undefined);
+      } catch (error) {
+        if (signal.aborted) return;
+        const denied = androidUserAccessDenied(error);
+        if (denied) setData(undefined);
+        setFailed(denied ? 'denied' : 'failed');
       } finally {
         busy = false;
         if (!signal.aborted) timer = setTimeout(load, 5000);
@@ -124,6 +128,12 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
         label={intl.formatMessage(fresh ? session[state] ?? session.unknown : session.unknown)} /> },
     { key: 'last', header: intl.formatMessage({ id: 'device.users.lastActivity', defaultMessage: 'Last activity' }),
       cell: (user) => <RelativeTime value={user.lastActivityAt} /> },
+    { key: 'apps', header: intl.formatMessage({ id: 'device.users.apps', defaultMessage: 'Non-system apps' }),
+      cell: (user) => hasAppReport(user) ? <UserApps number={number} user={user} name={displayName(intl, user)}
+        saved={!fresh || user.sessionState === 'stopped' || user.sessionState === 'unknown' ||
+          now - user.appsCollectedAt >= maxAge} /> : <span className="v2-device-meta">
+          <FormattedMessage id="device.users.apps.missing" defaultMessage="No report" />
+        </span> },
   ];
   if (canEdit) columns.push({
     key: 'actions', header: intl.formatMessage({ id: 'device.users.actions', defaultMessage: 'Actions' }),
@@ -148,7 +158,9 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
       </> : undefined} actions={canEdit && <Button variant="primary" icon={<IconPlus />} disabled={!manage || pending}
         disabledReason={reason} onClick={() => setChange({ kind: 'create' })}>{intl.formatMessage(actions.create)}</Button>} />
       {failed ? <Callout tone="alert" role="alert">
-        <FormattedMessage id="device.users.loadFailed" defaultMessage="Couldn’t load the latest user list." />{' '}
+        {failed === 'denied'
+          ? <FormattedMessage id="device.users.denied" defaultMessage="You don’t have access to this device’s users." />
+          : <FormattedMessage id="device.users.loadFailed" defaultMessage="Couldn’t load the latest user list." />}{' '}
         <Button size="sm" onClick={reload}><FormattedMessage id="device.users.retry" defaultMessage="Retry" /></Button>
       </Callout> : !data ? <SkeletonRows count={3} label={title} /> : !collected ? <Callout>
         <FormattedMessage id="device.users.noReport" defaultMessage="No user list has been reported. This feature requires a supported Device Owner agent." />
@@ -166,6 +178,10 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
           values={{ user: <bdi>{current ? displayName(intl, current) : intl.formatMessage(session.unknown)}</bdi> }} /></span>
       </div> : null}
       {!!users.length && <Table aria-label={title} rows={users} rowKey={(user) => String(user.serialNumber)} columns={columns} />}
+      {users.some((user) => !hasAppReport(user)) && <div className="v2-device-users__summary v2-device-meta">
+        <FormattedMessage id="device.users.apps.missingHelp"
+          defaultMessage="A missing app report can mean the agent needs an update, the user hasn’t unlocked yet or Android hasn’t granted access." />
+      </div>}
     </Card>
     {awaiting && <Callout role="status">{reason}</Callout>}
     {!!commands.length && <CommandsCard title={intl.formatMessage({ id: 'device.users.history', defaultMessage: 'User commands' })}
@@ -231,7 +247,7 @@ function UserDialog({ change, number, allowed, close, saved }: {
         pending={busy} disabled={!allowed || !valid}>{editing
           ? <FormattedMessage id="device.users.save" defaultMessage="Save alias" /> : intl.formatMessage(actions[change.kind])}</Button>
     </>}>
-    <form className="v2-device-users__form" id={formId} onSubmit={(e) => { e.preventDefault(); void save(); }}>
+    <form className="v2-device-users__stack" id={formId} onSubmit={(e) => { e.preventDefault(); void save(); }}>
       {deleting ? <>
         <Callout tone="alert"><FormattedMessage id="device.users.warning" description="DESTRUCTIVE: All data for this Android user and nested profiles is lost."
           defaultMessage="This permanently deletes all apps and data for this Android user and any profiles inside it. This cannot be undone." /></Callout>
