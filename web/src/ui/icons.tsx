@@ -87,6 +87,10 @@ export const IconSignOut = make('0 0 16 16', 16, 1.5, <path d="M6 2.5H3.5v11H6M1
 
 /* ---- actions (16px grid) ---- */
 export const IconPlus = make('0 0 16 16', 15, 1.8, <path d="M8 2.5v11M2.5 8h11" />);
+export const IconUsers = make('0 0 18 18', 16, 1.5, <>
+  <circle cx="7" cy="5.5" r="3" />
+  <path d="M1.5 15.5v-1a4 4 0 0 1 4-4h3a4 4 0 0 1 4 4v1M12 2.8a3 3 0 0 1 0 5.5M14 11a4 4 0 0 1 2.5 3.5v1" />
+</>, hairline);
 export const IconCheck = make('0 0 16 16', 14, 1.8, <path d="M3 8.3l3 3 7-7" />);
 export const IconFilter = make('0 0 16 16', 16, 1.6, <path d="M2.5 4h11M4.5 8h7M6.5 12h3" />, hairline);
 export const IconSearch = make('0 0 16 16', 15, 1.6, <>

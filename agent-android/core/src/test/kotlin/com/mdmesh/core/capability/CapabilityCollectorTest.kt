@@ -14,7 +14,11 @@ import org.junit.Test
  */
 class CapabilityCollectorTest {
 
-    private fun collector(deviceActionKeys: List<String> = listOf("lock"), isDeviceOwner: () -> Boolean) = CapabilityCollector(
+    private fun collector(
+        deviceActionKeys: List<String> = listOf("lock"),
+        androidUsersAvailable: () -> Boolean = { false },
+        isDeviceOwner: () -> Boolean,
+    ) = CapabilityCollector(
         agent = AgentIdentity("0.2.5", "com.mdmesh.agent"),
         isDeviceOwner = isDeviceOwner,
         policyKeys = { listOf("wifi", "bluetooth") },
@@ -23,9 +27,23 @@ class CapabilityCollectorTest {
         details = CapabilityDetails(
             deviceOwnerAppManagementKeys = listOf("silentInstall"),
             deviceActionKeys = deviceActionKeys,
+            androidUsersAvailable = androidUsersAvailable,
             buildInfo = BuildInfo(sdkInt = 33, release = "13", manufacturer = "Test", model = "Unit"),
         ),
     )
+
+    @Test
+    fun `androidUsers is advertised only by the live Device Owner in user zero`() {
+        var owner = false
+        var system = true
+        val collector = collector(androidUsersAvailable = { system }) { owner }
+        fun advertised() = DeviceAction.ANDROID_USERS_KEY in collector.collect("test").capabilities.device
+        assertFalse(advertised())
+        owner = true
+        assertTrue(advertised())
+        system = false
+        assertFalse(advertised())
+    }
 
     @Test
     fun `advertises silentInstall once device owner is granted after first collect`() {

@@ -40,6 +40,8 @@ public class AgentCommand extends CreatedByRow implements Serializable {
     private String agentVersion;
     /** kiosk.enter built from the device's configuration (server-side only; primitive for the NOT NULL column). */
     @Getter @Setter @JsonIgnore private boolean configured;
+    /** Set only by the validated Android users route, never from generic requests or older server nodes. */
+    @Getter @Setter @JsonIgnore private boolean androidUserApproved;
     /** The device's kiosk generation this command's delivery started (server-side only). */
     @Getter @Setter @JsonIgnore private Long deliveredKioskGeneration;
 

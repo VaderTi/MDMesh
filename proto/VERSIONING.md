@@ -54,3 +54,4 @@ version; one cut from `main` would take the open row with it, and the next featu
 | 1.19 | next | Optional check-in response `configProgress` and authenticated `POST /config-progress` for per-install permission results while the same command batch is running. |
 | 1.20 | next | Optional installed `versionCode`, permission `implicit` flag and `appOp` mode in `apps.permissions` reports. |
 | 1.21 | next | Missing apps defer their permissions. Optional `permissionOutcomes` and `permissionOutcomesAccepted` update the permission status at check-in after installation. |
+| 1.22 | next | Optional `telemetry.androidUsers`, Android user lifecycle events and the `device.androidUsers` capability for short-lived `users.create` and `users.remove` commands on Device Owner devices. |

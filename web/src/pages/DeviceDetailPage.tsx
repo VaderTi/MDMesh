@@ -72,6 +72,7 @@ import {
 } from './DeviceDetailControl';
 import { DeviceKioskBackground } from './configurations/KioskBackground';
 import { ActivityTab, LocationTab, TelemetryTab } from './DeviceDetailTabs';
+import { DeviceUsers } from './DeviceUsers';
 import { DevicePermissions } from './DevicePermissions';
 import { AppsTab, useAppScan } from './DeviceDetailApps';
 import { ConfiguredKioskDialog, DeviceKioskDialog } from './DeviceKioskDialog';
@@ -1192,6 +1193,8 @@ export function DeviceDetailPage() {
             library={library}
           />
         ),
+        users: <DeviceUsers key={device.number} number={device.number} history={history} loaded={historyLoaded}
+          canEdit={canEdit && !wiped} refresh={refresh} now={now} />,
         activity: (
           <ActivityTab events={events} eventsLoaded={eventsLoaded} commands={history} commandsLoaded={historyLoaded} now={now} />
         ),

@@ -1,0 +1,30 @@
+{
+  "androidUsers": {
+    "complete": true,
+    "collectedAt": 1797856928000,
+    "users": [
+      {
+        "serialNumber": 0,
+        "type": "owner",
+        "sessionState": "foreground",
+        "canRemove": false,
+        "lastActivityAt": 1797856927000
+      },
+      {
+        "serialNumber": 12,
+        "type": "secondary",
+        "sessionState": "stopped",
+        "createdName": "Work",
+        "canRemove": true,
+        "lastActivityAt": 1797856918000
+      }
+    ]
+  },
+  "create": {
+    "name": "Work"
+  },
+  "remove": {
+    "serialNumber": 12,
+    "confirmSerialNumber": 12
+  }
+}

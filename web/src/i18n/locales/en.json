@@ -577,6 +577,180 @@
   "device.retryApply.notSent": {
     "defaultMessage": "Not sent"
   },
+  "device.users.actions": {
+    "defaultMessage": "Actions"
+  },
+  "device.users.add": {
+    "defaultMessage": "Add user"
+  },
+  "device.users.alias": {
+    "defaultMessage": "Console alias"
+  },
+  "device.users.aliasHelp": {
+    "defaultMessage": "Only the console displays this alias. Leave it empty to reset it."
+  },
+  "device.users.awaiting": {
+    "defaultMessage": "Command completed. Waiting for the next user list from the device."
+  },
+  "device.users.background": {
+    "defaultMessage": "Background"
+  },
+  "device.users.busy": {
+    "defaultMessage": "Another user change is in progress. Wait for it to finish."
+  },
+  "device.users.cancel": {
+    "defaultMessage": "Cancel"
+  },
+  "device.users.changed": {
+    "defaultMessage": "This action is no longer available. Close the dialog and check the latest user list."
+  },
+  "device.users.collected": {
+    "defaultMessage": "Collected {when}"
+  },
+  "device.users.confirm": {
+    "defaultMessage": "Enter the user serial number {serial} to confirm"
+  },
+  "device.users.count": {
+    "defaultMessage": "{total, plural, one {# user} other {# users}} · {additional} additional"
+  },
+  "device.users.createCommand": {
+    "defaultMessage": "Create Android user"
+  },
+  "device.users.createName": {
+    "defaultMessage": "Android user name"
+  },
+  "device.users.current": {
+    "defaultMessage": "Current user {user}"
+  },
+  "device.users.expiry": {
+    "defaultMessage": "The device has 15 minutes to carry out this command."
+  },
+  "device.users.fallback": {
+    "defaultMessage": "User #{serial}"
+  },
+  "device.users.foreground": {
+    "defaultMessage": "Foreground"
+  },
+  "device.users.history": {
+    "defaultMessage": "User commands"
+  },
+  "device.users.incomplete": {
+    "defaultMessage": "The latest report was incomplete. This is the last known list."
+  },
+  "device.users.invalid": {
+    "defaultMessage": "Check the name and user serial number, then try again."
+  },
+  "device.users.invalidName": {
+    "defaultMessage": "Use up to 64 characters without control characters."
+  },
+  "device.users.lastActivity": {
+    "defaultMessage": "Last activity"
+  },
+  "device.users.loadFailed": {
+    "defaultMessage": "Couldn’t load the latest user list."
+  },
+  "device.users.name": {
+    "defaultMessage": "User"
+  },
+  "device.users.nameHelp": {
+    "defaultMessage": "Choose a name of up to 64 characters for the new user on this device."
+  },
+  "device.users.noReport": {
+    "defaultMessage": "No user list has been reported. This feature requires a supported Device Owner agent."
+  },
+  "device.users.original": {
+    "defaultMessage": "Created as {name}"
+  },
+  "device.users.owner": {
+    "defaultMessage": "Owner"
+  },
+  "device.users.queued": {
+    "defaultMessage": "User command queued"
+  },
+  "device.users.received": {
+    "defaultMessage": "Received {when}"
+  },
+  "device.users.remove": {
+    "defaultMessage": "Delete user",
+    "description": "DESTRUCTIVE: Removes this Android user and its data."
+  },
+  "device.users.removeCommand": {
+    "defaultMessage": "Delete Android user",
+    "description": "DESTRUCTIVE: Removes a user and all user data."
+  },
+  "device.users.rename": {
+    "defaultMessage": "Edit alias"
+  },
+  "device.users.renamed": {
+    "defaultMessage": "User alias saved"
+  },
+  "device.users.retry": {
+    "defaultMessage": "Retry"
+  },
+  "device.users.safety": {
+    "defaultMessage": "Open this user on the device, return to Owner and sync the device."
+  },
+  "device.users.save": {
+    "defaultMessage": "Save alias"
+  },
+  "device.users.serial": {
+    "defaultMessage": "Serial"
+  },
+  "device.users.session": {
+    "defaultMessage": "Session"
+  },
+  "device.users.stale": {
+    "defaultMessage": "The last user list is over 15 minutes old."
+  },
+  "device.users.stopped": {
+    "defaultMessage": "Stopped"
+  },
+  "device.users.sync": {
+    "defaultMessage": "Use Sync now to refresh the user list before making changes."
+  },
+  "device.users.tab": {
+    "defaultMessage": "Users"
+  },
+  "device.users.target": {
+    "defaultMessage": "{device} · {user} · Serial {serial}"
+  },
+  "device.users.title": {
+    "defaultMessage": "Android users"
+  },
+  "device.users.unavailable": {
+    "defaultMessage": "Sync the device to get a current user list from a supported Device Owner agent."
+  },
+  "device.users.uncertain": {
+    "defaultMessage": "Check Activity before retrying. The command may have been queued."
+  },
+  "device.users.unknown": {
+    "defaultMessage": "Unknown"
+  },
+  "device.users.unsafe": {
+    "defaultMessage": "Android cannot safely remove this user. Return to Owner, sync and check the serial number."
+  },
+  "device.users.wait": {
+    "defaultMessage": "Wait for the current user command to finish."
+  },
+  "device.users.warning": {
+    "defaultMessage": "This permanently deletes all apps and data for this Android user and any profiles inside it. This cannot be undone.",
+    "description": "DESTRUCTIVE: All data for this Android user and nested profiles is lost."
+  },
+  "devices.activity.userAdded": {
+    "defaultMessage": "added an Android user"
+  },
+  "devices.activity.userRemoved": {
+    "defaultMessage": "removed an Android user"
+  },
+  "devices.activity.userStarted": {
+    "defaultMessage": "started an Android user"
+  },
+  "devices.activity.userStopped": {
+    "defaultMessage": "stopped an Android user"
+  },
+  "devices.activity.userSwitched": {
+    "defaultMessage": "switched Android users"
+  },
   "devices.bulk.blocked.configuration": {
     "defaultMessage": "Pick a configuration."
   },
@@ -614,6 +788,45 @@
   },
   "devices.event.launchersUnhidden": {
     "defaultMessage": "Hidden launchers shown again"
+  },
+  "devices.event.userAdded": {
+    "defaultMessage": "Android user added"
+  },
+  "devices.event.userRemoved": {
+    "defaultMessage": "Android user removed"
+  },
+  "devices.event.userSerial": {
+    "defaultMessage": "User serial {serial}"
+  },
+  "devices.event.userStarted": {
+    "defaultMessage": "Android user started"
+  },
+  "devices.event.userStopped": {
+    "defaultMessage": "Android user stopped"
+  },
+  "devices.event.userSwitched": {
+    "defaultMessage": "Android user switched"
+  },
+  "devices.users.count": {
+    "defaultMessage": "Users"
+  },
+  "devices.users.current": {
+    "defaultMessage": "Current user"
+  },
+  "devices.users.includesOwner": {
+    "defaultMessage": "User counts include Owner."
+  },
+  "devices.users.max": {
+    "defaultMessage": "Maximum users"
+  },
+  "devices.users.min": {
+    "defaultMessage": "Minimum users"
+  },
+  "devices.users.range": {
+    "defaultMessage": "Enter a range from 0 to 256, with the minimum first."
+  },
+  "devices.users.search": {
+    "defaultMessage": "Name, number, IMEI, config or user alias"
   },
   "enroll.config.noServerDefault": {
     "defaultMessage": "No server default"

@@ -3,6 +3,7 @@ package com.mdmesh.agent.admin
 import android.app.Application
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
+import android.os.Process
 import android.os.UserManager
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
@@ -13,6 +14,8 @@ import androidx.work.WorkerParameters
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.mdmesh.core.sync.KioskGuardWorker
+import com.mdmesh.core.telemetry.EventLog
+import com.mdmesh.proto.EventType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Before
@@ -57,5 +60,13 @@ class AdminReceiverLockTaskTest {
     @Test fun `leaving lock task queues it too`() {
         AdminReceiver().onLockTaskModeExiting(app, Intent())
         assertEquals(1, queued())
+    }
+
+    @Test fun `switch back to Owner reaches the Activity buffer without touching kiosk`() {
+        AdminReceiver().onUserSwitched(app, Intent(), Process.myUserHandle())
+        val event = EventLog(app).drain().single()
+        assertEquals(EventType.USER_SWITCHED, event.type)
+        assertEquals("serialNumber=0", event.detail)
+        assertEquals(0, queued())
     }
 }

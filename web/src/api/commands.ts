@@ -34,12 +34,18 @@ export interface CommandTemplate {
 }
 
 /** Why a command type isn't sent to several devices at once (isBulkForbidden). */
-export const BULK_FORBIDDEN_TEXT = 'Wipe, passcode reset and app uninstall are sent from the device’s page only.';
+export const BULK_FORBIDDEN_TEXT = 'Wipe, passcode reset, app uninstall and Android user changes are sent from the device’s page only.';
+
+/** Only the dedicated Android user routes validate inventory and confirmation. */
+export function isAndroidUserCommand(type: string): boolean {
+  const command = type.trim().toLowerCase();
+  return command === 'users.create' || command === 'users.remove';
+}
 
 const commandMessages: Record<string, string> = {
   'error.agent.command.wiped': 'The device was wiped, so it takes no more commands.',
   'error.agent.command.noConfiguration': 'The device has no configuration, so there is no configured kiosk to return to.',
-  'error.agent.command.serverOwned': 'The server sends the configuration itself. Use Retry apply on the device page.',
+  'error.agent.command.serverOwned': 'Use Retry apply for configuration or the Users tab for Android user changes on the device page.',
   'error.agent.command.bulkForbidden': BULK_FORBIDDEN_TEXT,
   'error.agent.device.unknown': 'The server has no device with this number. It may have been deleted.',
 };
@@ -54,6 +60,7 @@ export async function queueCommand(
   req: QueueCommandRequest,
   signal?: AbortSignal,
 ): Promise<QueuedCommand> {
+  if (isAndroidUserCommand(req.type)) throw new Error('error.agent.command.serverOwned');
   return apiClient.post<QueuedCommand>(
     `/private/agent/v1/devices/${deviceId}/commands`,
     req,
@@ -126,7 +133,8 @@ export function bulkToast(
 const BULK_FORBIDDEN_TYPES: readonly string[] = ['device.wipe', 'device.passcodereset', 'app.uninstall', 'app.sethidden'];
 
 /** Whether the bulk endpoint refuses this command type, compared as the server compares it (trimmed, any case). */
-export const isBulkForbidden = (type: string): boolean => BULK_FORBIDDEN_TYPES.includes(type.trim().toLowerCase());
+export const isBulkForbidden = (type: string): boolean =>
+  BULK_FORBIDDEN_TYPES.includes(type.trim().toLowerCase()) || isAndroidUserCommand(type);
 
 /**
  * Queue one opaque command for many devices at once (agent-v1 bulk contract):
@@ -139,6 +147,7 @@ export async function bulkQueueCommand(
   req: QueueCommandRequest,
   signal?: AbortSignal,
 ): Promise<BulkCommandResult> {
+  if (isAndroidUserCommand(req.type)) throw new Error('error.agent.command.serverOwned');
   return apiClient.post<BulkCommandResult>(
     '/private/agent/v1/bulk/commands',
     { deviceIds, command: req },

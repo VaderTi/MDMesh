@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.PersistableBundle
+import android.os.UserHandle
 import android.os.UserManager
 import com.mdmesh.agent.StatusActivity
 import com.mdmesh.agent.service.CheckInService
@@ -16,6 +17,9 @@ import com.mdmesh.core.location.LocationPermissions
 import com.mdmesh.core.store.AgentDataStores
 import com.mdmesh.core.sync.CheckInWorker
 import com.mdmesh.core.sync.KioskGuardWorker
+import com.mdmesh.core.telemetry.EventLog
+import com.mdmesh.core.users.AndroidUserEvent
+import com.mdmesh.core.users.AndroidUsers
 import com.mdmesh.devicepolicy.DpmWrites
 
 /**
@@ -26,7 +30,31 @@ import com.mdmesh.devicepolicy.DpmWrites
  * injected graph. The signing certificate of the app that owns this receiver is what
  * the DO binding is tied to — see the release signing note in `app/build.gradle.kts`.
  */
+@Suppress("TooManyFunctions") // DeviceAdminReceiver declares a separate callback for each lifecycle event.
 class AdminReceiver : DeviceAdminReceiver() {
+
+    override fun onUserAdded(context: Context, intent: Intent, user: UserHandle) =
+        userEvent(context, user, AndroidUserEvent.ADDED)
+
+    override fun onUserStarted(context: Context, intent: Intent, user: UserHandle) =
+        userEvent(context, user, AndroidUserEvent.STARTED)
+
+    override fun onUserSwitched(context: Context, intent: Intent, user: UserHandle) =
+        userEvent(context, user, AndroidUserEvent.SWITCHED)
+
+    override fun onUserStopped(context: Context, intent: Intent, user: UserHandle) =
+        userEvent(context, user, AndroidUserEvent.STOPPED)
+
+    override fun onUserRemoved(context: Context, intent: Intent, user: UserHandle) =
+        userEvent(context, user, AndroidUserEvent.REMOVED)
+
+    private fun userEvent(context: Context, user: UserHandle, event: AndroidUserEvent) {
+        // Preserve callback order. Only queuing the check-in needs to wait for disk.
+        val recorded = runCatching {
+            AndroidUsers(context, componentName(context)).observe(event, user, EventLog(context))
+        }.getOrDefault(false)
+        if (recorded) runAsync("reporting Android users") { CheckInWorker.scheduleAfterCurrentOnce(context) }
+    }
 
     override fun onEnabled(context: Context, intent: Intent) {
         super.onEnabled(context, intent)

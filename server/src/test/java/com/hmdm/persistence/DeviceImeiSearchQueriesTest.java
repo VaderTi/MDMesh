@@ -8,13 +8,16 @@ import com.google.inject.Guice;
 import com.google.inject.Injector;
 import com.google.inject.name.Names;
 import com.hmdm.guice.module.PersistenceModule;
+import com.hmdm.persistence.domain.AgentCommand;
 import com.hmdm.persistence.domain.Device;
 import com.hmdm.persistence.domain.DeviceListSortBy;
 import com.hmdm.persistence.domain.DeviceSearchRequest;
 import com.hmdm.persistence.domain.DeviceState;
+import com.hmdm.persistence.mapper.AgentCommandMapper;
 import com.hmdm.persistence.mapper.DeviceMapper;
 import com.hmdm.persistence.mapper.DeviceStateMapper;
 import com.hmdm.rest.json.DeviceLookupItem;
+import com.hmdm.security.Actor;
 import liquibase.Liquibase;
 import liquibase.database.Database;
 import liquibase.database.DatabaseFactory;
@@ -278,6 +281,83 @@ public class DeviceImeiSearchQueriesTest {
         matches(request(c,u,"35988"), d);
         matches(request(c,u,"765432"), d);
         matches(request(c,u,"000000000000000"));
+    }
+
+    @Test
+    public void onlyOneAndroidUserOperationCanBeOpenOnTheDevice() throws Exception {
+        int c = customer();
+        String number = "android-commands-" + c;
+        device(c, number, null, null);
+        String table = schema + ".agentCommand";
+        String insert = "INSERT INTO " + table + " (deviceNumber,type,status,createdAt) VALUES ('" + number + "',";
+        AgentCommandMapper commands = injector.getInstance(AgentCommandMapper.class);
+        AgentCommand command = new AgentCommand();
+        command.setDeviceNumber(number);
+        command.setType("users.create");
+        command.setPayload("{\"name\":\"Work\"}");
+        command.setRequiresCapability("device.androidUsers");
+        command.setAndroidUserApproved(true);
+        command.setCreatedAt(1L);
+        command.setStatus("pending");
+        command.recordActor(Actor.current());
+        commands.insert(command);
+        assertTrue(commands.listPending(number).get(0).isAndroidUserApproved());
+        for (String phase : new String[]{"pending", "delivered"}) {
+            sql("UPDATE " + table + " SET status = '" + phase + "' WHERE deviceNumber = '" + number + "'");
+            try {
+                sql(insert + "'users.remove','pending',2)");
+                fail("must serialize user operations");
+            } catch (java.sql.SQLException expected) {
+                assertTrue(AgentCommandDAO.androidUserCommandBusy(new RuntimeException(expected)));
+            }
+        }
+        sql("UPDATE " + table + " SET status = 'done' WHERE deviceNumber = '" + number + "'",
+                insert + "'users.remove','pending',3)");
+    }
+
+    @Test
+    public void androidUsersSearchCountsAliasesAndRetainsLastCompleteSnapshot() throws Exception {
+        int c = customer(), u = user(c, true);
+        String number = "android-" + c;
+        int id = device(c, number, null, null);
+        int unknown = device(c, "unknown-" + c, null, null);
+        DeviceStateMapper states = injector.getInstance(DeviceStateMapper.class);
+        DeviceState row = new DeviceState();
+        row.setDeviceNumber(number);
+        row.setUpdatedAt(System.currentTimeMillis());
+        row.setAndroidUsersAt(row.getUpdatedAt());
+        row.setAndroidUsersComplete(true);
+        row.setAndroidUsers("{\"users\":[{\"serialNumber\":0},{\"serialNumber\":12,\"sessionState\":\"foreground\"}]}");
+        states.upsert(row);
+        assertEquals(0, states.renameAndroidUser(number, 99, "Other", 0));
+        assertEquals(1, states.renameAndroidUser(number, 12, "Dispatch desk", 0));
+        matches(request(c, u, "PATCH DESK"), id);
+        matches(request(c, user(c, false), "Dispatch"));
+        DeviceSearchRequest q = request(c, u, null);
+        q.setMinAndroidUsers(2);
+        q.setMaxAndroidUsers(2);
+        matches(q, id);
+        q.setMaxAndroidUsers(1);
+        matches(q);
+        assertNull(listed(c, unknown).getAndroidUserCount());
+        Device result = listed(c, id);
+        assertEquals(Integer.valueOf(2), result.getAndroidUserCount());
+        assertEquals(Integer.valueOf(12), result.getAndroidForegroundSerial());
+        assertEquals("Dispatch desk", result.getAndroidForegroundUser());
+        checkIn(number, row.getUpdatedAt() + 1, "{}");
+        assertEquals(Integer.valueOf(2), listed(c, id).getAndroidUserCount());
+        assertNull(listed(c, id).getAndroidForegroundSerial());
+        assertEquals(0, states.renameAndroidUser(number, 12, "Stale", 0));
+        matches(request(c, u, "Dispatch"), id);
+        states.upsert(row);
+        assertEquals("Dispatch desk", listed(c, id).getAndroidForegroundUser());
+        assertEquals(1, states.renameAndroidUser(number, 12, "", 0));
+        matches(request(c, u, "Dispatch"));
+        assertEquals(1, states.renameAndroidUser(number, 12, "Old alias", 0));
+        row.setAndroidUsers("{\"users\":[{\"serialNumber\":0}]}");
+        states.upsert(row);
+        matches(request(c, u, "Old alias"));
+        assertEquals("{}", states.findByDeviceNumber(number).getAndroidUserAliases());
     }
 
     /** A check-in's state, as the check-in stores it: {@code telemetry} null when it sent none or too much. */

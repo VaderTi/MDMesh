@@ -515,6 +515,11 @@ The first report is available after **Devices → Permissions → Scan now**.
 Update the server, then roll out agent 0.7.0 from **Settings → Agent rollout**. Older agents keep working
 ([Agent compatibility](#agent-compatibility)).
 
+For **Devices → Users**, update all server nodes and the console before deploying the protocol 1.22 agent.
+Liquibase adds inventory and alias storage and a limit of one pending or delivered user change per device.
+Wait for a complete check-in from the Device Owner in the system user. Older agents can still check in.
+Existing secondary users can be labelled in the console without ADB or re-enrollment.
+
 From 0.6.x, in this order:
 
 1. Make configuration names unique within each customer (the check is below). Each install type's update stops on

@@ -146,7 +146,7 @@ describe('the device page without extensions', () => {
   it('shows core’s tabs and rail groups as before, the first tab open and no ?tab in the URL', async () => {
     openDevice();
     await screen.findByRole('tab', { name: 'Control' });
-    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Permissions', 'Activity1', 'Location']));
+    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Permissions', 'Users', 'Activity1', 'Location']));
     expect(selectedTab()).toBe('Control');
     expect(railTitles()).toEqual(['Status', 'Location', 'Hardware', 'Management']);
     // Only the last group is marked last.
@@ -279,7 +279,7 @@ describe('core fills the slots like any extension', () => {
     const dropped = (c: Contribution) => (c.slot === 'device.tab' || c.slot === 'device.railGroup') && c.id === 'location';
     const { registry } = createRegistry({ ...CORE_EXTENSION, contributions: CORE_EXTENSION.contributions.filter((c) => !dropped(c)) }, []);
     openDevice({ registry });
-    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Permissions', 'Activity1']));
+    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Permissions', 'Users', 'Activity1']));
     expect(railTitles()).toEqual(['Status', 'Hardware', 'Management']);
     await settled();
   });
@@ -289,7 +289,7 @@ describe('extension tabs and rail groups', () => {
   it('orders them among core’s by ORDER', async () => {
     openDevice({ registry: registryOf(demo) });
     await screen.findByRole('tab', { name: 'Demo' });
-    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Demo', 'Apps', 'Permissions', 'Activity1', 'Location', 'Demo admin']));
+    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Demo', 'Apps', 'Permissions', 'Users', 'Activity1', 'Location', 'Demo admin']));
     expect(railTitles()).toEqual(['Status', 'Location', 'Hardware', 'Demo', 'Management']);
     expect(within(rail()).getByText('Demo agent').closest('div, li, dl')?.textContent).toContain('0.3.7');
     await settled();
@@ -332,7 +332,7 @@ describe('extension tabs and rail groups', () => {
       throw new Error('no icon');
     };
     openDevice({ registry: registryOf(ext('iconic', [tab('iconic', () => 'Iconic body', { label: 'Iconic', icon: BadIcon } as Partial<Contribution>)])) });
-    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Permissions', 'Activity1', 'Location', 'Iconic']));
+    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Permissions', 'Users', 'Activity1', 'Location', 'Iconic']));
     expect(screen.getByRole('tab', { name: 'Iconic' }).querySelector('svg')).toBeNull();
     expect(railTitles()).toEqual(['Status', 'Location', 'Hardware', 'Management']);
     await settled();
@@ -361,7 +361,7 @@ describe('extension tabs and rail groups', () => {
     ]);
     openDevice({ registry: registryOf(broken) });
     await screen.findByRole('tab', { name: 'Counted' });
-    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Permissions', 'Activity1', 'Location', 'Counted', 'Odd']));
+    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Permissions', 'Users', 'Activity1', 'Location', 'Counted', 'Odd']));
     expect(railTitles()).toEqual(['Status', 'Location', 'Hardware', 'Management']);
     expect(within(rail()).getByRole('alert').textContent).toMatch(/The “Broken” extension ran into a problem/);
     await settled();

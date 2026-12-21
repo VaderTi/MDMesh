@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.os.UserManager
 import android.util.Log
 import com.mdmesh.agent.BuildConfig
+import com.mdmesh.agent.UserSetupState
 import com.mdmesh.agent.admin.AdminReceiver
 import com.mdmesh.core.capability.CapabilityCollector
 import com.mdmesh.core.capability.CapabilityDetails
@@ -79,6 +80,8 @@ import com.mdmesh.core.telemetry.IdentityCollector
 import com.mdmesh.core.telemetry.SecurityCollector
 import com.mdmesh.core.telemetry.TelemetryAssembler
 import com.mdmesh.core.telemetry.TelemetrySource
+import com.mdmesh.core.users.AndroidUserCommands
+import com.mdmesh.core.users.AndroidUsers
 import com.mdmesh.proto.AppManagement
 import com.mdmesh.proto.DeviceAction
 import com.mdmesh.proto.EventType
@@ -248,17 +251,18 @@ object AgentModule {
     @Provides
     @Singleton
     fun provideCapabilityCollector(
-        @ApplicationContext context: Context,
         registry: CapabilityRegistry,
         remoteTierDetector: RemoteControlTierDetector,
         oemAdapter: OemAdapter,
         handle: DpmHandle,
+        androidUsers: AndroidUsers,
     ): CapabilityCollector {
+        val packageName = handle.admin.packageName
         return CapabilityCollector(
-            agent = AgentIdentity(BuildConfig.VERSION_NAME, context.packageName),
+            agent = AgentIdentity(BuildConfig.VERSION_NAME, packageName),
             // A lambda, not a value: this collector is a @Singleton and Device-Owner status only
             // flips to true partway through provisioning — see CapabilityCollector.collect().
-            isDeviceOwner = { handle.dpm.isDeviceOwnerApp(context.packageName) },
+            isDeviceOwner = { handle.dpm.isDeviceOwnerApp(packageName) },
             policyKeys = registry::supportedPolicyKeys,
             remoteControl = remoteTierDetector::capability,
             oem = oemAdapter::capability,
@@ -267,11 +271,12 @@ object AgentModule {
             details = CapabilityDetails(
                 deviceOwnerAppManagementKeys = AppManagement.DEVICE_OWNER_KEYS,
                 perUserPackageAccessKeys = {
-                    val isOwner = handle.dpm.isDeviceOwnerApp(context.packageName) ||
-                        handle.dpm.isProfileOwnerApp(context.packageName)
+                    val isOwner = handle.dpm.isDeviceOwnerApp(packageName) ||
+                        handle.dpm.isProfileOwnerApp(packageName)
                     if (isOwner) listOf(PackageSuspension.CAPABILITY) else emptyList()
                 },
                 deviceActionKeys = DeviceAction.ADVERTISED_KEYS,
+                androidUsersAvailable = androidUsers::available,
             ),
         )
     }
@@ -300,14 +305,42 @@ object AgentModule {
         identity: IdentityCollector,
         dynamic: DynamicStateCollector,
         security: SecurityCollector,
+        androidUsers: AndroidUsers,
     ): TelemetrySource = TelemetryAssembler(
         hardware = { deviceInfo.collect() },
         identity = { identity.collect() },
         dynamic = { dynamic.collect() },
         security = { security.collect() },
+        androidUsers = androidUsers::snapshot,
+    )
+
+    @Provides
+    @Singleton
+    fun provideAndroidUsers(@ApplicationContext context: Context, handle: DpmHandle): AndroidUsers =
+        AndroidUsers(context, handle.admin)
+
+    @Provides
+    @Singleton
+    fun provideAndroidUserCommands(
+        @ApplicationContext context: Context,
+        users: AndroidUsers,
+        pending: PendingResults,
+    ): AndroidUserCommands = AndroidUserCommands(
+        users, context.getSharedPreferences("mdm_user_commands", Context.MODE_PRIVATE),
+        { UserSetupState.isPending(context) }, pending::addNow,
     )
 
     // --- Command handlers (multibound). Add a command == add one @IntoSet provider. ---
+
+    @Provides
+    @IntoSet
+    fun provideCreateUserHandler(commands: AndroidUserCommands): CommandHandler =
+        commands.handler(DeviceAction.USERS_CREATE)
+
+    @Provides
+    @IntoSet
+    fun provideRemoveUserHandler(commands: AndroidUserCommands): CommandHandler =
+        commands.handler(DeviceAction.USERS_REMOVE)
 
     @Provides
     @IntoSet

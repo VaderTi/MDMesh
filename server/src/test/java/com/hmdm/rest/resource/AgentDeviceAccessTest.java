@@ -2,6 +2,7 @@ package com.hmdm.rest.resource;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hmdm.rest.resource.support.AndroidUsers;
 import com.google.inject.Guice;
 import com.hmdm.extension.ConfigurationExtensionValidator;
 import com.hmdm.extension.DesiredConfigContributor;
@@ -80,6 +81,7 @@ public class AgentDeviceAccessTest {
     private boolean socketOpen;
     private FakeMapper<DeviceMapper> deviceMapper;
     private AgentAdminResource resource;
+    private DeviceState androidState;
     private RolloutResource rollouts;
     private Map<Class<?>, Object> deps;
     private int configurationReads;
@@ -175,11 +177,16 @@ public class AgentDeviceAccessTest {
                 return true;
             }
             @Override public DeviceState getState(String n) {
+                if (androidState != null) return androidState;
                 if (noState) return null;
                 DeviceState state = new DeviceState();
                 state.setAppliedConfigRevision(stateApplied);
                 state.setPowerMode(statePowerMode);
                 return state;
+            }
+            @Override public boolean renameAndroidUser(String number, int serial, String alias, long since) {
+                sideEffects.add("rename " + number + "/" + serial + " " + alias);
+                return true;
             }
             @Override public List listEvents(String n, long s, int l) { return new ArrayList<>(); }
             @Override public List<AgentCommand> listHistory(String n, long s, int l) { return history; }
@@ -421,6 +428,11 @@ public class AgentDeviceAccessTest {
     }
 
     private Map<String, Supplier<Response>> perDeviceRoutes(String number) {
+        deviceCapabilities = "{\"device\":[\"androidUsers\"]}";
+        androidState = new DeviceState();
+        androidState.setAndroidUsers("{\"users\":[{\"serialNumber\":0,\"type\":\"owner\"}]}");
+        androidState.setAndroidUsersAt(System.currentTimeMillis());
+        androidState.setAndroidUsersComplete(true);
         Map<String, Supplier<Response>> routes = new HashMap<>();
         AgentCommand cmd = new AgentCommand();
         cmd.setType("device.lock");
@@ -429,6 +441,9 @@ public class AgentDeviceAccessTest {
         routes.put("state", () -> resource.getState(number));
         routes.put("configStatus", () -> resource.getConfigStatus(number));
         routes.put("telemetry", () -> resource.getTelemetry(number));
+        routes.put("androidUsers", () -> resource.androidUsers(number));
+        routes.put("androidUserChange", () -> resource.changeAndroidUser(number, "rename",
+                new ObjectMapper().createObjectNode().put("serialNumber", 0).put("alias", "Owner desk")));
         routes.put("events", () -> resource.listEvents(number, null, null));
         routes.put("commands", () -> resource.listCommands(number, null));
         routes.put("locations", () -> resource.listLocations(number, null));
@@ -466,6 +481,54 @@ public class AgentDeviceAccessTest {
         // No state row yet (a device that never reported): no mode, as before.
         noState = true;
         assertEquals(Collections.singletonMap("connected", false), resource.forceSync(VISIBLE).getData());
+    }
+
+    @Test
+    public void androidUsersUseDedicatedSingleDeviceRoutesOnly() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        JsonNode vector = json.readTree(new java.io.File("../proto/vectors/android-users.json"));
+        for (String type : Arrays.asList(" users.CREATE ", "USERS.remove", "users.remove")) {
+            AgentCommand cmd = new AgentCommand();
+            cmd.setType(type);
+            assertEquals("error.agent.command.serverOwned", resource.queueCommand(VISIBLE, cmd).getMessage());
+            assertEquals("error.agent.command.serverOwned", bulk(cmd, VISIBLE_ID).getMessage());
+        }
+        JsonNode remove = vector.get("remove");
+        assertEquals(AndroidUsers.UNAVAILABLE, resource.changeAndroidUser(VISIBLE, "remove", remove).getMessage());
+        deviceCapabilities = "{\"device\":[\"androidUsers\"]}";
+        androidState = new DeviceState();
+        androidState.setAndroidUsers(AndroidUsers.snapshot(vector).toString());
+        androidState.setAndroidUsersComplete(true);
+        androidState.setAndroidUsersAt(1L);
+        assertEquals(AndroidUsers.UNAVAILABLE, resource.changeAndroidUser(VISIBLE, "remove", remove).getMessage());
+        androidState.setAndroidUsersAt(System.currentTimeMillis());
+        androidState.setAndroidUserAliases("{\"12\":\"Desk\"}");
+        JsonNode report = (JsonNode) resource.androidUsers(VISIBLE).getData();
+        assertEquals("Desk", report.path("users").get(1).path("alias").asText());
+        for (int serial : new int[]{0, -1, 13}) {
+            JsonNode bad = json.createObjectNode().put("serialNumber", serial).put("confirmSerialNumber", serial);
+            assertEquals(AndroidUsers.UNSAFE, resource.changeAndroidUser(VISIBLE, "remove", bad).getMessage());
+        }
+        JsonNode alias = json.createObjectNode().put("serialNumber", 12).put("alias", " Desk ");
+        login(Fakes.user(9, CUSTOMER, "devices"));
+        for (String op : Arrays.asList("remove", "rename", "create")) {
+            assertEquals("error.permission.denied", resource.changeAndroidUser(VISIBLE, op, alias).getMessage());
+        }
+        assertTrue(sideEffects.isEmpty());
+        login(false);
+        assertEquals(Response.ResponseStatus.OK, resource.changeAndroidUser(VISIBLE, "rename", alias).getStatus());
+        assertEquals("rename " + VISIBLE + "/12 Desk", sideEffects.get(0));
+        for (String op : Arrays.asList("create", "remove")) {
+            Response response = resource.changeAndroidUser(VISIBLE, op, vector.get(op));
+            assertEquals(Response.ResponseStatus.OK, response.getStatus());
+            AgentCommand queued = inserted.get(inserted.size() - 1);
+            assertEquals("users." + op, queued.getType());
+            assertEquals(AndroidUsers.CAPABILITY, queued.getRequiresCapability());
+            assertTrue(queued.isAndroidUserApproved());
+            assertEquals(vector.get(op), json.readTree(queued.getPayload()));
+        }
+        devices.get(VISIBLE).setWipedAt(1L);
+        assertEquals("error.agent.command.wiped", resource.changeAndroidUser(VISIBLE, "remove", remove).getMessage());
     }
 
     private final List<AgentCommand> inserted = new ArrayList<>();
@@ -647,7 +710,10 @@ public class AgentDeviceAccessTest {
     @Test
     public void theConfiguredFlagIsNeitherReadFromNorWrittenToJson() throws Exception {
         ObjectMapper m = new ObjectMapper();
-        AgentCommand body = m.readValue("{\"type\":\"kiosk.enter\",\"configured\":true}", AgentCommand.class);
+        AgentCommand body = m.readValue("{\"type\":\"kiosk.enter\",\"configured\":true,\"androidUserApproved\":true}", AgentCommand.class);
+        assertFalse(body.isAndroidUserApproved());
+        body.setAndroidUserApproved(true);
+        assertFalse(m.writeValueAsString(body).contains("androidUserApproved"));
         assertFalse(body.isConfigured());
         body.setConfigured(true);
         assertFalse(m.writeValueAsString(body).contains("configured"));
@@ -749,7 +815,7 @@ public class AgentDeviceAccessTest {
         devices.get(VISIBLE).setWipedAt(1000L);
         socketOpen = true;
         Map<String, Supplier<Response>> routes = perDeviceRoutes(VISIBLE);
-        for (String name : new String[]{"queueCommand", "syncApps", "retryConfig"}) {
+        for (String name : new String[]{"queueCommand", "syncApps", "retryConfig", "androidUserChange"}) {
             Response r = routes.get(name).get();
             assertEquals(name, Response.ResponseStatus.ERROR, r.getStatus());
             assertEquals(name, "error.agent.command.wiped", r.getMessage());

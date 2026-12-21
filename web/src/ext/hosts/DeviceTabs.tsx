@@ -1,4 +1,5 @@
 import { createElement, startTransition, useCallback, useEffect, useOptimistic } from 'react';
+import { useIntl } from 'react-intl';
 import { useLocation, useNavigate, useSearchParams, type Path } from 'react-router';
 import { TabPanel, Tabs } from '../../ui/Tabs';
 import { ExtensionBoundary } from '../ExtensionBoundary';
@@ -93,7 +94,8 @@ function countOf(entry: SlotEntry<DeviceTabContribution>, device: DeviceContextV
 }
 
 /** The strip's items; counts come with the device. */
-function tabItems(tabs: DeviceTabsState['tabs'], device?: DeviceContextValue) {
+function useTabItems(tabs: DeviceTabsState['tabs'], device?: DeviceContextValue) {
+  const intl = useIntl();
   return tabs.map((entry) => {
     const { id, label, icon: Icon } = entry.contribution;
     // The icon renders in the core tab strip: in its own boundary, so a bad one costs only the icon.
@@ -102,7 +104,8 @@ function tabItems(tabs: DeviceTabsState['tabs'], device?: DeviceContextValue) {
         <Icon />
       </ExtensionBoundary>
     ) : undefined;
-    return { key: id, label, icon, count: device ? countOf(entry, device) : undefined };
+    const title = entry.key === 'core/users' ? intl.formatMessage({ id: 'device.users.tab', defaultMessage: 'Users' }) : label;
+    return { key: id, label: title, icon, count: device ? countOf(entry, device) : undefined };
   });
 }
 
@@ -115,7 +118,7 @@ const TABS_LABEL = 'Device sections';
 export function DeviceTabsLoading({ tabs, active, idBase }: DeviceTabsState & { idBase: string }) {
   return (
     <div inert aria-hidden="true">
-      <Tabs items={tabItems(tabs)} value={active ?? ''} onChange={() => {}} aria-label={TABS_LABEL} idBase={idBase} />
+      <Tabs items={useTabItems(tabs)} value={active ?? ''} onChange={() => {}} aria-label={TABS_LABEL} idBase={idBase} />
     </div>
   );
 }
@@ -123,7 +126,7 @@ export function DeviceTabsLoading({ tabs, active, idBase }: DeviceTabsState & { 
 /** The tab strip and the open tab's body, in its own error boundary (reset per device and per tab). */
 export function DeviceTabs({ tabs, active, select, idBase }: DeviceTabsState & { idBase: string }) {
   const device = useDevice();
-  const items = tabItems(tabs, device);
+  const items = useTabItems(tabs, device);
   const open = tabs.find((e) => e.contribution.id === active);
   return (
     <>

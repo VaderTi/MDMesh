@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   searchDevices,
   type DeviceView,
+  type DeviceSearchRequest,
   type ConfigurationLookup,
 } from '../api/devices';
 import { ApiError } from '../api/client';
 import { apiErrorText } from '../api/errorText';
+
+export type AndroidUserRange = Pick<DeviceSearchRequest, 'minAndroidUsers' | 'maxAndroidUsers'>;
 
 export interface DevicesState {
   devices: DeviceView[];
@@ -18,7 +21,7 @@ export interface DevicesState {
   /** The search value the shown list answers (the latest request's, once its answer is in). */
   query: string;
   /** Loads the list for `value`; an answer that arrives after a newer request's is dropped. */
-  reload: (value?: string) => Promise<void>;
+  reload: (value?: string, range?: AndroidUserRange) => Promise<void>;
 }
 
 /** The generic load failure (no reason known): ErrorState says "Couldn't load …" without repeating it. */
@@ -52,12 +55,12 @@ export function useDevices(
   useEffect(() => () => void (seq.current += 1), []);
 
   const reload = useCallback(
-    async (value = '') => {
+    async (value = '', range: AndroidUserRange = {}) => {
       const mine = ++seq.current;
       setLoading(true);
       setError(null);
       try {
-        const res = await searchDevices({ value, pageSize });
+        const res = await searchDevices({ value, pageSize, ...range });
         if (mine !== seq.current) return;
         setDevices(res.devices?.items ?? []);
         setTotal(res.devices?.totalItemsCount ?? 0);

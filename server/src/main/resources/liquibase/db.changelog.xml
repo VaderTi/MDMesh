@@ -3502,4 +3502,27 @@
         <rollback>ALTER TABLE agentCommand DROP COLUMN permissionReport;</rollback>
     </changeSet>
 
+    <changeSet id="26.12.21-device-android-users" author="mdmesh" context="common">
+        <comment>Keep the last complete Android user inventory per enrollment. Only the console writes aliases.</comment>
+        <sql>
+            ALTER TABLE device_state
+                ADD COLUMN androidUsers JSONB,
+                ADD COLUMN androidUsersAt BIGINT,
+                ADD COLUMN androidUsersComplete BOOLEAN NOT NULL DEFAULT FALSE,
+                ADD COLUMN androidUserAliases JSONB NOT NULL DEFAULT '{}'::jsonb;
+            ALTER TABLE agentCommand ADD COLUMN androidUserApproved BOOLEAN NOT NULL DEFAULT FALSE;
+            UPDATE agentCommand SET status = 'failed', completedAt = (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT,
+                detail = 'User command predates inventory checks'
+                WHERE type IN ('users.create', 'users.remove') AND status IN ('pending', 'delivered');
+            CREATE UNIQUE INDEX agentcommand_one_open_android_user ON agentCommand (deviceNumber)
+                WHERE type IN ('users.create', 'users.remove') AND status IN ('pending', 'delivered');
+        </sql>
+        <rollback>
+            DROP INDEX agentcommand_one_open_android_user;
+            ALTER TABLE agentCommand DROP COLUMN androidUserApproved;
+            ALTER TABLE device_state DROP COLUMN androidUsers, DROP COLUMN androidUsersAt,
+                DROP COLUMN androidUsersComplete, DROP COLUMN androidUserAliases;
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

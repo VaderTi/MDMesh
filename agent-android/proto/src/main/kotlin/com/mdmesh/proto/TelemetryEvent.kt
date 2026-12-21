@@ -20,6 +20,13 @@ object EventType {
     const val LOW_BATTERY = "lowBattery"
     const val ENROLLED = "enrolled"
 
+    /** Android user lifecycle events. Detail: serialNumber=<serial or unknown>. */
+    const val USER_ADDED = "android_user_added"
+    const val USER_STARTED = "android_user_started"
+    const val USER_SWITCHED = "android_user_switched"
+    const val USER_STOPPED = "android_user_stopped"
+    const val USER_REMOVED = "android_user_removed"
+
     /**
      * A store the storage damaged was recovered; detail "<store> from <mirror|configuration|lock task|empty>" (#220).
      */

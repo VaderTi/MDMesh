@@ -16,6 +16,9 @@ interface CommandHandler {
     /** The single command type this handler services, e.g. `device.lock`. */
     val type: String
 
+    /** A handler with its own durable guard replays the original outcome on duplicate delivery. */
+    val persistsResult: Boolean get() = false
+
     suspend fun handle(command: CommandEnvelope): CommandResult
 
     /**

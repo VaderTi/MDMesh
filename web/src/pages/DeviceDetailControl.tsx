@@ -911,7 +911,7 @@ export function CommandsCard({
         return (
           <>
             <span className="v2-device-cmds__name" title={c.type}>
-              {commandName(c.type)}
+              {commandName(c.type, intl)}
             </span>{' '}
             <span className="v2-device-cmds__by">· {commandByLabel(intl, commandBy(c))}</span>
             {detail ? (

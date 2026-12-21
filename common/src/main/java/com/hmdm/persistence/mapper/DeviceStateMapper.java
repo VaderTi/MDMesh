@@ -13,10 +13,12 @@ import org.apache.ibatis.annotations.Update;
 public interface DeviceStateMapper {
 
     @Insert({"INSERT INTO device_state " +
-            "(deviceNumber, battery, charging, locked, kioskActive, androidRelease, lastBootAt, updatedAt, agentVersion, powerMode, telemetry, telemetryAt, reportedImeis, appliedConfigRevision, appliedConfigAt) " +
+            "(deviceNumber, battery, charging, locked, kioskActive, androidRelease, lastBootAt, updatedAt, agentVersion, powerMode, telemetry, telemetryAt, " +
+            "androidUsers, androidUsersAt, androidUsersComplete, reportedImeis, appliedConfigRevision, appliedConfigAt) " +
             "VALUES (#{deviceNumber}, #{battery}, #{charging}, #{locked}, #{kioskActive}, " +
             "#{androidRelease}, #{lastBootAt}, #{updatedAt}, #{agentVersion}, #{powerMode}, #{telemetry}, " +
             "CASE WHEN CAST(#{telemetry} AS TEXT) IS NULL THEN NULL ELSE CAST(#{updatedAt} AS BIGINT) END, " +
+            "CAST(#{androidUsers} AS jsonb), #{androidUsersAt}, #{androidUsersComplete}, " +
             "#{reportedImeis,jdbcType=ARRAY,typeHandler=org.apache.ibatis.type.ArrayTypeHandler}, #{appliedConfigRevision}, #{appliedConfigAt}) " +
             "ON CONFLICT (deviceNumber) DO UPDATE SET " +
             "battery = EXCLUDED.battery, charging = EXCLUDED.charging, locked = EXCLUDED.locked, " +
@@ -30,6 +32,14 @@ public interface DeviceStateMapper {
             // none looks here like a check-in without a snapshot, so the stored IMEIs stay. Stored telemetry without
             // IMEIs clears them.
             "telemetry = COALESCE(EXCLUDED.telemetry, device_state.telemetry), " +
+            // Only a complete snapshot may replace the inventory or retire a console alias.
+            "androidUsers = COALESCE(EXCLUDED.androidUsers, device_state.androidUsers), " +
+            "androidUsersAt = COALESCE(EXCLUDED.androidUsersAt, device_state.androidUsersAt), " +
+            "androidUsersComplete = EXCLUDED.androidUsersComplete, " +
+            "androidUserAliases = CASE WHEN EXCLUDED.androidUsers IS NULL OR device_state.androidUserAliases = '{}'::jsonb " +
+            "THEN device_state.androidUserAliases ELSE COALESCE((SELECT jsonb_object_agg(a.key, a.value) " +
+            "FROM jsonb_each_text(device_state.androidUserAliases) a JOIN jsonb_array_elements(EXCLUDED.androidUsers -> 'users') u " +
+            "ON u ->> 'serialNumber' = a.key), '{}'::jsonb) END, " +
             "telemetryAt = CASE WHEN EXCLUDED.telemetry IS NOT NULL THEN EXCLUDED.updatedAt " +
             "                   WHEN device_state.telemetry IS NULL THEN NULL " +
             "                   ELSE COALESCE(device_state.telemetryAt, device_state.updatedAt) END, " +
@@ -42,9 +52,19 @@ public interface DeviceStateMapper {
             "                       ELSE COALESCE(device_state.appliedConfigAt, EXCLUDED.updatedAt) END"})
     void upsert(DeviceState state);
 
-    @Select({"SELECT deviceNumber, battery, charging, locked, kioskActive, androidRelease, lastBootAt, updatedAt, agentVersion, powerMode, telemetry, telemetryAt, appliedConfigRevision, appliedConfigAt, configAgentVersion, appsRevision, kioskGeneration, kioskReturnGeneration " +
+    @Select({"SELECT deviceNumber, battery, charging, locked, kioskActive, androidRelease, lastBootAt, updatedAt, agentVersion, powerMode, telemetry, telemetryAt, appliedConfigRevision, appliedConfigAt, configAgentVersion, appsRevision, kioskGeneration, kioskReturnGeneration, " +
+            "androidUsers::text AS androidUsers, androidUsersAt, androidUsersComplete, androidUserAliases::text AS androidUserAliases " +
             "FROM device_state WHERE deviceNumber = #{deviceNumber}"})
     DeviceState findByDeviceNumber(@Param("deviceNumber") String deviceNumber);
+
+    @Update("UPDATE device_state SET androidUserAliases = CASE WHEN #{alias} = '' " +
+            "THEN androidUserAliases - CAST(#{serial} AS text) " +
+            "ELSE androidUserAliases || jsonb_build_object(CAST(#{serial} AS text), CAST(#{alias} AS text)) END " +
+            "WHERE deviceNumber = #{number} AND androidUsersComplete AND androidUsersAt >= #{since} " +
+            "AND EXISTS (SELECT 1 FROM jsonb_array_elements(androidUsers -> 'users') u " +
+            "WHERE u ->> 'serialNumber' = CAST(#{serial} AS text))")
+    int renameAndroidUser(@Param("number") String number, @Param("serial") int serial, @Param("alias") String alias,
+                          @Param("since") long since);
 
     /** Advance the server-owned kiosk order, invalidate earlier local-return evidence, stamp it on the command. */
     @Update({"WITH g AS (INSERT INTO device_state (deviceNumber, updatedAt, kioskGeneration) " +

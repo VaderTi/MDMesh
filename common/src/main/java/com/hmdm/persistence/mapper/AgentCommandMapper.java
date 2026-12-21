@@ -59,10 +59,10 @@ public interface AgentCommandMapper {
                            @Param("since") long since, @Param("now") long now);
 
     @Insert({"INSERT INTO agentCommand (deviceNumber, type, payload, requiresCapability, status, createdAt, deliveredAt, " +
-            "completedAt, detail, agentVersion, origin, createdBy, createdByLogin, createdAs, configured) " +
+            "completedAt, detail, agentVersion, origin, createdBy, createdByLogin, createdAs, configured, androidUserApproved) " +
             "VALUES (#{deviceNumber}, #{type}, #{payload}, #{requiresCapability}, #{status}, #{createdAt}, #{deliveredAt}, " +
             "#{completedAt}, #{detail}, #{agentVersion}, #{origin}, #{createdBy}, #{createdByLogin}, #{createdAs}, " +
-            "#{configured})"})
+            "#{configured}, #{androidUserApproved})"})
     @SelectKey(statement = "SELECT currval('agentcommand_id_seq')", keyColumn = "id", keyProperty = "id",
             before = false, resultType = int.class)
     void insert(AgentCommand command);

@@ -4,6 +4,7 @@
  * https://h-mdm.com
  *
  * Copyright (C) 2019 Headwind Solutions LLC (http://h-sms.com)
+ * Modified by the MDMesh contributors.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -42,6 +43,11 @@ public class DeviceSearchRequest implements Serializable {
 
     @ApiModelProperty("An ID of a configuration to search devices for")
     private Integer configurationId;
+
+    @lombok.Getter @lombok.Setter
+    private Integer minAndroidUsers;
+    @lombok.Getter @lombok.Setter
+    private Integer maxAndroidUsers;
 
     @ApiModelProperty(hidden = true)
     private int customerId;

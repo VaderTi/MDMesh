@@ -113,6 +113,13 @@ public class Device implements CustomerData, Serializable {
     @JsonIgnore
     private String[] reportedImeis;
 
+    @JsonIgnore @lombok.Getter @lombok.Setter
+    private Integer androidUserCount;
+    @JsonIgnore @lombok.Getter @lombok.Setter
+    private Integer androidForegroundSerial;
+    @JsonIgnore @lombok.Getter @lombok.Setter
+    private String androidForegroundUser;
+
     public Device() {
     }
 

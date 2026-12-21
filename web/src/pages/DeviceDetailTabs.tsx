@@ -31,6 +31,7 @@ import {
   IconPulse,
   IconSync,
   IconTrash,
+  IconUsers,
   Grid,
   GridCell,
   KeyValueList,
@@ -343,6 +344,7 @@ export function TelemetryTab({ telemetry, loaded, reportedAt, waitsForSetup }: {
    =============================================================================================================== */
 
 export function EventIcon({ type }: { type: string }) {
+  if (type.startsWith('android_user_')) return <IconUsers size={15} />;
   switch (type) {
     case 'boot':
       return <IconPower size={15} />;
@@ -406,7 +408,7 @@ export function ActivityTab({
         ) : events.length ? (
           <ActivityList aria-label="Device events">
             {events.map((e) => {
-              const detail = eventDetail(e, { commands });
+              const detail = eventDetail(e, { commands, intl });
               return (
                 <ActivityRow
                   key={e.id}

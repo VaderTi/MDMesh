@@ -69,3 +69,38 @@ describe.each(['manual', 'legacy', 'current'] as const)('device search by %s IME
     expect(main().queryByText('Office')).toBeNull();
   });
 });
+
+it('searches by Android aliases and sends inclusive user counts to the server even beyond the loaded page', async () => {
+  const first = { id: 1, number: 'A', description: 'Reception', androidUserCount: 2, androidForegroundUser: 'Driver' };
+  const other = { id: 2, number: 'B', description: 'Warehouse', androidUserCount: 4, androidForegroundSerial: 12 };
+  const remote = { id: 3, number: 'C', description: 'Remote', androidUserCount: 2, androidForegroundSerial: 0 };
+  const fetch = stubApi((url, init) => {
+    if (url.endsWith('/devices/search')) {
+      const { value, minAndroidUsers } = JSON.parse(String(init?.body));
+      const items = value ? [first, remote] : minAndroidUsers ? [first] : [first, other];
+      return { devices: { items, totalItemsCount: items.length } };
+    }
+    return url.endsWith('/configurations/search') ? [] : null;
+  });
+  renderInConsole(<AppRoutes />, { path: '/devices' });
+  await main().findByText('Driver');
+  expect(main().getByText('User #12')).toBeTruthy();
+  fireEvent.click(main().getByRole('button', { name: 'Filter' }));
+  const filters = within(await screen.findByRole('dialog', { name: 'Filters' }));
+  fireEvent.change(filters.getByLabelText('Minimum users'), { target: { value: '2' } });
+  fireEvent.change(filters.getByLabelText('Maximum users'), { target: { value: '1' } });
+  expect(filters.getByRole('alert')).toBeTruthy();
+  fireEvent.change(filters.getByLabelText('Maximum users'), { target: { value: '2' } });
+  expect(main().getByText('Reception')).toBeTruthy();
+  expect(main().queryByText('Warehouse')).toBeNull();
+  fireEvent.keyDown(filters.getByLabelText('Maximum users'), { key: 'Escape' });
+  fireEvent.change(main().getByRole('searchbox', { name: 'Search devices' }), { target: { value: ' Driver ' } });
+  expect(main().getByText('Reception')).toBeTruthy();
+  await main().findByText('Remote');
+  await settled();
+  expect(main().getByText('Owner')).toBeTruthy();
+  const searches = fetch.mock.calls.filter(([url]) => String(url).endsWith('/devices/search'))
+    .map(([, init]) => JSON.parse(String(init?.body)));
+  expect(searches[searches.length - 1]).toMatchObject({ value: 'Driver', minAndroidUsers: 2, maxAndroidUsers: 2 });
+  expect(searches.some((q) => q.maxAndroidUsers === 1)).toBe(false);
+});

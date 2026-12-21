@@ -202,6 +202,9 @@ export interface DeviceView {
     publicIp?: string;
     serial?: string;
     androidVersion?: string;
+    androidUserCount?: number;
+    androidForegroundUser?: string;
+    androidForegroundSerial?: number;
     enrollTime?: number;
     mdmMode?: boolean;
     kioskMode?: boolean;
@@ -243,6 +246,7 @@ export declare const ORDER: Readonly<{
         telemetry: 200;
         apps: 300;
         permissions: 350;
+        users: 375;
         activity: 400;
         location: 500;
     }>;
@@ -286,6 +290,8 @@ export declare const ORDER: Readonly<{
         status: 200;
         configuration: 300;
         android: 400;
+        androidUserCount: 420;
+        androidForegroundUser: 440;
         lastSeen: 500;
     }>;
     appsColumn: Readonly<{

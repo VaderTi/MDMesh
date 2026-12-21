@@ -15,6 +15,7 @@ export const ORDER = Object.freeze({
     telemetry: 200,
     apps: 300,
     permissions: 350,
+    users: 375,
     activity: 400,
     location: 500,
   }),
@@ -62,6 +63,8 @@ export const ORDER = Object.freeze({
     status: 200,
     configuration: 300,
     android: 400,
+    androidUserCount: 420,
+    androidForegroundUser: 440,
     lastSeen: 500,
   }),
   /** Core's Apps library columns are the page's own (pages/AppsLibrary.tsx); these are their places. Actions stays last. */

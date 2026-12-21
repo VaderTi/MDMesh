@@ -16,6 +16,15 @@ public class DeviceState implements Serializable {
     private String agentVersion;
     private String powerMode;
     private String telemetry;
+    /** Last complete inventory, its receipt time and local console names. Read via the scoped Android users route. */
+    @com.fasterxml.jackson.annotation.JsonIgnore @lombok.Getter @lombok.Setter
+    private String androidUsers;
+    @com.fasterxml.jackson.annotation.JsonIgnore @lombok.Getter @lombok.Setter
+    private Long androidUsersAt;
+    @com.fasterxml.jackson.annotation.JsonIgnore @lombok.Getter @lombok.Setter
+    private boolean androidUsersComplete;
+    @com.fasterxml.jackson.annotation.JsonIgnore @lombok.Getter @lombok.Setter
+    private String androidUserAliases;
     /** When {@link #telemetry} was reported: a check-in without telemetry keeps the last one, so this can be older. */
     private Long telemetryAt;
     /**

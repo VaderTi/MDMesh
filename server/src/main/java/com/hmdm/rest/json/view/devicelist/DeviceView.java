@@ -207,6 +207,10 @@ public class DeviceView {
         return device.getReportedImeis();
     }
 
+    public Integer getAndroidUserCount() { return device.getAndroidUserCount(); }
+    public Integer getAndroidForegroundSerial() { return device.getAndroidForegroundSerial(); }
+    public String getAndroidForegroundUser() { return device.getAndroidForegroundUser(); }
+
     @ApiModelProperty("An info on device state submitted by device to MDM server")
     public DeviceInfoView getInfo() {
         return deviceInfo;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError, UNREACHABLE } from './client';
-import { commandErrorText, isBulkForbidden, mayHaveBeenQueued } from './commands';
+import { bulkQueueCommand, commandErrorText, isBulkForbidden, mayHaveBeenQueued, queueCommand } from './commands';
 
 describe('isBulkForbidden', () => {
   it('refuses what the server refuses in bulk, in any case', () => {
@@ -13,6 +13,12 @@ describe('isBulkForbidden', () => {
     for (const type of ['device.lock', 'device.reboot', 'kiosk.enter', 'kiosk.exit', 'app.install', 'apps.scan']) {
       expect(isBulkForbidden(type)).toBe(false);
     }
+  });
+
+  it.each(['users.create', ' Users.Remove '])('blocks %s through generic and bulk routes', async (type) => {
+    expect(isBulkForbidden(type)).toBe(true);
+    await expect(queueCommand('a', { type })).rejects.toThrow('error.agent.command.serverOwned');
+    await expect(bulkQueueCommand([1], { type })).rejects.toThrow('error.agent.command.serverOwned');
   });
 });
 
@@ -29,10 +35,10 @@ describe('commandErrorText', () => {
       'The device has no configuration, so there is no configured kiosk to return to.',
     );
     expect(text('error.agent.command.serverOwned')).toBe(
-      'The server sends the configuration itself. Use Retry apply on the device page.',
+      'Use Retry apply for configuration or the Users tab for Android user changes on the device page.',
     );
     expect(text('error.agent.command.bulkForbidden')).toBe(
-      'Wipe, passcode reset and app uninstall are sent from the device’s page only.',
+      'Wipe, passcode reset, app uninstall and Android user changes are sent from the device’s page only.',
     );
     expect(text('error.agent.device.unknown')).toBe('The server has no device with this number. It may have been deleted.');
   });

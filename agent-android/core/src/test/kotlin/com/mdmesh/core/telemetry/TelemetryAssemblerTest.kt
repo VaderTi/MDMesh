@@ -21,6 +21,7 @@ class TelemetryAssemblerTest {
             identity = { error("no perm") },
             dynamic = { dyn() },
             security = { error("boom") },
+            androidUsers = { error("unavailable") },
         )
         val snap = a.snapshot()
         assertNotNull(snap)
@@ -28,6 +29,7 @@ class TelemetryAssemblerTest {
         assertNull(snap.hardware)
         assertNull(snap.identity)
         assertNull(snap.security)
+        assertNull(snap.androidUsers)
     }
 
     @Test fun includesSecurityWhenAvailable() = runTest {

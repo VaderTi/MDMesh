@@ -661,6 +661,7 @@ function RecentActivity({
   unknown?: boolean;
 }) {
   const [filter, setFilter] = useState<ActivityFilter>('all');
+  const intl = useIntl();
   const rows = (activity ?? [])
     .filter((a) =>
       filter === 'all' ? true : filter === 'commands' ? a.ev.type === 'commandResult' : a.ev.type !== 'commandResult',
@@ -687,7 +688,7 @@ function RecentActivity({
     body = (
       <ActivityList aria-label="Recent activity">
         {rows.map((a) => {
-          const v = eventView(a.ev, appNames, a.commands);
+          const v = eventView(a.ev, appNames, a.commands, intl);
           return (
             <ActivityRow
               key={a.key}

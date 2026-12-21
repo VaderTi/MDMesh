@@ -4,7 +4,7 @@ import { useIntl } from 'react-intl';
 import { forceSync } from '../api/commands';
 import { listConfigurations, type ConfigurationSummary } from '../api/configurations';
 import type { DeviceView } from '../api/devices';
-import { LOAD_DEVICES_FAILED, useDevices } from '../data/useDevices';
+import { LOAD_DEVICES_FAILED, useDevices, type AndroidUserRange } from '../data/useDevices';
 import { useNow } from '../data/useNow';
 import { CORE_ACTION_ACCESS } from '../ext/core/access';
 import { withCoreDevicesParts } from '../ext/core/lists';
@@ -29,6 +29,7 @@ import {
   ErrorState,
   Field,
   IconFilter,
+  Input,
   Popover,
   Select,
   SkeletonRows,
@@ -188,6 +189,13 @@ export function DevicesPage() {
   const [issue, setIssue] = useState<IssueKind | null>(null);
   const [type, setType] = useState<'all' | DeviceKind>('all');
   const [android, setAndroid] = useState('all');
+  const [minimum, setMinimum] = useState('');
+  const [maximum, setMaximum] = useState('');
+  const minAndroidUsers = minimum === '' ? undefined : Number(minimum);
+  const maxAndroidUsers = maximum === '' ? undefined : Number(maximum);
+  const userFilter = minimum !== '' || maximum !== '';
+  const validRange = [minimum, maximum].every((v) => !v || (/^\d+$/.test(v) && Number(v) <= 256)) &&
+    (minAndroidUsers ?? 0) <= (maxAndroidUsers ?? 256);
   const [dupOnly, setDupOnly] = useState(false);
   // ?config=<id> or ?config=none (Unassigned); the Configurations page links here with it.
   const configFilter = params.get('config') ?? 'all';
@@ -244,19 +252,21 @@ export function DevicesPage() {
   // also matches serial, model, IMEI, group names and other fields this page does not hold).
   // useDevices applies only the latest request's answer and reports which search it answers (serverQuery).
   const firstSearch = useRef(true);
-  const requested = useRef('');
+  const requested = useRef<{ value: string; range: AndroidUserRange }>({ value: '', range: {} });
   useEffect(() => {
     if (firstSearch.current) {
       firstSearch.current = false;
       return;
     }
+    if (!validRange) return;
     const value = q.trim();
+    const range = { minAndroidUsers, maxAndroidUsers };
     const t = setTimeout(() => {
-      requested.current = value;
-      void reload(value);
+      requested.current = { value, range };
+      void reload(value, range);
     }, 300);
     return () => clearTimeout(t);
-  }, [q, reload]);
+  }, [q, minAndroidUsers, maxAndroidUsers, validRange, reload]);
 
   const configName = useCallback(
     (d: DeviceView) =>
@@ -301,8 +311,10 @@ export function DevicesPage() {
         if (android !== 'all' && d.androidVersion !== android) return false;
         if (type !== 'all' && kind(d) !== type) return false;
         if (dupOnly && dupOf(d) <= 1) return false;
+        if (!validRange || (userFilter && (d.androidUserCount == null || d.androidUserCount < (minAndroidUsers ?? 0)
+          || d.androidUserCount > (maxAndroidUsers ?? 256)))) return false;
         if (textFilter) {
-          const hay = [d.number, d.description, d.serial, d.imei, d.info?.imei, ...(d.reportedImeis ?? []), d.phone, configName(d), ...(d.groups ?? []).map((g) => g.name)]
+          const hay = [d.number, d.description, d.serial, d.androidForegroundUser, d.imei, d.info?.imei, ...(d.reportedImeis ?? []), d.phone, configName(d), ...(d.groups ?? []).map((g) => g.name)]
             .filter(Boolean)
             .join(' ')
             .toLowerCase();
@@ -310,7 +322,8 @@ export function DevicesPage() {
         }
         return true;
       }),
-    [devices, configFilter, android, type, kind, dupOnly, dupOf, textFilter, needle, configName],
+    [devices, configFilter, android, type, kind, dupOnly, dupOf, textFilter, needle, configName,
+      validRange, userFilter, minAndroidUsers, maxAndroidUsers],
   );
 
   const [visible, setVisible] = useState<DeviceView[]>([]);
@@ -343,7 +356,7 @@ export function DevicesPage() {
   const countsKnown = settled && known;
   const countOf = (n: number) => (countsKnown ? n : DASH);
   // No devices at all: the status and view choices have nothing to sort, so only the empty state shows.
-  const noDevices = countsKnown && devices.length === 0 && !serverQuery;
+  const noDevices = countsKnown && devices.length === 0 && !serverQuery && !userFilter;
 
   const issues = useMemo(() => {
     const m: Partial<Record<IssueKind, number>> = {};
@@ -411,7 +424,7 @@ export function DevicesPage() {
   // Back to the first page when the question changes.
   useEffect(() => {
     setPage(1);
-  }, [q, status, issue, type, configFilter, android, dupOnly, sort.key, sort.dir, view, pageSize]);
+  }, [q, status, issue, type, configFilter, android, minimum, maximum, dupOnly, sort.key, sort.dir, view, pageSize]);
 
   // ---- options for the selects (values present in the list) ----
   const typeOptions = useMemo(() => {
@@ -516,7 +529,7 @@ export function DevicesPage() {
     selectionActive ? pick(d, !!e?.shiftKey) : navigate(paths.device(d.number));
 
   // The latest search asked for (its answer may still be on the way), so a refresh never brings back an older one.
-  const refreshList = useCallback(() => reload(requested.current), [reload]);
+  const refreshList = useCallback(() => reload(requested.current.value, requested.current.range), [reload]);
   const listHelpers = useDeviceActionHelpers(refreshList);
 
   // ---- per-device actions ----
@@ -628,6 +641,11 @@ export function DevicesPage() {
   // Core's columns stay the page's own: their cells and sorting read the page's sync and presence state, and the
   // cards view and its sort menu share them. Extension columns take their places among them (ORDER.devicesColumn).
   const C = ORDER.devicesColumn;
+  const usersHeader = intl.formatMessage({ id: 'devices.users.count', defaultMessage: 'Users' });
+  const currentHeader = intl.formatMessage({ id: 'devices.users.current', defaultMessage: 'Current user' });
+  const foreground = (d: DeviceView) => d.androidForegroundUser || (d.androidForegroundSerial == null ? DASH
+    : d.androidForegroundSerial === 0 ? intl.formatMessage({ id: 'device.users.owner', defaultMessage: 'Owner' })
+      : intl.formatMessage({ id: 'device.users.fallback', defaultMessage: 'User #{serial}' }, { serial: String(d.androidForegroundSerial) }));
   const coreColumns: PlacedColumn<DeviceView>[] = [
     { key: 'name', order: C.device, header: 'Device', sortable: true, cell: (d) => identity(d, 'row') },
     {
@@ -643,6 +661,9 @@ export function DevicesPage() {
     },
     { key: 'config', order: C.configuration, header: 'Configuration', sortable: true, cell: (d) => configCell(d, 'stack') },
     { key: 'android', order: C.android, header: 'Android', sortable: true, mono: true, cell: (d) => orDash(d.androidVersion) },
+    { key: 'userCount', order: C.androidUserCount, header: usersHeader, mono: true, cell: (d) => d.androidUserCount ?? DASH },
+    { key: 'currentUser', order: C.androidForegroundUser, header: currentHeader, className: 'v2-devices-current',
+      cell: (d) => <bdi>{foreground(d)}</bdi> },
     {
       key: 'lastSeen',
       order: C.lastSeen,
@@ -693,6 +714,7 @@ export function DevicesPage() {
     type !== 'all' ||
     configFilter !== 'all' ||
     android !== 'all' ||
+    userFilter ||
     dupOnly;
   const clearFilters = () => {
     setQ('');
@@ -709,15 +731,19 @@ export function DevicesPage() {
       { replace: true },
     );
     setAndroid('all');
+    setMinimum('');
+    setMaximum('');
     setDupOnly(false);
   };
 
   // The filters behind the Filter button: how many are on, and clearing just them.
-  const filterCount = [type !== 'all', configFilter !== 'all', android !== 'all', dupOnly].filter(Boolean).length;
+  const filterCount = [type !== 'all', configFilter !== 'all', android !== 'all', userFilter, dupOnly].filter(Boolean).length;
   const clearMenuFilters = () => {
     setType('all');
     setConfigFilter('all');
     setAndroid('all');
+    setMinimum('');
+    setMaximum('');
     setDupOnly(false);
   };
 
@@ -766,7 +792,7 @@ export function DevicesPage() {
     ) : null;
 
   const empty =
-    devices.length === 0 ? (
+    devices.length === 0 && !userFilter ? (
       <EmptyState
         icon={<IconDevices />}
         title={serverQuery ? 'No devices match this search' : 'No devices yet'}
@@ -893,6 +919,8 @@ export function DevicesPage() {
                         <RelativeTime value={d.lastUpdate} />
                       </dd>
                     </div>
+                    <div><dt>{usersHeader}</dt><dd className="v2-num">{d.androidUserCount ?? DASH}</dd></div>
+                    <div><dt>{currentHeader}</dt><dd title={foreground(d)}><bdi>{foreground(d)}</bdi></dd></div>
                   </dl>
                 </li>
               );
@@ -966,7 +994,7 @@ export function DevicesPage() {
         <SearchInput
           className="v2-devices-search"
           aria-label="Search devices"
-          placeholder="Name, number, IMEI or configuration"
+          placeholder={intl.formatMessage({ id: 'devices.users.search', defaultMessage: 'Name, number, IMEI, config or user alias' })}
           value={q}
           onChange={setQ}
         />
@@ -1032,6 +1060,19 @@ export function DevicesPage() {
                 ))}
               </Select>
             </Field>
+            <div className="v2-devices-users">
+              <Field size="sm" label={intl.formatMessage({ id: 'devices.users.min', defaultMessage: 'Minimum users' })}>
+                <Input inputMode="numeric" value={minimum} onChange={(e) => setMinimum(e.target.value)} />
+              </Field>
+              <Field size="sm" label={intl.formatMessage({ id: 'devices.users.max', defaultMessage: 'Maximum users' })}>
+                <Input inputMode="numeric" value={maximum} onChange={(e) => setMaximum(e.target.value)} />
+              </Field>
+            </div>
+            {validRange ? <span className="v2-devices-filters__help">{intl.formatMessage({
+              id: 'devices.users.includesOwner', defaultMessage: 'User counts include Owner.',
+            })}</span> : <Callout tone="alert" role="alert">{intl.formatMessage({
+              id: 'devices.users.range', defaultMessage: 'Enter a range from 0 to 256, with the minimum first.',
+            })}</Callout>}
             {view === 'cards' ? (
               <Field label="Sort">
                 <Select

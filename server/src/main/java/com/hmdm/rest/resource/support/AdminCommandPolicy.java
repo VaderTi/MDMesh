@@ -61,7 +61,9 @@ public final class AdminCommandPolicy {
      * most one is open per device: an admin one is refused before anything is queued.
      */
     public static boolean isServerOwned(String type) {
-        return DesiredConfigBuilder.COMMAND_TYPE.toLowerCase(Locale.ROOT).equals(normalize(type));
+        String normalized = normalize(type);
+        return DesiredConfigBuilder.COMMAND_TYPE.toLowerCase(Locale.ROOT).equals(normalized)
+                || AndroidUsers.command(normalized);
     }
 
     private static String normalize(String type) {

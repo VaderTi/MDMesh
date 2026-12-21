@@ -49,7 +49,7 @@ class CommandDispatcher(
         }
 
         // Run each command id at most once per process (defence over server delivered-marking).
-        if (!executed.add(command.commandId)) {
+        if (handlersByType[command.type]?.persistsResult != true && !executed.add(command.commandId)) {
             return CommandResults.done(command, "duplicate ignored")
         }
         return run(command)

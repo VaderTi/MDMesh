@@ -12,6 +12,8 @@ export interface DeviceSearchRequest {
   value?: string;
   groupId?: number;
   configurationId?: number;
+  minAndroidUsers?: number;
+  maxAndroidUsers?: number;
   pageSize?: number;
   /** 1-based. */
   pageNum?: number;
@@ -41,6 +43,9 @@ export interface DeviceView {
   publicIp?: string;
   serial?: string;
   androidVersion?: string;
+  androidUserCount?: number;
+  androidForegroundUser?: string;
+  androidForegroundSerial?: number;
   enrollTime?: number;
   mdmMode?: boolean;
   /** In kiosk mode, as the device last reported it: the MDMesh agent's state, else the legacy launcher's. */

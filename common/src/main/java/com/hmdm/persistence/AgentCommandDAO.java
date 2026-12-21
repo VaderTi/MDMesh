@@ -229,6 +229,16 @@ public class AgentCommandDAO {
         return stateMapper.findByDeviceNumber(deviceNumber);
     }
 
+    @Transactional
+    public boolean renameAndroidUser(String number, int serial, String alias, long since) {
+        return stateMapper.renameAndroidUser(number, serial, alias, since) == 1;
+    }
+
+    public static boolean androidUserCommandBusy(RuntimeException error) {
+        return SqlErrors.violates(error, SqlErrors.UNIQUE_VIOLATION,
+                Collections.singleton("agentcommand_one_open_android_user"));
+    }
+
     /** Baseline the agent version for config resync (see ConfigReconciler). */
     public void updateConfigAgentVersion(String deviceNumber, String version) {
         stateMapper.updateConfigAgentVersion(deviceNumber, version);

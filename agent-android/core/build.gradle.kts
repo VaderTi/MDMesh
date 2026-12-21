@@ -49,6 +49,7 @@ android {
             it.inputs.file(rootProject.file("../proto/vectors/server-addresses.json"))
             it.inputs.file(rootProject.file("../proto/vectors/apps-permissions.json"))
             it.inputs.file(rootProject.file("../proto/vectors/deferred-permissions.json"))
+            it.inputs.file(rootProject.file("../proto/vectors/android-users.json"))
         }
     }
 }

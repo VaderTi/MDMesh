@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
+import type { IntlShape } from 'react-intl';
 import type { CommandHistoryItem } from '../../api/commands';
 import type { DeviceEvent } from '../../api/events';
-import { EVENT_VERBS, eventDetail, parseCommandResult } from '../../data/deviceActivity';
+import { eventDetail, eventVerb, parseCommandResult } from '../../data/deviceActivity';
 import {
   IconAlert,
   IconBattery,
@@ -15,6 +16,7 @@ import {
   IconPlus,
   IconPower,
   IconTrash,
+  IconUsers,
   type StatusTone,
 } from '../../ui';
 
@@ -27,10 +29,17 @@ export function eventView(
   ev: DeviceEvent,
   appNames: Record<string, string>,
   commands?: CommandHistoryItem[],
+  intl?: IntlShape,
 ): { icon: ReactNode; tone: StatusTone; what: string; detail?: string } {
-  const what = EVENT_VERBS[ev.type] ?? ev.type;
-  const detail = eventDetail(ev, { commands, appNames });
+  const what = eventVerb(ev.type, intl);
+  const detail = eventDetail(ev, { commands, appNames, intl });
   switch (ev.type) {
+    case 'android_user_added':
+    case 'android_user_started':
+    case 'android_user_switched':
+    case 'android_user_stopped':
+    case 'android_user_removed':
+      return { icon: <IconUsers size={15} />, tone: 'idle', what, detail };
     case 'enrolled':
       return { icon: <IconPlus size={15} />, tone: 'ok', what, detail };
     case 'appInstalled':

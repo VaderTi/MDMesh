@@ -6,6 +6,7 @@ package com.hmdm.rest.resource;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.persistence.AgentCommandDAO;
 import com.hmdm.persistence.AgentEnrollmentDAO;
 import com.hmdm.persistence.DeviceGoneException;
@@ -30,6 +31,7 @@ import com.hmdm.rest.json.agent.AgentTelemetryEvent;
 import com.hmdm.rest.json.agent.DesiredAppPermissions;
 import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.rest.resource.support.PermissionReports;
+import com.hmdm.rest.resource.support.AndroidUsers;
 import com.hmdm.util.AgentCapabilityTokens;
 import com.hmdm.util.ConfigReconcileDecision;
 import com.hmdm.util.CryptoUtil;
@@ -451,6 +453,9 @@ public class AgentResource {
             }
         }
 
+        Set<String> deviceTokens = AgentCapabilityTokens.flatten(
+                capsJson != null ? capsJson : commandDAO.getDeviceCapabilities(deviceNumber));
+        ObjectNode androidUsers = null;
         // Persist the latest device-state snapshot (powers the admin console).
         String incomingRevision = validRevision(deviceNumber,
                 request.getState() == null ? null : request.getState().getAppliedConfigRevision());
@@ -476,7 +481,12 @@ public class AgentResource {
             // The server (not the device) knows the public IP — inject it into the census JSON.
             JsonNode tel = request.getTelemetry();
             if (tel != null && tel.isObject()) {
-                ((com.fasterxml.jackson.databind.node.ObjectNode) tel).put("publicIp", clientIp(httpRequest));
+                if (capsJson != null && deviceTokens.contains(AndroidUsers.CAPABILITY)) {
+                    androidUsers = AndroidUsers.snapshot(tel);
+                }
+                // Stored separately with its own age. Never expose unvalidated agent-supplied aliases.
+                ((ObjectNode) tel).remove("androidUsers");
+                ((ObjectNode) tel).put("publicIp", clientIp(httpRequest));
             }
             dropLocationWhenNotTracked(device, tel);
             dropUnknownLocationProvider(tel);
@@ -490,6 +500,11 @@ public class AgentResource {
             row.setTelemetry(telJson);
             row.setReportedImeis(reportedImeis(tel));
             row.setUpdatedAt(System.currentTimeMillis());
+            if (androidUsers != null) {
+                row.setAndroidUsers(androidUsers.toString());
+                row.setAndroidUsersAt(row.getUpdatedAt());
+                row.setAndroidUsersComplete(true);
+            }
             unlessRefused(deviceNumber, "state", () -> commandDAO.upsertState(row));
             // Mirror the Android version into the device row (infojson) so the device LIST — which
             // reads infojson->>'androidVersion', not the state table — shows it.
@@ -564,8 +579,6 @@ public class AgentResource {
         // Pending commands are gated by capability-token set membership, reusing the matrix this very
         // request carried (fall back to the stored copy only when the agent omitted it). One that
         // expires held back by the gate says which capability it waited for.
-        Set<String> deviceTokens = AgentCapabilityTokens.flatten(
-                capsJson != null ? capsJson : commandDAO.getDeviceCapabilities(deviceNumber));
         commandDAO.expireStale(deviceNumber, 60L * 60L * 1000L, 6L * 60L * 60L * 1000L, deviceTokens);
         long now = System.currentTimeMillis();
 
@@ -626,6 +639,15 @@ public class AgentResource {
         }
         List<com.hmdm.rest.json.agent.AgentCommand> commands = new ArrayList<>();
         for (AgentCommand stored : pending) {
+            if (AndroidUsers.command(stored.getType())) {
+                if (!AndroidUsers.deliverable(stored, androidUsers, now)) {
+                    refuse(deviceNumber, stored, "User command expired or no longer safe for this inventory", now);
+                    continue;
+                }
+                AgentCommand claimed = commandDAO.claimCheckedForDelivery(stored, now, stored.getPayload());
+                if (claimed != null) commands.add(toWire(claimed));
+                continue;
+            }
             if (!AgentCapabilityTokens.isAllowed(stored.getRequiresCapability(), deviceTokens)) {
                 continue;
             }
@@ -974,7 +996,10 @@ public class AgentResource {
         wire.setCommandId(stored.getId() == null ? null : String.valueOf(stored.getId()));
         wire.setType(stored.getType());
         wire.setRequiresCapability(stored.getRequiresCapability());
-        if (stored.getCreatedAt() != null) {
+        if (AndroidUsers.command(stored.getType())) {
+            wire.setIssuedAt(java.time.Instant.ofEpochMilli(stored.getCreatedAt()).toString());
+            wire.setTtlSeconds(AndroidUsers.TTL_SECONDS);
+        } else if (stored.getCreatedAt() != null) {
             wire.setIssuedAt(String.valueOf(stored.getCreatedAt()));
         }
         wire.setPayload(parsePayload(stored.getPayload()));

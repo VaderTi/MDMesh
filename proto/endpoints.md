@@ -145,6 +145,32 @@ server takes it that the agent stopped mid-apply (Android ended it, a restart, a
 result that arrives later still counts. Agents must keep this property: never send a check-in while a delivered
 `config.apply` is still running.
 
+### Android users
+
+From 1.22 the agent in the system user with Device Owner privileges can advertise
+`device.androidUsers` and send `telemetry.androidUsers`. See [the shared example](vectors/android-users.json).
+The key for a row is the Android serial number within this enrollment. Owner has serial 0. The remaining
+rows come from `getSecondaryUsers`. Stopped users count. The agent reports a creation name only when it
+recorded one locally. Session states are best effort and `lastActivityAt` is the time of a lifecycle event.
+Times in the inventory are Unix milliseconds. The events `android_user_added`, `android_user_started`,
+`android_user_switched`, `android_user_stopped` and `android_user_removed` carry `serialNumber=N` or
+`serialNumber=unknown` when Android can no longer resolve the handle.
+
+The server stores the last complete list separately. An incomplete, absent or invalid census leaves the
+previous list available for reference. Changes require a complete, supported report received within 15 minutes.
+`GET /private/agent/v1/devices/{number}/android-users` adds `reportedAt`, `canManage` and optional row aliases.
+POST to the following suffixes requires device edit access.
+
+* `/rename` accepts `serialNumber` and `alias` (up to 64 UTF-16 units, empty to clear). This is a server-side label.
+* `/create` accepts a nonblank `name` of up to 64 UTF-16 units.
+* `/remove` requires matching positive integer `serialNumber` and `confirmSerialNumber` and a removable row.
+  Android permanently deletes the selected user's data.
+
+Only these routes can queue `users.create` and `users.remove`. The server allows one open user operation per
+device and checks it against the delivering check-in. Both commands require `device.androidUsers`, an ISO-8601
+`issuedAt` and a 900-second TTL. The agent records the command ID before invoking Android and checks the target
+again at execution. If the result is uncertain, check a new complete list before issuing another command.
+
 ### Permission results after installation
 
 From protocol 1.21, `deferred: app not installed` in a `config.apply` result leaves the rule active without

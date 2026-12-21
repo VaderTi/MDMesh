@@ -5,6 +5,9 @@ package com.hmdm.rest.resource;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hmdm.rest.resource.support.AndroidUsers;
+import com.hmdm.rest.json.agent.AgentCheckInResponse;
 import com.hmdm.persistence.AgentCommandDAO;
 import com.hmdm.persistence.UnsecureDAO;
 import com.hmdm.persistence.domain.AgentCommand;
@@ -102,7 +105,17 @@ public class AgentCheckInLimitsTest {
             capabilityReads++;
             return "{\"device\":[\"lock\"]}";
         }
-        @Override public List<AgentCommand> listPending(String n) { return Collections.emptyList(); }
+        List<AgentCommand> pending = Collections.emptyList();
+        int refusals;
+        @Override public List<AgentCommand> listPending(String n) { return pending; }
+        @Override public boolean failPending(String number, Integer id, String reason, Long at) {
+            refusals++;
+            return true;
+        }
+        @Override public AgentCommand claimCheckedForDelivery(AgentCommand cmd, long at, String payload) {
+            assertEquals(cmd.getPayload(), payload);
+            return cmd;
+        }
         DeviceState state;
         final List<String> androidVersions = new ArrayList<>();
         /** Set: the database fails the state's write with this SQL state. */
@@ -720,6 +733,65 @@ public class AgentCheckInLimitsTest {
         assertEquals(Collections.singletonList(root.toString()), commands.storedCaps);
         assertEquals(0, commands.capabilityReads);
         assertTrue(reconciler.tokens.contains("device.wipe"));
+    }
+
+    @Test
+    public void userDeliveryRequiresTheCurrentReportAndBindsTheSerialAndTime() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        ObjectNode vector = (ObjectNode) json.readTree(new java.io.File("../proto/vectors/android-users.json"));
+        AgentCheckInRequest req = new AgentCheckInRequest();
+        req.setState(new AgentDeviceState());
+        req.setCapabilities(new AgentCapabilities(json.readTree("{\"device\":[\"androidUsers\"]}")));
+        AgentCommand change = new AgentCommand();
+        change.setType(AndroidUsers.REMOVE);
+        change.setAndroidUserApproved(true);
+        change.setRequiresCapability(AndroidUsers.CAPABILITY);
+        change.setPayload(vector.path("remove").toString());
+        change.setId(123);
+        change.setCreatedAt(System.currentTimeMillis());
+        commands.pending = Collections.singletonList(change);
+        ObjectNode inventory = (ObjectNode) vector.get("androidUsers");
+        ObjectNode user = (ObjectNode) inventory.get("users").get(1);
+        user.put("alias", "untrusted");
+        req.setTelemetry(vector.deepCopy());
+        AgentCheckInResponse response = (AgentCheckInResponse) checkin(req).getData();
+        assertEquals(1, response.getCommands().size());
+        com.hmdm.rest.json.agent.AgentCommand wire = response.getCommands().get(0);
+        assertEquals(900, wire.getTtlSeconds().intValue());
+        assertEquals(change.getCreatedAt().longValue(), java.time.Instant.parse(wire.getIssuedAt()).toEpochMilli());
+        assertEquals(vector.get("remove"), wire.getPayload());
+        assertTrue(commands.state.isAndroidUsersComplete());
+        assertFalse(commands.state.getAndroidUsers().contains("untrusted"));
+        assertFalse(commands.state.getTelemetry().contains("androidUsers"));
+        req.setTelemetry(null);
+        checkin(req);
+        assertFalse(commands.state.isAndroidUsersComplete());
+        user.put("canRemove", false);
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        user.put("canRemove", true);
+        change.setPayload("{\"serialNumber\":12,\"confirmSerialNumber\":13}");
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        change.setPayload(vector.get("remove").toString());
+        change.setRequiresCapability(null);
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        change.setRequiresCapability(AndroidUsers.CAPABILITY);
+        change.setAndroidUserApproved(false);
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        change.setAndroidUserApproved(true);
+        change.setCreatedAt(System.currentTimeMillis() - AndroidUsers.MAX_AGE);
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        assertEquals(6, commands.refusals);
+        user.put("serialNumber", 0).put("type", "owner");
+        assertNull(AndroidUsers.snapshot(vector));
+        user.put("serialNumber", 12).put("type", "secondary").put("sessionState", "foreground");
+        assertNull(AndroidUsers.snapshot(vector));
+        inventory.put("complete", false);
+        assertNull(AndroidUsers.snapshot(vector));
     }
 
     private DeviceLocation checkInWithProvider(String provider) {

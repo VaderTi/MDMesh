@@ -10,6 +10,25 @@ data class TelemetrySnapshot(
     val hardware: HardwareInfo? = null,
     val identity: IdentityInfo? = null,
     val security: SecurityPosture? = null,
+    val androidUsers: AndroidUsersSnapshot? = null,
+)
+
+/** Device Owner's view of Android users. Only complete snapshots replace the last known census. */
+@Serializable
+data class AndroidUsersSnapshot(
+    val complete: Boolean,
+    val collectedAt: Long,
+    val users: List<AndroidUser>,
+)
+
+@Serializable
+data class AndroidUser(
+    val serialNumber: Long,
+    val type: String, // owner | secondary
+    val createdName: String? = null,
+    val sessionState: String, // foreground | background | stopped | unknown
+    val lastActivityAt: Long? = null,
+    val canRemove: Boolean,
 )
 
 @Serializable

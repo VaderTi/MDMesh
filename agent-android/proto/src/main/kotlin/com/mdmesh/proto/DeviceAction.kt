@@ -51,6 +51,11 @@ object DeviceAction {
     const val KIOSK_CLEAR_PIN_LOCKOUT = "kiosk.clearPinLockout"
     const val KIOSK_CLEAR_PIN_LOCKOUT_KEY = "kioskClearPinLockout"
 
+    /** Only a Device Owner in the system user advertises this key (protocol 1.22). */
+    const val ANDROID_USERS_KEY = "androidUsers"
+    const val USERS_CREATE = "users.create"
+    const val USERS_REMOVE = "users.remove"
+
     /** Keys (after the `device.` prefix) advertised in `capabilities.device`. */
     val ADVERTISED_KEYS: List<String> = listOf(
         "lock", "reboot", "lockscreenMessage", "alert", "ring", "ringStop",

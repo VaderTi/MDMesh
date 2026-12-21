@@ -279,7 +279,7 @@ describe('list.column, list.rowAction, list.bulkAction on Devices', () => {
     open('/devices', { registry: registryOf() });
     await main().findByRole('link', { name: /Front desk/ });
     await settled();
-    expect(headers()).toEqual(['', 'Device', 'Status', 'Configuration', 'Android', 'Last seen ↓', 'Actions']);
+    expect(headers()).toEqual(['', 'Device', 'Status', 'Configuration', 'Android', 'Users', 'Current user', 'Last seen ↓', 'Actions']);
     const menu = await openMenu('WH-1');
     expect(menu.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Lock', 'Ring', 'Change configuration', 'Delete']);
     expect(menu.getAllByRole('separator')).toHaveLength(1);
@@ -293,7 +293,7 @@ describe('list.column, list.rowAction, list.bulkAction on Devices', () => {
     open('/devices');
     await main().findByRole('link', { name: /Front desk/ });
     await settled();
-    expect(headers()).toEqual(['', 'Device', 'Status', 'Configuration', 'Android', 'Demo id', 'Last seen ↓', 'Actions']);
+    expect(headers()).toEqual(['', 'Device', 'Status', 'Configuration', 'Android', 'Users', 'Current user', 'Demo id', 'Last seen ↓', 'Actions']);
     expect(firstColumn('Demo id')).toEqual(['#7', '#8']); // last seen first, the default
     fireEvent.click(table().getByRole('button', { name: 'Demo id' }));
     expect(firstColumn('Demo id ↑')).toEqual(['#7', '#8']);

@@ -30,7 +30,14 @@ const COMMAND_NAMES: Record<string, string> = {
   'remote.stopSession': 'Stop remote session',
 };
 
-export function commandName(type: string): string {
+const userCommands: Record<string, MessageDescriptor> = defineMessages({
+  'users.create': { id: 'device.users.createCommand', defaultMessage: 'Create Android user' },
+  'users.remove': { id: 'device.users.removeCommand', defaultMessage: 'Delete Android user', description: 'DESTRUCTIVE: Removes a user and all user data.' },
+});
+
+export function commandName(type: string, intl?: IntlShape): string {
+  const message = userCommands[type];
+  if (message) return intl ? intl.formatMessage(message) : String(message.defaultMessage);
   return COMMAND_NAMES[type] ?? type;
 }
 
@@ -114,6 +121,11 @@ export const EVENT_LABELS: Record<string, string> = {
 
 /** Labels written as messages: new events start here, and the ones above move over as the console is translated. */
 export const eventLabelMessages: Record<string, MessageDescriptor> = defineMessages({
+  android_user_added: { id: 'devices.event.userAdded', defaultMessage: 'Android user added' },
+  android_user_started: { id: 'devices.event.userStarted', defaultMessage: 'Android user started' },
+  android_user_switched: { id: 'devices.event.userSwitched', defaultMessage: 'Android user switched' },
+  android_user_stopped: { id: 'devices.event.userStopped', defaultMessage: 'Android user stopped' },
+  android_user_removed: { id: 'devices.event.userRemoved', defaultMessage: 'Android user removed' },
   appsNotHidden: { id: 'devices.event.appsNotHidden', defaultMessage: 'Apps not hidden at enrollment' },
   launchersUnhidden: { id: 'devices.event.launchersUnhidden', defaultMessage: 'Hidden launchers shown again' },
 });
@@ -124,8 +136,17 @@ export function eventLabel(intl: IntlShape, type: string): string {
   return message ? intl.formatMessage(message) : (EVENT_LABELS[type] ?? type);
 }
 
+const userVerbs: Record<string, MessageDescriptor> = defineMessages({
+  android_user_added: { id: 'devices.activity.userAdded', defaultMessage: 'added an Android user' },
+  android_user_started: { id: 'devices.activity.userStarted', defaultMessage: 'started an Android user' },
+  android_user_switched: { id: 'devices.activity.userSwitched', defaultMessage: 'switched Android users' },
+  android_user_stopped: { id: 'devices.activity.userStopped', defaultMessage: 'stopped an Android user' },
+  android_user_removed: { id: 'devices.activity.userRemoved', defaultMessage: 'removed an Android user' },
+});
+
 /** The same events as a verb phrase after the device name ("KIOSK-FRONT booted"), the v0.3 console's Dashboard wording. */
 export const EVENT_VERBS: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(userVerbs).map(([key, message]) => [key, String(message.defaultMessage)])),
   boot: 'booted',
   appInstalled: 'installed an app',
   appUninstalled: 'removed an app',
@@ -144,6 +165,11 @@ export const EVENT_VERBS: Record<string, string> = {
   appsNotHidden: 'kept apps its enrollment QR asked it to hide',
   launchersUnhidden: 'showed launchers its enrollment QR hid again, as no other was left',
 };
+
+export function eventVerb(type: string, intl?: IntlShape): string {
+  const message = userVerbs[type];
+  return intl && message ? intl.formatMessage(message) : EVENT_VERBS[type] ?? type;
+}
 
 /** A commandResult event's detail is "<commandId>:<status>" (agent CheckInCoordinator); null for anything else. */
 export function parseCommandResult(detail: string | null | undefined): { id: string; status: string } | null {
@@ -176,9 +202,15 @@ const KIOSK_DETAILS: Record<string, string> = {
  */
 export function eventDetail(
   ev: { type: string; detail?: string | null },
-  { commands, appNames }: { commands?: readonly CommandHistoryItem[]; appNames?: Record<string, string> } = {},
+  { commands, appNames, intl }: { commands?: readonly CommandHistoryItem[]; appNames?: Record<string, string>; intl?: IntlShape } = {},
 ): string | undefined {
   const raw = ev.detail?.trim() || undefined;
+  if (ev.type.startsWith('android_user_')) {
+    const serial = raw?.match(/^serialNumber=(\d+|unknown)$/)?.[1];
+    if (!serial || serial === 'unknown') return undefined;
+    return intl ? intl.formatMessage({ id: 'devices.event.userSerial', defaultMessage: 'User serial {serial}' }, { serial })
+      : `#${serial}`;
+  }
   switch (ev.type) {
     case 'commandResult': {
       const r = parseCommandResult(raw);
@@ -189,7 +221,7 @@ export function eventDetail(
       if (!c) return `Command #${r.id}: ${step}`;
       // The history holds the command's last result: its detail belongs to this event only when this is that step.
       const more = c.status === status ? commandDetail(c) : c.subject || undefined;
-      return `${commandName(c.type)}: ${step}${more ? ` · ${more}` : ''}`;
+      return `${commandName(c.type, intl)}: ${step}${more ? ` · ${more}` : ''}`;
     }
     case 'appInstalled':
     case 'appUninstalled':

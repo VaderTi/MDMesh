@@ -4,6 +4,7 @@ import android.os.Build
 import com.mdmesh.proto.AgentInfo
 import com.mdmesh.proto.Capabilities
 import com.mdmesh.proto.CapabilityMatrix
+import com.mdmesh.proto.DeviceAction
 import com.mdmesh.proto.DeviceInfo
 import com.mdmesh.proto.OemCapability
 import com.mdmesh.proto.RemoteControlCapability
@@ -49,7 +50,9 @@ class CapabilityCollector(
                 policy = policyKeys(),
                 appManagement = if (deviceOwner) details.deviceOwnerAppManagementKeys else emptyList(),
                 packageAccess = details.perUserPackageAccessKeys(),
-                device = details.deviceActionKeys,
+                device = if (deviceOwner && details.androidUsersAvailable()) {
+                    details.deviceActionKeys + DeviceAction.ANDROID_USERS_KEY
+                } else details.deviceActionKeys,
                 remoteControl = remoteControl(),
                 oem = oem(),
             ),
@@ -64,6 +67,7 @@ data class CapabilityDetails(
     val perUserPackageAccessKeys: () -> List<String> = { emptyList() },
     val deviceActionKeys: List<String> = emptyList(),
     val buildInfo: BuildInfo = BuildInfo.fromAndroid(),
+    val androidUsersAvailable: () -> Boolean = { false },
 )
 
 /**

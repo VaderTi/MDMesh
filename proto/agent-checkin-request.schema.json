@@ -30,7 +30,36 @@
       }
     },
     "state": { "type": "object", "additionalProperties": true, "description": "Compact device-state snapshot (AgentDeviceStateDto): battery, charging, locked, kioskActive, androidRelease, lastBootAt, and optional fields such as agentVersion and powerMode." },
-    "telemetry": { "type": "object", "additionalProperties": true, "description": "Full device census (TelemetrySnapshot); supersedes state." },
+    "telemetry": {
+      "type": "object", "additionalProperties": true,
+      "description": "Full device census (TelemetrySnapshot); supersedes state.",
+      "properties": {
+        "androidUsers": {
+          "type": "object", "additionalProperties": true,
+          "description": "Optional Device Owner census, added in 1.22. Only a complete report replaces the previous list.",
+          "required": ["complete", "collectedAt", "users"],
+          "properties": {
+            "complete": { "type": "boolean" },
+            "collectedAt": { "type": "integer", "minimum": 1 },
+            "users": {
+              "type": "array", "maxItems": 256,
+              "items": {
+                "type": "object", "additionalProperties": true,
+                "required": ["serialNumber", "type", "sessionState", "canRemove"],
+                "properties": {
+                  "serialNumber": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+                  "type": { "enum": ["owner", "secondary"] },
+                  "createdName": { "type": "string", "maxLength": 64 },
+                  "sessionState": { "enum": ["foreground", "background", "stopped", "unknown"] },
+                  "lastActivityAt": { "type": "integer", "minimum": 1 },
+                  "canRemove": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "events": { "type": "array", "items": { "type": "object", "additionalProperties": true }, "description": "Buffered lifecycle events (TelemetryEventDto) flushed on this check-in, oldest first. The response's eventsAccepted (protocol 1.12) says how many the server consumed; a server without it stores the first 100 and drops the rest, so send at most 100 until a response carries it. A type outside ^[A-Za-z0-9._-]{1,64}$ is skipped." },
     "hardwareId": { "type": "string", "description": "The same stable, permission-free device id as on enroll, so an enrolled device can backfill it." }
   }

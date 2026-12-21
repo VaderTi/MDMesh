@@ -4,6 +4,10 @@
 
 package com.hmdm.rest.resource;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.hmdm.rest.resource.support.AndroidUsers;
+
 import com.hmdm.persistence.DeviceGoneException;
 import com.hmdm.persistence.AgentCommandDAO;
 import com.hmdm.persistence.AgentEnrollmentTokenDAO;
@@ -340,7 +344,7 @@ public class AgentAdminResource {
 
         AgentCommand command;
         try {
-            command = enqueue(device, type, devicePayload, body.getRequiresCapability(), configured);
+            command = enqueue(device, type, devicePayload, body.getRequiresCapability(), configured, false);
         } catch (DeviceGoneException e) {
             return deviceGone(deviceId, "queue command");
         }
@@ -438,8 +442,9 @@ public class AgentAdminResource {
      *  same moment
      *  @throws DeviceGoneException the device was deleted meanwhile */
     private AgentCommand enqueue(Device device, String type, String payload, String requiresCapability,
-                                 boolean configured) {
+                                 boolean configured, boolean androidUserApproved) {
         AgentCommand command = new AgentCommand();
+        command.setAndroidUserApproved(androidUserApproved);
         command.setDeviceNumber(device.getNumber());
         command.setType(type);
         command.setPayload(payload);
@@ -514,7 +519,7 @@ public class AgentAdminResource {
                 }
                 boolean reports = reportsCapability(device, req.getCommand().getRequiresCapability());
                 if (enqueue(device, type, forDevice(type, payload, device, configuredKiosks),
-                        req.getCommand().getRequiresCapability(), configured) == null) {
+                        req.getCommand().getRequiresCapability(), configured, false) == null) {
                     logger.info("Bulk command {}: device {} skipped, another install of the app (a check-in, a rollout "
                             + "or another console install) was queued at the same moment", type, id);
                     skipped.add(id);
@@ -692,6 +697,59 @@ public class AgentAdminResource {
     }
 
     // =================================================================================================================
+    @GET
+    @Path("/devices/{deviceId}/android-users")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response androidUsers(@PathParam("deviceId") String number) {
+        return androidUsers(number, null, null);
+    }
+
+    @POST
+    @Path("/devices/{deviceId}/android-users/{action:create|remove|rename}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response changeAndroidUser(@PathParam("deviceId") String number, @PathParam("action") String action,
+                                      JsonNode body) {
+        if (!canEditDevices("manage Android users")) return Response.PERMISSION_DENIED();
+        return androidUsers(number, action, body);
+    }
+
+    private Response androidUsers(String number, String action, JsonNode body) {
+        if (!SecurityContext.get().getCurrentCustomerId().isPresent()) return Response.PERMISSION_DENIED();
+        Device device = unsecureDAO.getDeviceByNumber(number);
+        if (device == null) return Response.ERROR("error.agent.device.unknown");
+        if (!deviceDAO.isAccessibleToUser(device)) return Response.PERMISSION_DENIED();
+        String refused = AdminCommandPolicy.refusalFor(device);
+        if (action != null && refused != null) return Response.ERROR(refused);
+        long now = System.currentTimeMillis();
+        boolean supported = refused == null && reportsCapability(device, AndroidUsers.CAPABILITY);
+        ObjectNode view = AndroidUsers.view(commandDAO.getState(number), supported, now);
+        if (action == null) return Response.OK(view);
+        if (!view.path("canManage").booleanValue()) return Response.ERROR(AndroidUsers.UNAVAILABLE);
+        if (body == null || !body.isObject()) return Response.ERROR(AndroidUsers.INVALID);
+        if ("rename".equals(action)) {
+            int serial = AndroidUsers.serial(body.get("serialNumber"));
+            String alias = AndroidUsers.name(body.get("alias"), true);
+            if (serial < 0 || alias == null) return Response.ERROR(AndroidUsers.INVALID);
+            return commandDAO.renameAndroidUser(number, serial, alias, now - AndroidUsers.MAX_AGE)
+                    ? Response.OK() : Response.ERROR(AndroidUsers.UNAVAILABLE);
+        }
+        String type = "users." + action;
+        ObjectNode payload = AndroidUsers.payload(type, body, view);
+        if (payload == null) {
+            return Response.ERROR(AndroidUsers.REMOVE.equals(type) ? AndroidUsers.UNSAFE : AndroidUsers.INVALID);
+        }
+        try {
+            AgentCommand queued = enqueue(device, type, payload.toString(), AndroidUsers.CAPABILITY, false, true);
+            return Response.OK(CommandHistoryView.from(queued, Actor.loginsVisible()));
+        } catch (DeviceGoneException e) {
+            return deviceGone(number, "manage Android users");
+        } catch (RuntimeException e) {
+            if (AgentCommandDAO.androidUserCommandBusy(e)) return Response.ERROR(AndroidUsers.BUSY);
+            throw e;
+        }
+    }
+
     @ApiOperation(value = "Device telemetry", notes = "Latest full census snapshot (JSON) reported by the agent.")
     @GET
     @Path("/devices/{deviceId}/telemetry")

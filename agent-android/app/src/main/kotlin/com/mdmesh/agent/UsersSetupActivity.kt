@@ -15,6 +15,7 @@ import com.mdmesh.agent.admin.AdminReceiver
 import com.mdmesh.agent.ui.DialogSlot
 import com.mdmesh.agent.ui.MdmDialog
 import com.mdmesh.core.sync.SyncStatus
+import com.mdmesh.core.users.AndroidUsers
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -208,13 +209,9 @@ private class UserCreator(private val activity: UsersSetupActivity, private val 
     ): String {
         check(UserSetupState.markInFlight(activity))
         return try {
-            if (dpm.createAndManageUser(
-                admin,
-                "User ${count + 1}",
-                admin,
-                null,
-                DevicePolicyManager.LEAVE_ALL_SYSTEM_APPS_ENABLED,
-            ) == null) return activity.getString(R.string.users_setup_uncertain)
+            if (AndroidUsers(activity, admin).create("User ${count + 1}") == null) {
+                return activity.getString(R.string.users_setup_uncertain)
+            }
             check(UserSetupState.markCreated(activity))
             status.post { status.text = activity.getString(R.string.users_setup_progress, count + 1, target) }
             activity.getString(R.string.users_setup_creating)
