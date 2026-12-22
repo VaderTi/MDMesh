@@ -167,12 +167,23 @@ public interface AgentCommandMapper {
      */
     @Update({"UPDATE agentCommand SET status = #{status}, detail = #{detail}, completedAt = #{completedAt} " +
             "WHERE id = #{id} AND deviceNumber = #{deviceNumber} " +
-            "AND type NOT IN ('users.apps.permissions.scan','users.apps.permissions.set') " +
+            "AND type NOT IN ('users.apps.permissions.scan','users.apps.permissions.set','users.apps.permissions.inventory') " +
             "AND status NOT IN ('done','failed','unsupported') AND NOT (androidUserApproved AND #{status} = 'accepted')"})
     int markResultWithTime(@Param("deviceNumber") String deviceNumber, @Param("id") Integer id,
                             @Param("status") String status, @Param("detail") String detail,
                             @Param("completedAt") Long completedAt);
 
+    @Update("UPDATE agentCommand SET status = #{status}, completedAt = #{at}, detail = NULL, permissionReport = #{report} " +
+            "WHERE deviceNumber = #{command.deviceNumber} AND id = #{command.id} AND status = 'delivered' " +
+            "AND type = 'users.apps.permissions.inventory' AND payload = #{command.payload} AND androidUserApproved")
+    int finishPermissionInventory(@Param("command") AgentCommand command, @Param("status") String status,
+                                  @Param("at") long at, @Param("report") String report);
+
+    @Select("SELECT c.* FROM agentCommand c JOIN devices d ON d.number = c.deviceNumber " +
+            "WHERE d.id = #{deviceId} AND c.type = 'users.apps.permissions.inventory' AND c.androidUserApproved " +
+            "AND c.status = 'done' AND c.permissionReport IS NOT NULL " +
+            "AND c.payload::jsonb ->> 'serialNumber' = CAST(#{serial} AS text) ORDER BY c.id DESC LIMIT 1")
+    AgentCommand permissionInventory(@Param("deviceId") int deviceId, @Param("serial") int serial);
     /** A late or duplicate result must never replace a newer snapshot or complete an undelivered command. */
     @Update("UPDATE agentCommand SET status = #{status}, completedAt = #{at}, detail = NULL " +
             "WHERE deviceNumber = #{command.deviceNumber} AND id = #{command.id} AND status = 'delivered' " +

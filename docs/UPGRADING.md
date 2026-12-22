@@ -565,6 +565,11 @@ Until the device advertises support, the console keeps existing reports read-onl
 registration is needed. A library installation can update the package in other users. Uninstall deletes
 the selected user's local app data. Review the [user app guide](../agent-android/GRAPHENEOS-RU.md).
 
+For **Devices → Apps → Permissions overview**, install the server and console before the protocol 1.29 agent.
+Choose a managed Android user in Apps. Existing registrations and users stay in place. A running, unlocked
+secondary user can return a whole-user report. Older agents keep the single-app scan and edit workflow.
+Old device Permissions links open the Owner overview inside Apps.
+
 From 0.6.x, in this order:
 
 1. Make configuration names unique within each customer (the check is below). Each install type's update stops on

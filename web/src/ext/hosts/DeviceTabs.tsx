@@ -54,7 +54,9 @@ export function useDeviceTabs(guardedTab?: string): DeviceTabsState {
   const lead = entries.find((e) => access(e) !== 'denied');
   const first = lead && access(lead) === 'allowed' ? lead.contribution.id : null;
 
-  const asked = params.get(TAB_PARAM);
+  const legacyPermissions = params.get(TAB_PARAM) === 'permissions' &&
+    entries.some((entry) => entry.key === 'core/apps') && !entries.some((entry) => entry.contribution.id === 'permissions');
+  const asked = legacyPermissions ? 'apps' : params.get(TAB_PARAM);
   const askedEntry = asked === null ? undefined : entries.find((e) => e.contribution.id === asked);
   const askedAccess = askedEntry ? access(askedEntry) : 'denied';
   const inUrl = asked === null || askedAccess === 'denied' ? first : askedAccess === 'pending' ? null : asked;
@@ -69,8 +71,12 @@ export function useDeviceTabs(guardedTab?: string): DeviceTabsState {
 
   const wrong = asked !== null && askedAccess === 'denied';
   useEffect(() => {
-    if (wrong) void navigate(withTab(params, hash, null), { replace: true });
-  }, [wrong, params, hash, navigate]);
+    if (legacyPermissions) {
+      const next = new URLSearchParams(params);
+      next.set('view', 'permissions');
+      void navigate(withTab(next, hash, 'apps'), { replace: true, preventScrollReset: true });
+    } else if (wrong) void navigate(withTab(params, hash, null), { replace: true });
+  }, [legacyPermissions, wrong, params, hash, navigate]);
 
   const select = useCallback(
     (id: string, { replace = false }: { replace?: boolean } = {}) => {

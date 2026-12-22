@@ -14,7 +14,7 @@ import { coarse, fine, background, locationPolicy } from './LocationAccess';
 import { DevicePermissions, decodePermissions, permissionRows } from './DevicePermissions';
 
 const names = [fine, coarse, background];
-const app = { pkg: 'com.android.system', label: 'Service', system: true,
+const app = { pkg: 'com.android.system', label: 'Service', system: false,
   permissions: names.map(name => ({ name, granted: false, policy: 'default' })) };
 const data = { agent: 'agent', locationModes: true, apps: [app, { pkg: 'empty', label: 'Empty', system: false, permissions: [] }] };
 const history = [{ id: 1, type: 'apps.permissions', status: 'done', detail: JSON.stringify(data) }];
@@ -99,8 +99,8 @@ describe('Device permissions', () => {
   });
 
   it('keeps services, empty packages and local search', () => {
-    expect(permissionRows(data, 'background location', true)).toHaveLength(1);
-    expect(permissionRows(data, '', false).map(r => r.app.pkg)).toEqual(['empty']);
+    expect(permissionRows(data, 'background location')).toHaveLength(1);
+    expect(permissionRows({ ...data, apps: data.apps.map(a => ({ ...a, system: a.pkg === app.pkg })) }, '').map(r => r.app.pkg)).toEqual(['empty']);
     expect(decodePermissions('{"apps":[null],"agent":"a"}')).toBeNull();
   });
 
@@ -293,7 +293,7 @@ describe('Device permissions', () => {
   it('recognizes mixed rules, limited precision and English location search', () => {
     expect(locationPolicy(names, n => n === coarse ? 'grant' : 'default').mode).toBe('mixed');
     expect(locationPolicy(names, n => n === fine ? 'deny' : 'grant')).toEqual({ mode: 'always', precise: false });
-    expect(permissionRows(data, 'LOCATION', true, 'Location')).toHaveLength(1);
+    expect(permissionRows(data, 'LOCATION', 'Location')).toHaveLength(1);
   });
 });
 

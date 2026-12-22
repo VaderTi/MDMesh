@@ -242,6 +242,14 @@ administrator checks its identity and Android restrictions again before acting. 
 may report an unknown outcome. Re-read the inventory before issuing a new command. A library install
 invalidates scans across users because the APK is shared. Other operations prioritize the target scan.
 
+### Whole-user permission report
+From 1.29, an agent can advertise `device.androidUserPermissionInventory`. The console uses
+`GET /private/agent/v1/devices/{number}/android-users/{serial}/apps/permissions/inventory` to read
+the last successful report. Append `/scan` and POST as a device editor to queue a new read-only scan
+for a running, unlocked secondary user. The server constructs the serial-only payload and drops
+report details from command history. See the [request and report](vectors/user-permission-inventory.json).
+A successful response can be partial. Begin a separate scan for one installation before editing.
+
 ### Permissions for one user's installed app
 
 From 1.25, the system Device Owner can advertise `device.androidUserAppPermissions`. The console uses

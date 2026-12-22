@@ -755,6 +755,46 @@ public class AgentAdminResource {
     }
 
     @GET
+    @Path("/devices/{deviceId}/android-users/{serial:[0-9]+}/apps/permissions/inventory")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response androidUserPermissionInventory(@PathParam("deviceId") String number, @PathParam("serial") int serial) {
+        return withAndroidDevice(number, device -> {
+            if (!UserAppPolicies.present(userRoster(device, true), serial)) return Response.ERROR(AndroidUsers.UNAVAILABLE);
+            return Response.OK(commandDAO.permissionInventory(device.getId(), serial));
+        });
+    }
+
+    @POST
+    @Path("/devices/{deviceId}/android-users/{serial:[0-9]+}/apps/permissions/inventory/scan")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response scanAndroidUserPermissionInventory(@PathParam("deviceId") String number, @PathParam("serial") int serial) {
+        if (!canEditDevices("scan Android user permissions")) return Response.PERMISSION_DENIED();
+        return withAndroidDevice(number, device -> {
+            ObjectNode payload = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("serialNumber", serial);
+            if (AdminCommandPolicy.refusalFor(device) != null) return Response.ERROR(AdminCommandPolicy.WIPED);
+            if (!reportsCapability(device, com.hmdm.util.UserPermissionInventory.CAPABILITY)
+                    || !UserAppOperations.available(userRoster(device, true), serial,
+                    CommandPayloads.USER_PERMISSION_INVENTORY, payload)) return Response.ERROR(AndroidUsers.UNAVAILABLE);
+            try {
+                Response response = configReconciler.withAppPolicy(device, (current, policy, apps) -> {
+                    if (AdminCommandPolicy.refusalFor(current) != null) return Response.ERROR(AdminCommandPolicy.WIPED);
+                    if (!UserAppOperations.available(userRoster(current, true), serial,
+                            CommandPayloads.USER_PERMISSION_INVENTORY, payload)) return Response.ERROR(AndroidUsers.UNAVAILABLE);
+                    AgentCommand queued = enqueue(current, CommandPayloads.USER_PERMISSION_INVENTORY, payload.toString(),
+                            com.hmdm.util.UserPermissionInventory.CAPABILITY, false, true);
+                    return queued == null ? Response.ERROR(AndroidUsers.BUSY)
+                            : Response.OK(CommandHistoryView.from(queued, Actor.loginsVisible()));
+                });
+                if (response == null) return Response.ERROR(AndroidUsers.UNAVAILABLE);
+                if (response.getStatus() == Response.ResponseStatus.OK) wakeHub.wake(number, "users");
+                return response;
+            } catch (RuntimeException e) {
+                if (AgentCommandDAO.androidUserCommandBusy(e)) return Response.ERROR(AndroidUsers.BUSY);
+                throw e;
+            }
+        });
+    }
+    @GET
     @Path("/devices/{deviceId}/android-users/{serial:[0-9]+}/apps/{pkg}/permissions")
     @Produces(MediaType.APPLICATION_JSON)
     public Response androidUserPermissions(@PathParam("deviceId") String number, @PathParam("serial") int serial,
@@ -932,7 +972,13 @@ public class AgentAdminResource {
         boolean supported = available && tokens.contains(AndroidUsers.CAPABILITY);
         ObjectNode view = AndroidUsers.view(commandDAO.getState(device.getNumber()), supported, System.currentTimeMillis());
         boolean editable = view.path("canManage").booleanValue() && SecurityContext.get().hasPermission("edit_devices");
+        view.put("supportsPermissionInventory", tokens.contains(com.hmdm.util.UserPermissionInventory.CAPABILITY));
         for (JsonNode user : view.path("users")) {
+            if (editable && UserAppOperations.available(view, AndroidUsers.serial(user.get("serialNumber")),
+                    CommandPayloads.USER_PERMISSION_INVENTORY, user)
+                    && tokens.contains(com.hmdm.util.UserPermissionInventory.CAPABILITY)) {
+                ((ObjectNode) user).put("canScanPermissionInventory", true);
+            }
             if (editable && user.path("canManageApps").booleanValue() && tokens.contains(UserPermissionReport.CAPABILITY)) {
                 ((ObjectNode) user).put("canManageAppPermissions", true);
             }

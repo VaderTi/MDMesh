@@ -258,14 +258,29 @@
   "device.actions.destructive": {
     "defaultMessage": "Destructive actions"
   },
+  "device.apps.androidUser": {
+    "defaultMessage": "Android user"
+  },
+  "device.apps.installedView": {
+    "defaultMessage": "Installed apps"
+  },
   "device.apps.name": {
     "defaultMessage": "App"
   },
   "device.apps.package": {
     "defaultMessage": "Package"
   },
+  "device.apps.permissionsView": {
+    "defaultMessage": "Permissions overview"
+  },
+  "device.apps.unavailableUser": {
+    "defaultMessage": "Selected user unavailable"
+  },
   "device.apps.version": {
     "defaultMessage": "Version"
+  },
+  "device.apps.view": {
+    "defaultMessage": "App view"
   },
   "device.command.delivered": {
     "defaultMessage": "Delivered"
@@ -720,9 +735,6 @@
   "device.permissions.search": {
     "defaultMessage": "Search permissions"
   },
-  "device.permissions.show": {
-    "defaultMessage": "Show system apps"
-  },
   "device.permissions.stale": {
     "defaultMessage": "The rules changed. Review the latest settings and try again."
   },
@@ -1015,6 +1027,57 @@
   },
   "device.users.invalidName": {
     "defaultMessage": "Use up to 64 characters without control characters."
+  },
+  "device.users.inventory.command": {
+    "defaultMessage": "Scan permissions for all user apps"
+  },
+  "device.users.inventory.complete": {
+    "defaultMessage": "Complete"
+  },
+  "device.users.inventory.coverage": {
+    "defaultMessage": "{count} of {total} apps reported"
+  },
+  "device.users.inventory.empty": {
+    "defaultMessage": "No whole-user permission report yet."
+  },
+  "device.users.inventory.failed": {
+    "defaultMessage": "Could not load a valid permission report. Try scanning again."
+  },
+  "device.users.inventory.fallback": {
+    "defaultMessage": "This agent supports per-app scans only. Open an app to scan its permissions."
+  },
+  "device.users.inventory.historical": {
+    "defaultMessage": "Historical permission report. This app was removed or reinstalled after the scan."
+  },
+  "device.users.inventory.loading": {
+    "defaultMessage": "Loading permission report…"
+  },
+  "device.users.inventory.missing": {
+    "defaultMessage": "Permissions not covered; open app to scan"
+  },
+  "device.users.inventory.newerApps": {
+    "defaultMessage": "Installed app information is newer than this permission report. Scan again to confirm current access."
+  },
+  "device.users.inventory.open": {
+    "defaultMessage": "Open app permissions"
+  },
+  "device.users.inventory.partial": {
+    "defaultMessage": "Partial"
+  },
+  "device.users.inventory.pending": {
+    "defaultMessage": "Waiting for the user permission scan."
+  },
+  "device.users.inventory.scan": {
+    "defaultMessage": "Scan user permissions"
+  },
+  "device.users.inventory.scanFailed": {
+    "defaultMessage": "The latest permission scan did not complete. Any report shown is from an earlier scan."
+  },
+  "device.users.inventory.search": {
+    "defaultMessage": "Search apps or permissions"
+  },
+  "device.users.inventory.stale": {
+    "defaultMessage": "Report may be outdated; scan again"
   },
   "device.users.lastActivity": {
     "defaultMessage": "Last activity"

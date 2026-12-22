@@ -90,6 +90,36 @@ class UserAppPermissionsTest {
         })
     }
 
+    @Test fun inventoryExcludesSystemAppsAndBoundsWholeApps() = runTest {
+        shadowOf(context.getSystemService(UserManager::class.java)).setUserUnlocked(true)
+        for (index in 0 until 450) {
+            shadowOf(context.packageManager).installPackage(PackageInfo().apply {
+                packageName = "org.example.inventory$index"
+                applicationInfo = ApplicationInfo().apply {
+                    packageName = "org.example.inventory$index"
+                    flags = ApplicationInfo.FLAG_INSTALLED
+                    nonLocalizedLabel = "L".repeat(160)
+                }
+            })
+        }
+        shadowOf(context.packageManager).installPackage(PackageInfo().apply {
+            packageName = "org.example.system"
+            applicationInfo = ApplicationInfo().apply {
+                packageName = "org.example.system"
+                flags = ApplicationInfo.FLAG_INSTALLED or ApplicationInfo.FLAG_SYSTEM
+            }
+        })
+        val result = engine.perform(scan.copy(type = DeviceAction.USER_PERMISSION_INVENTORY),
+            UserAppRequest(12)) { it == 12L }
+        assertEquals(result.detail, CommandStatus.DONE, result.status)
+        val detail = checkNotNull(result.detail)
+        assertTrue(detail.encodeToByteArray().size <= 48 * 1024)
+        val report = ProtocolJson.json.parseToJsonElement(detail).jsonObject
+        assertEquals("false", report.getValue("complete").jsonPrimitive.content)
+        assertTrue(report.getValue("apps").jsonArray.none {
+            it.jsonObject.getValue("pkg").jsonPrimitive.content == "org.example.system"
+        })
+    }
     private suspend fun report(request: UserAppRequest = target, command: CommandEnvelope = scan): JsonObject {
         val result = engine.perform(command, request) { it == request.serialNumber }
         assertEquals(result.detail, CommandStatus.DONE, result.status)

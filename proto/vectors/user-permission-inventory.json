@@ -1,0 +1,23 @@
+{
+  "scan": { "serialNumber": 12 },
+  "report": {
+    "serialNumber": 12,
+    "collectedAt": 1797856928000,
+    "totalApps": 2,
+    "complete": true,
+    "apps": [
+      {
+        "pkg": "org.example.notes",
+        "label": "Notes",
+        "permissions": [
+          { "name": "android.permission.RECORD_AUDIO", "policy": "default", "granted": true, "appOp": "foreground", "fixed": false, "origin": "unmanaged" }
+        ]
+      },
+      {
+        "pkg": "org.example.reader",
+        "label": "Reader",
+        "permissions": []
+      }
+    ]
+  }
+}

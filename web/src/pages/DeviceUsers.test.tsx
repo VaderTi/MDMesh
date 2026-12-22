@@ -8,6 +8,7 @@ import type { CommandHistoryItem } from '../api/commands';
 import { renderInConsole, role, ROLES, settled, stubApi, usable } from '../test/console';
 import { chooseOption, selectValue } from '../test/select';
 import { activeUserCommand, DeviceUsers, inventoryDelay, userPollDelay } from './DeviceUsers';
+import { useSearchParams } from 'react-router';
 
 const readVector = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../proto/vectors', name), 'utf8'));
 const vector = readVector('android-users.json');
@@ -29,7 +30,13 @@ async function open(data = snapshot, commands: CommandHistoryItem[] = [], report
     if (url.startsWith(path + '/')) return { id: 8, type: 'users.' + url.split('/').pop(), status: 'pending' };
     return null;
   });
-  renderInConsole(<DeviceUsers number="A" deviceName="Dispatch phone" configurationId={7} history={commands} canEdit={canEdit} loaded refresh={refresh} now={Date.now()} />, { user });
+  function TestPage() {
+    const [params] = useSearchParams();
+    const apps = params.get('tab') === 'apps' ? { installedFallback: null, ownerPermissions: null } : undefined;
+    return <DeviceUsers key={apps ? 'apps' : 'users'} number="A" deviceName="Dispatch phone" configurationId={7}
+      history={commands} canEdit={canEdit} loaded refresh={refresh} now={Date.now()} apps={apps} />;
+  }
+  renderInConsole(<TestPage />, { user, path: '/devices/A?tab=users' });
   await settled();
   const writes = () => fetch.mock.calls.filter(([, init]) => init?.method === 'POST')
     .map(([url, init]) => [url, JSON.parse(String(init?.body))]);
@@ -228,7 +235,8 @@ describe('Device Owner users', () => {
 describe('Non-system apps for each Android user', () => {
   const owner = path + '/0/apps';
   const work = path + '/12/apps';
-  const modal = () => within(screen.getByRole('dialog', { name: 'Non-system apps' }));
+  const modal = () => within(screen.getByRole('region', { name: 'Non-system apps' }));
+  const appLink = (name: string) => screen.getByRole('link', { name });
 
   // The list endpoint gives summaries. Only the selected user’s report is sent by the detail endpoint.
   function inventory() {
@@ -259,28 +267,27 @@ describe('Non-system apps for each Android user', () => {
 
   const picker = () => within(screen.getByRole('dialog', { name: 'Install app' }));
   async function pickApp() {
-    fireEvent.click(button('Apps (0) for Work, serial 12'));
+    fireEvent.click(appLink('Apps (0) for Work, serial 12'));
     await settled();
     fireEvent.click(button('Install app'));
     await settled();
   }
 
-  it('labels the apps button, restores focus on Escape, and shows when completed work needs a report', async () => {
+  it('links to the correct user in Apps and shows when completed work needs a report', async () => {
     const { data, reports } = managed();
     const command = {
       id: 21, type: 'users.apps.install', status: 'done', serialNumber: 12,
       subject: 'org.example.notes', deliveredAt: data.reportedAt! + 1,
     };
     await open(data, [command], reports);
-    const apps = button('Apps (0) for Work, serial 12');
+    const apps = appLink('Apps (0) for Work, serial 12');
     expect(apps.textContent).toBe('Apps (0)');
     const workRow = within(userTable().getByRole('row', { name: /Work/ }));
     expect(workRow.getByText('Waiting for a new app report.')).toBeTruthy();
-    apps.focus();
+    expect(apps.getAttribute('href')).toBe('/devices/A?tab=apps&user=12');
     fireEvent.click(apps);
     await settled();
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-    await waitFor(() => expect(document.activeElement).toBe(apps));
+    expect(modal().getByText(/Dispatch phone · Work · Serial 12/)).toBeTruthy();
   });
 
   it('installs an existing app for a background user with an empty list without requesting an APK', async () => {
@@ -346,7 +353,7 @@ describe('Non-system apps for each Android user', () => {
   it('uninstalls only the confirmed installation in Owner, including serial zero and the installation time', async () => {
     const { data, reports } = managed();
     const { writes } = await open(data, [], reports);
-    fireEvent.click(button('Apps (2) for Owner, serial 0'));
+    fireEvent.click(appLink('Apps (2) for Owner, serial 0'));
     await settled();
     fireEvent.click(button('Uninstall'));
     const confirm = within(screen.getByRole('alertdialog'));
@@ -365,7 +372,7 @@ describe('Non-system apps for each Android user', () => {
   it('blocks an open uninstall when the agent reports a different scan', async () => {
     const { data, reports } = managed();
     const { writes } = await open(data, [], reports);
-    fireEvent.click(button('Apps (2) for Owner, serial 0'));
+    fireEvent.click(appLink('Apps (2) for Owner, serial 0'));
     await settled();
     fireEvent.click(button('Uninstall'));
     const submit = within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Uninstall' });
@@ -384,7 +391,7 @@ describe('Non-system apps for each Android user', () => {
     fetch.mockImplementation(async (url, init) => init?.method === 'POST'
       ? new Response(JSON.stringify({ status: 'ERROR', message: 'error.agent.androidUsers.appProfileInstall' }))
       : normal(url, init));
-    fireEvent.click(button('Apps (2) for Owner, serial 0'));
+    fireEvent.click(appLink('Apps (2) for Owner, serial 0'));
     await settled();
     fireEvent.click(button('Uninstall'));
     const confirm = within(screen.getByRole('alertdialog'));
@@ -426,7 +433,7 @@ describe('Non-system apps for each Android user', () => {
     data.reportedAt = collected + 100;
     await open(data, [{ type: 'users.apps.uninstall', id: 8, serialNumber: 12, subject: removal.packageName,
       deliveredAt: collected - 200, completedAt: collected + 200, status: 'done' }], reports);
-    fireEvent.click(button('Apps (0) for User #12, serial 12'));
+    fireEvent.click(appLink('Apps (0) for User #12, serial 12'));
     await settled();
     expect(usable(button('Install app'))).toBe(true);
     expect(modal().getByText('Done')).toBeTruthy();
@@ -438,10 +445,27 @@ describe('Non-system apps for each Android user', () => {
     if (mode === 'unsupported') delete data.users[0].canManageApps;
     if (mode === 'stale') reports[owner].collectedAt = data.users[0].appsCollectedAt = Date.now() - 16 * 60_000;
     await open(data, [], reports, mode !== 'observer');
-    fireEvent.click(button('Apps (2) for Owner, serial 0'));
+    fireEvent.click(appLink('Apps (2) for Owner, serial 0'));
     await settled();
     expect(modal().queryByRole('button', { name: 'Install app' })).toBeNull();
     expect(modal().queryByRole('button', { name: 'Uninstall' })).toBeNull();
+  });
+
+  it('keeps installed apps and the permission overview scoped to the selected user', async () => {
+    const { data, reports } = managed();
+    const { fetch } = await open(data, [], reports);
+    fireEvent.click(appLink('Apps (2) for Owner, serial 0'));
+    await settled();
+    expect(modal().getByText('Sync Service')).toBeTruthy();
+    chooseOption(screen.getByRole('combobox', { name: 'Android user' }), 'Work · #12');
+    await settled();
+    expect(modal().queryByText('Sync Service')).toBeNull();
+    expect(modal().getByRole('button', { name: 'Install app' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Permissions overview' }));
+    await settled();
+    expect(modal().getByText(/per-app scans only/i)).toBeTruthy();
+    expect(fetch.mock.calls.some(([url]) => url === work)).toBe(true);
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/permissions/inventory'))).toBe(false);
   });
 
   it('fetches apps for the selected serial only, even without editing rights, and searches all fields', async () => {
@@ -449,7 +473,7 @@ describe('Non-system apps for each Android user', () => {
     const { fetch, writes } = await open(data, [], reports, false);
     const reads = () => fetch.mock.calls.filter(([url]) => String(url).endsWith('/apps')).map(([url]) => url);
     expect(reads()).toEqual([]);
-    fireEvent.click(button('Apps (2) for Owner, serial 0'));
+    fireEvent.click(appLink('Apps (2) for Owner, serial 0'));
     await settled();
     expect(reads()).toEqual([owner]);
     expect(modal().getByText('Личные заметки')).toBeTruthy();
@@ -483,7 +507,7 @@ describe('Non-system apps for each Android user', () => {
     const { fetch } = await open({ ...data, users: [snapshot.users[0], data.users[1]] }, [], reports);
     expect(userTable().getByText('No report')).toBeTruthy();
     expect(screen.getByText(/Android hasn’t granted access/)).toBeTruthy();
-    fireEvent.click(button('Apps (0) for Work, serial 12'));
+    fireEvent.click(appLink('Apps (0) for Work, serial 12'));
     await settled();
     expect(modal().getByText('Saved list')).toBeTruthy();
     expect(modal().getByText(/No non-system apps were found/)).toBeTruthy();
@@ -491,24 +515,25 @@ describe('Non-system apps for each Android user', () => {
     expect(fetch.mock.calls.some(([url]) => url === owner)).toBe(false);
   });
 
-  it('marks an old scan as saved, never falls back to Owner and closes the list when the user disappears', async () => {
+  it('marks an old scan as saved, never falls back to Owner and clears the list when the user disappears', async () => {
     const { data, reports } = inventory();
     data.users[1].sessionState = 'background';
     data.users[1].appsCollectedAt = reports[work].collectedAt = Date.now() - 16 * 60_000;
     await open(data, [], reports);
-    fireEvent.click(button('Apps (0) for Work, serial 12'));
+    fireEvent.click(appLink('Apps (0) for Work, serial 12'));
     await settled();
     expect(modal().getByText('Saved list')).toBeTruthy();
     data.users.pop();
     fireEvent(document, new Event('visibilitychange'));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Non-system apps' })).toBeNull());
+    expect(screen.getByRole('combobox', { name: 'Android user' }).textContent).toContain('Selected user unavailable');
     await settled();
   });
 
   it('drops the open app list and user rows when a poll detects revoked access', async () => {
     const { data, reports } = inventory();
     const { fetch } = await open(data, [], reports);
-    fireEvent.click(button('Apps (2) for Owner, serial 0'));
+    fireEvent.click(appLink('Apps (2) for Owner, serial 0'));
     await settled();
     expect(modal().getByText('Sync Service')).toBeTruthy();
     const answer = fetch.getMockImplementation()!;
@@ -532,7 +557,7 @@ describe('Non-system apps for each Android user', () => {
     const answer = fetch.getMockImplementation()!;
     if (error !== 'wrong serial') fetch.mockImplementation(async (url, init) => url === work
       ? new Response(JSON.stringify({ status: 'ERROR', message: error, data: null })) : answer(url, init));
-    fireEvent.click(button('Apps (0) for Work, serial 12'));
+    fireEvent.click(appLink('Apps (0) for Work, serial 12'));
     await settled();
     expect(modal().getByRole('alert').textContent).toMatch(message);
     expect(modal().queryByText('Sync Service')).toBeNull();

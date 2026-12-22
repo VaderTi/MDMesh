@@ -9,7 +9,7 @@ import {
   Callout,
   Card,
   CardHeader,
-  Checkbox,
+
   EmptyState,
   IconApps,
   IconDownload,
@@ -19,7 +19,7 @@ import {
   SearchInput,
   SkeletonRows,
   Table,
-  Tooltip,
+
   type Column,
 } from '../ui';
 import { appsCsv, byLabel, filterApps, latestScan, scanProgress } from '../data/deviceApps';
@@ -129,8 +129,8 @@ function libraryNames(library: readonly Application[] | null | undefined): Reado
 
 /**
  * The device's installed apps from its latest apps.scan in the polled history: the apps with a launcher icon, as the
- * agent reports them. Scan now (`scan`, only for a role with edit_devices) asks the device again; Export CSV writes
- * every app, system ones included, for app audits.
+ * agent reports them. Scan now (`scan`, for device editors) asks the device again. The table and CSV exclude
+ * system packages.
  */
 export function AppsTab({
   number,
@@ -138,29 +138,31 @@ export function AppsTab({
   loaded,
   scan,
   library,
+
 }: {
   number: string;
   history: readonly CommandHistoryItem[];
   loaded: boolean;
   scan?: AppScanState;
+
   /** The library, as the device page loads it; null while it loads, or when this role can't read it. */
   library?: readonly Application[] | null;
 }) {
   const titleId = useId();
   const intl = useIntl();
   const [query, setQuery] = useState('');
-  const [showSystem, setShowSystem] = useState(false);
+
   const latest = useMemo(() => latestScan(history), [history]);
   const names = useMemo(() => libraryNames(library), [library]);
   // An app in the library goes by the name the admin set there, as the library shows it, not the name the app gives
   // itself on the device. The library's system records (Settings, …) and unknown apps keep the device's label.
   const all = useMemo(
-    () => (latest?.apps ?? []).map((a) => (names.has(a.pkg) ? { ...a, label: names.get(a.pkg) as string } : a)).sort(byLabel),
+    () => (latest?.apps ?? []).filter(app => !app.system)
+      .map((a) => (names.has(a.pkg) ? { ...a, label: names.get(a.pkg) as string } : a)).sort(byLabel),
     [latest, names],
   );
-  const shown = filterApps(all, query, showSystem);
-  const systemHidden = !showSystem && all.some((a) => a.system);
-  const counted = showSystem ? all.length : all.filter((a) => !a.system).length;
+  const shown = filterApps(all, query, false);
+  const counted = all.length;
 
   let empty: { title: string; text?: string } | null = null;
   if (!latest) {
@@ -223,11 +225,9 @@ export function AppsTab({
             ) : null}
             {/* X7: nothing to export until a scan lists apps. */}
             {all.length ? (
-              <Tooltip content="All apps, system ones included">
-                <Button size="sm" icon={<IconDownload size={16} />} onClick={() => downloadCsv(`apps-${number}.csv`, appsCsv(all))}>
-                  Export CSV
-                </Button>
-              </Tooltip>
+              <Button size="sm" icon={<IconDownload size={16} />} onClick={() => downloadCsv(`apps-${number}.csv`, appsCsv(all))}>
+                Export CSV
+              </Button>
             ) : null}
             {/* With nothing listed, Scan now sits in the empty state that points to it, once the history has loaded. */}
             {empty && loaded ? null : scanButton}
@@ -255,7 +255,7 @@ export function AppsTab({
                 value={query}
                 onChange={setQuery}
               />
-              <Checkbox label="Show system apps" checked={showSystem} onChange={(e) => setShowSystem(e.target.checked)} />
+
             </div>
           ) : null}
         </div>
@@ -275,7 +275,7 @@ export function AppsTab({
           rows={shown}
           rowKey={(a) => a.pkg}
           minWidth={560}
-          empty={`No apps match.${systemHidden ? ' System apps are hidden.' : ''}`}
+          empty="No apps match."
         />
       )}
     </Card>

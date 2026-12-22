@@ -102,6 +102,7 @@ class CommandDispatcher(
     companion object {
         private val LEGACY_APPS = setOf("app.install", "app.uninstall", "apps.permissions")
         private val USER_APP_CAPABILITIES = setOf(
+            "device.${DeviceAction.ANDROID_USER_PERMISSION_INVENTORY_KEY}",
             "device.${DeviceAction.ANDROID_USER_APPS_KEY}",
             "device.${DeviceAction.ANDROID_USER_APP_PERMISSIONS_KEY}",
         )

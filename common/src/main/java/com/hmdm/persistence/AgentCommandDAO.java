@@ -144,6 +144,14 @@ public class AgentCommandDAO {
         if (mapper.markResultWithTime(deviceNumber, commandId, status, detail, completedAt) != 0
                 || "accepted".equals(status)) return;
         AgentCommand command = mapper.findByDeviceAndId(deviceNumber, commandId);
+        if (command != null && CommandPayloads.USER_PERMISSION_INVENTORY.equals(command.getType())) {
+            ObjectNode report = "done".equals(status) ? com.hmdm.util.UserPermissionInventory.validated(command, detail) : null;
+            if (report != null && (command.getDeliveredAt() == null || command.getDeliveredAt() <= 0
+                    || command.getDeliveredAt() > completedAt)) report = null;
+            mapper.finishPermissionInventory(command, report == null && "done".equals(status) ? "failed" : status,
+                    completedAt, report == null ? null : report.toString());
+            return;
+        }
         if (command == null || !CommandPayloads.userPermissionCommand(command.getType())
                 || !command.isAndroidUserApproved() || !"delivered".equals(command.getStatus())) return;
         Integer serial = CommandPayloads.serialOf(command.getPayload());
@@ -292,6 +300,10 @@ public class AgentCommandDAO {
         return stateMapper.userApps(deviceId, serial);
     }
 
+    public ObjectNode permissionInventory(int deviceId, int serial) {
+        AgentCommand command = mapper.permissionInventory(deviceId, serial);
+        return command == null ? null : com.hmdm.util.UserPermissionInventory.validated(command, command.getPermissionReport());
+    }
     public String userPermissions(int deviceId, int serial, String pkg) {
         return stateMapper.userPermissions(deviceId, serial, pkg);
     }

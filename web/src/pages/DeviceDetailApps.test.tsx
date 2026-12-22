@@ -75,25 +75,22 @@ describe('the Apps tab', () => {
     expect(within(panel()).getByText('3 apps', { exact: false })).toBeTruthy();
     expect(within(panel()).getByText('2.1 (21)')).toBeTruthy();
 
-    fireEvent.click(within(panel()).getByRole('checkbox', { name: 'Show system apps' }));
-    expect(appNames()).toEqual(['com.acme.nolabel', 'com.acme.odd', 'Scanner', 'Settings']);
-    expect(within(panel()).getByText('4 apps', { exact: false })).toBeTruthy();
+    expect(within(panel()).queryByRole('checkbox', { name: 'Show system apps' })).toBeNull();
     fireEvent.change(within(panel()).getByRole('searchbox', { name: 'Search apps' }), { target: { value: 'android' } });
-    expect(appNames()).toEqual(['Settings']);
+    expect(appNames()).toEqual(['No apps match.']);
     fireEvent.change(within(panel()).getByRole('searchbox', { name: 'Search apps' }), { target: { value: 'nothing' } });
     expect(within(panel()).getByText('No apps match.')).toBeTruthy();
     await settled();
   });
 
-  it('names an app the library has by its library name; a system record and an unknown app keep the device’s label', async () => {
+  it('uses the library name for an installed app and excludes system records', async () => {
     const library = [
       { id: 1, name: 'Acme Scanner for Business', pkg: 'com.acme.scanner', type: 'app' },
       { id: 2, name: 'Settings (usually must be disabled!)', pkg: 'com.android.settings', type: 'app', system: true },
     ];
     openApps({ history: [scan(9, 'done', APPS)], library });
     await within(await screen.findByRole('tabpanel')).findByText('Acme Scanner for Business');
-    fireEvent.click(within(panel()).getByRole('checkbox', { name: 'Show system apps' }));
-    expect(appNames()).toEqual(['Acme Scanner for Business', 'com.acme.nolabel', 'com.acme.odd', 'Settings']);
+    expect(appNames()).toEqual(['Acme Scanner for Business', 'com.acme.nolabel', 'com.acme.odd']);
     await settled();
   });
 

@@ -60,6 +60,8 @@ object DeviceAction {
     const val USER_INSTALL = "users.apps.install"
     const val USER_UNINSTALL = "users.apps.uninstall"
     const val ANDROID_USER_APP_PERMISSIONS_KEY = "androidUserAppPermissions"
+    const val ANDROID_USER_PERMISSION_INVENTORY_KEY = "androidUserPermissionInventory"
+    const val USER_PERMISSION_INVENTORY = "users.apps.permissions.inventory"
     const val USER_PERMISSIONS_SCAN = "users.apps.permissions.scan"
     const val USER_PERMISSIONS_SET = "users.apps.permissions.set"
 

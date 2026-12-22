@@ -59,13 +59,13 @@ export function decodePermissions(detail?: string | null): Snapshot | null {
   } catch { return null; }
 }
 
-export function permissionRows(data: Snapshot | null, search: string, system: boolean, title = '', assignments: DevicePermissionApp[] = []): Row[] {
+export function permissionRows(data: Snapshot | null, search: string, title = '', assignments: DevicePermissionApp[] = []): Row[] {
   const q = search.trim().toLowerCase();
   const rows: Row[] = [];
   const scanned = new Map(data?.apps.map(app => [app.pkg, app]));
   const installed = new Set<string>();
   function add(app: App, permissions: Permission[], assignment?: DevicePermissionApp) {
-    if (!system && app.system) return;
+    if (app.system) return;
     const match = [app.label, app.pkg, assignment?.name].join(' ').toLowerCase().includes(q);
     if (match && !permissions.length) rows.push({ app, assignment });
     const location = permissions.filter(p => isLocation(p.name));
@@ -128,7 +128,7 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
   const [releaseApp, setReleaseApp] = useState('');
   const [preview, setPreview] = useState<{ scan: CommandHistoryItem['id']; entries: ReleaseEntry[]; excluded: Set<string> }>();
   const [queuedRelease, setQueuedRelease] = useState<CommandHistoryItem['id']>();
-  const [system, setSystem] = useState(true);
+
   const [page, setPage] = useState(0);
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState<{ pkg: string; id: string | number } &
@@ -146,7 +146,7 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
   const configuration = intl.formatMessage({ id: 'device.permissions.configuration', defaultMessage: 'Configuration' });
   const device = intl.formatMessage({ id: 'device.permissions.device', defaultMessage: 'This device' });
   const sourceLabel = (value: Source) => value === 'device' ? device : permissionOriginLabel(intl, value);
-  const allRows = useMemo(() => permissionRows(data, query, system, title, policy?.apps), [data, query, system, title, policy]);
+  const allRows = useMemo(() => permissionRows(data, query, title, policy?.apps), [data, query, title, policy]);
   const rows = origin ? allRows.filter(r => members(r).some(p => source(r, p) === origin)) : allRows;
   const groups = new Map<string, Row[]>();
   for (const row of rows) {
@@ -193,7 +193,7 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
   const releaseEntries = new Map<string, ReleaseEntry>();
   if (releaseEnabled) {
     for (const app of data.apps) {
-      if (protectedApp(app.pkg) || app.releaseProtected || !app.firstInstallTime ||
+      if (app.system || protectedApp(app.pkg) || app.releaseProtected || !app.firstInstallTime ||
           !Number.isSafeInteger(app.firstInstallTime) || app.firstInstallTime < 0) continue;
       const active = policy.apps.filter(a => a.packageName === app.pkg && !a.inactive);
       const locationManaged = app.permissions.some(p => isLocation(p.name) && (p.configured || p.origin === 'configuration' || p.origin === 'user')) ||
@@ -275,7 +275,7 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
         if (location.some(p => p.configured || p.origin === 'configuration' || p.origin === 'user')) {
           return summary + intl.formatMessage({ id: 'device.permissions.managed', defaultMessage: ' · Managed' });
         }
-        if (protectedApp(app.pkg) || app.releaseProtected) {
+        if (app.system || protectedApp(app.pkg) || app.releaseProtected) {
           return summary + intl.formatMessage({ id: 'device.permissions.protected', defaultMessage: ' · Protected' });
         }
         if (!editable || policy.mode === 'unknown') return '—';
@@ -298,7 +298,7 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
       if (p.configured || p.origin === 'configuration' || p.origin === 'user') {
         return summary + intl.formatMessage({ id: 'device.permissions.managed', defaultMessage: ' · Managed' });
       }
-      if (protectedApp(app.pkg) || app.releaseProtected) {
+      if (app.system || protectedApp(app.pkg) || app.releaseProtected) {
         return summary + intl.formatMessage({ id: 'device.permissions.protected', defaultMessage: ' · Protected' });
       }
       if (!editable || p.policy === 'unknown') return '—';
@@ -367,7 +367,7 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
       const seen = app.permissions.filter(p => location ? isLocation(p.name) : p.name === permission?.name);
       if (!seen.length) return '—';
       const names = seen.map(p => p.name);
-      const release = data?.releaseVersion !== 1 && canEdit && !protectedApp(app.pkg) && !app.releaseProtected && !assignment.inactive && !assignment.conflict &&
+      const release = data?.releaseVersion !== 1 && canEdit && !app.system && !protectedApp(app.pkg) && !app.releaseProtected && !assignment.inactive && !assignment.conflict &&
         (!location || data?.locationModes === true) && seen.some(p => p.policy === 'grant' || p.policy === 'deny') &&
         !seen.some(p => p.configured || p.policy === 'unknown') &&
         !(location ? Object.keys(assignment.effective).some(isLocation) : assignment.effective[names[0]]);
@@ -431,7 +431,6 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
         <div className="v2-device-apps__tools">
           <SearchInput className="v2-device-apps__search" aria-label={intl.formatMessage({ id: 'device.permissions.search', defaultMessage: 'Search permissions' })}
             placeholder={intl.formatMessage({ id: 'device.permissions.hint', defaultMessage: 'App, package or permission' })} value={query} onChange={q => { setQuery(q); setPage(0); }} />
-          <Checkbox label={intl.formatMessage({ id: 'device.permissions.show', defaultMessage: 'Show system apps' })} checked={system} onChange={e => { setSystem(e.target.checked); setPage(0); }} />
           {data?.releaseVersion === 1 && <Select size="sm" aria-label={intl.formatMessage({ id: 'device.permissions.origin', defaultMessage: 'Rule source' })}
             value={origin} onChange={e => { setOrigin(e.target.value as Source | ''); setPage(0); }}>
             <option value="">{intl.formatMessage({ id: 'device.permissions.allOrigins', defaultMessage: 'All rule sources' })}</option>

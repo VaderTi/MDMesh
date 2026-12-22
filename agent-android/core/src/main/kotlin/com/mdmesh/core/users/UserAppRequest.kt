@@ -18,8 +18,8 @@ import java.time.Instant
 @Serializable
 internal data class UserAppRequest(
     val serialNumber: Long,
-    val packageName: String,
-    val versionCode: Long,
+    val packageName: String = "",
+    val versionCode: Long = 0,
     val sourceSerialNumber: Long? = null,
     val signerSha256: String? = null,
     val firstInstallTime: Long? = null,
@@ -42,6 +42,7 @@ internal data class UserAppRequest(
     )
 
     fun local(command: CommandEnvelope): CommandEnvelope {
+        if (command.type == DeviceAction.USER_PERMISSION_INVENTORY) return command
         val safe = copy(url = null, parts = parts.map { it.copy(url = null) })
         return command.copy(payload = ProtocolJson.json.encodeToJsonElement(safe).jsonObject)
     }
@@ -50,6 +51,11 @@ internal data class UserAppRequest(
         ?.let { it.versionCode == versionCode && it.signerSha256 == signerSha256 } == true
 
     private fun validate(type: String, local: Boolean, body: JsonObject) {
+        if (type == DeviceAction.USER_PERMISSION_INVENTORY) {
+            require(serialNumber in 1..Int.MAX_VALUE.toLong() && body.keys == setOf("serialNumber"))
+            return
+        }
+        require(body.keys.containsAll(setOf("serialNumber", "packageName", "versionCode")))
         require(serialNumber in 0..Int.MAX_VALUE.toLong() && versionCode in 0..MAX_CODE)
         require(packageName.length <= MAX_PACKAGE && PACKAGE.matches(packageName))
         when (type) {
@@ -99,7 +105,8 @@ internal data class UserAppRequest(
         fun parse(command: CommandEnvelope, local: Boolean = false): UserAppRequest {
             require(command.commandId.isNotBlank())
             val permissions = command.type in UserAppCommands.PERMISSION_TYPES
-            val key = if (permissions) DeviceAction.ANDROID_USER_APP_PERMISSIONS_KEY
+            val key = if (command.type == DeviceAction.USER_PERMISSION_INVENTORY) DeviceAction.ANDROID_USER_PERMISSION_INVENTORY_KEY
+            else if (permissions) DeviceAction.ANDROID_USER_APP_PERMISSIONS_KEY
             else DeviceAction.ANDROID_USER_APPS_KEY
             require(command.requiresCapability == "device.$key")
             val body = requireNotNull(command.payload)

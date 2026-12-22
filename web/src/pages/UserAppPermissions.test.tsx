@@ -56,11 +56,10 @@ async function open({
   function Page() {
     const [history, update] = useState<CommandHistoryItem[]>([]);
     receive = update;
-    return <DeviceUsers number="A" history={history} canEdit={canEdit} loaded refresh={vi.fn()} now={now} />;
+    return <DeviceUsers number="A" history={history} canEdit={canEdit} loaded refresh={vi.fn()} now={now}
+      apps={{ installedFallback: null, ownerPermissions: null }} />;
   }
-  renderInConsole(<Page />);
-  await settled();
-  fireEvent.click(screen.getByRole('button', { name: /Apps \(1\) for/ }));
+  renderInConsole(<Page />, { path: `/devices/A?tab=apps&user=${serial}` });
   await settled();
   expect(fetch.mock.calls.some(([url]) => url === endpoint)).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Permissions' }));
@@ -76,7 +75,7 @@ async function open({
   return { fetch, endpoint, appUrl, posts, finish, app, user, inventory, report };
 }
 
-describe('Runtime permissions scoped to an installed app in Users', () => {
+describe('Runtime permissions scoped to an installed app in Apps', () => {
   it('distinguishes Android access, lock evidence and a device override for Owner', async () => {
     await open({ owner: true, patch: { permissions: [{
       name: camera, policy: 'deny', granted: true, appOp: 'ignored', configured: true, canGrant: true,
@@ -169,7 +168,7 @@ describe('Runtime permissions scoped to an installed app in Users', () => {
       { name: 'android.permission.READ_CONTACTS', policy: 'default', granted: true, canGrant: true },
     ], results: [] } });
     expect(modal().getByText(/Owner changes apply once/)).toBeTruthy();
-    expect(modal().getByRole('link', { name: 'Open Permissions' }).getAttribute('href')).toContain('tab=permissions');
+    expect(modal().getByRole('link', { name: 'Open Permissions' }).getAttribute('href')).toContain('tab=apps&view=permissions&user=0');
     expect(modal().queryByRole('combobox', { name: camera })).toBeNull();
     chooseOption(picker('android.permission.READ_CONTACTS'), { value: 'grant' });
     fireEvent.click(button('Apply 1 change'));

@@ -5,7 +5,7 @@ import type { CommandHistoryItem } from '../api/commands';
 import { hasInstallIdentity, matchesApp, readUserApps, type Report, type Source } from '../data/androidUserApps';
 import { commandDetail, commandName } from '../data/deviceActivity';
 import {
-  Badge, Button, Callout, EmptyState, IconApps, IconPlus, IconShield, IconSync, IconTrash, Modal, RelativeTime,
+  Badge, Button, Callout, Card, CardHeader, EmptyState, IconApps, IconPlus, IconShield, IconSync, IconTrash,
   SearchInput, SkeletonRows, StatusPill, Table, type Column,
 } from '../ui';
 import { appColumns } from './DeviceDetailApps';
@@ -13,34 +13,17 @@ import { commandStatus } from './deviceDetailFormat';
 import { UserAppDialog } from './UserAppDialog';
 import { UserAppPolicyDialog } from './UserAppPolicy';
 import { UserAppPermissions } from './UserAppPermissions';
+import { UserPermissionInventoryView } from './UserPermissionInventoryView';
 
 type Props = {
   number: string; deviceName?: string; configurationId?: number; user: Report; name: string; saved: boolean;
   now: number; otherUsers: { serialNumber: number; name: string }[]; last?: CommandHistoryItem; permissionCommands: CommandHistoryItem[];
+  overview?: { supported: boolean; selectedPackage?: string; refresh: () => void };
   management?: {
     sources: Source[]; pending: boolean; saved: (command?: CommandHistoryItem) => void;
   };
 };
 
-export function UserApps(props: Props) {
-  const { user, name, saved } = props;
-  const intl = useIntl();
-  const [open, setOpen] = useState(false);
-  return <>
-    <Button size="sm" icon={<IconApps />} aria-haspopup="dialog" onClick={() => setOpen(true)}
-      aria-label={intl.formatMessage({ id: 'device.users.apps.buttonForUser',
-        defaultMessage: 'Apps ({count, number}) for {user}, serial {serial}' },
-        { count: user.appCount, user: name, serial: String(user.serialNumber) })}>
-      <FormattedMessage id="device.users.apps.button" defaultMessage="Apps ({count, number})" values={{ count: user.appCount }} />
-    </Button>
-    <div className="v2-device-meta">
-      {saved ? <FormattedMessage id="device.users.apps.saved" defaultMessage="Saved {when}"
-        values={{ when: <RelativeTime value={user.appsCollectedAt} /> }} /> : <RelativeTime value={user.appsCollectedAt} />}
-    </div>
-    {props.last && <UserOperation command={props.last} waiting={waitingForApps(props.last, user.appsCollectedAt)} live />}
-    {open && <AppList {...props} close={() => setOpen(false)} />}
-  </>;
-}
 
 export function waitingForApps(command: CommandHistoryItem | undefined, collected?: number) {
   return command?.status === 'done' && (command.deliveredAt ?? command.createdAt ?? 0) > (collected ?? 0);
@@ -57,7 +40,7 @@ export function UserOperation({ command, waiting, live }: { command: CommandHist
   </div>;
 }
 
-function AppList({ number, deviceName, configurationId, otherUsers, last, user, name, saved, close, management, permissionCommands, now }: Props & { close: () => void }) {
+export function UserApps({ number, deviceName, configurationId, otherUsers, last, user, name, saved, management, permissionCommands, now, overview }: Props) {
   const intl = useIntl();
   const { serialNumber, appsCollectedAt, appCount } = user;
   const [policyOpen, setPolicyOpen] = useState(false);
@@ -66,6 +49,9 @@ function AppList({ number, deviceName, configurationId, otherUsers, last, user, 
   const [report, setReport] = useState<AndroidUserApps | 'denied' | 'missing' | 'failed'>();
   const [dialog, setDialog] = useState<{ target: Source; remove?: AndroidUserApp }>();
   const [permissions, setPermissions] = useState<{ app: InstalledUserApp; name: string }>();
+  const [invalidatedAt, setInvalidatedAt] = useState(0);
+  const recentEdit = permissionCommands.find(command => command.type === 'users.apps.permissions.set' &&
+    (command.status === 'done' || command.status === 'failed'));
 
   // Only an open list needs package details. Refresh if polling finds a new scan, keeping the search intact.
   useEffect(() => {
@@ -107,12 +93,12 @@ function AppList({ number, deviceName, configurationId, otherUsers, last, user, 
     </div>,
   });
 
-  return <Modal open onClose={close} size="lg" title={title} className="v2-user-app-list"
-    description={intl.formatMessage({ id: 'device.users.target', defaultMessage: '{device} · {user} · Serial {serial}' },
-      { device: deviceName || number, user: name, serial: String(serialNumber) })}>
-    {management && <Button size="sm" icon={<IconShield />} aria-haspopup="dialog" onClick={() => setPolicyOpen(true)}>
-      <FormattedMessage id="device.users.policy.title" defaultMessage="App policy exceptions" />
-    </Button>}
+  return <Card className="v2-user-app-list" aria-label={title}>
+    <CardHeader title={title} subtitle={intl.formatMessage({ id: 'device.users.target', defaultMessage: '{device} · {user} · Serial {serial}' },
+      { device: deviceName || number, user: name, serial: String(serialNumber) })}
+      actions={!overview && management && <Button size="sm" icon={<IconShield />} aria-haspopup="dialog" onClick={() => setPolicyOpen(true)}>
+        <FormattedMessage id="device.users.policy.title" defaultMessage="App policy exceptions" />
+      </Button>} />
     {policyOpen && management && <UserAppPolicyDialog number={number} serial={serialNumber} name={name}
       owner={user.type === 'owner'} installed={inventory?.apps ?? []} allowed={available && !busy} close={() => setPolicyOpen(false)} />}
     {!report ? <SkeletonRows count={4} label={title} />
@@ -137,7 +123,13 @@ function AppList({ number, deviceName, configurationId, otherUsers, last, user, 
           {busy ? <FormattedMessage id="device.users.wait" defaultMessage="Wait for the current user command to finish." />
             : <FormattedMessage id="device.users.apps.readOnly" defaultMessage="App changes require a current report from a supported agent in a running, unlocked user session." />}
         </Callout>}
-        {inventory.apps.length ? <>
+        {overview ? <UserPermissionInventoryView number={number} user={user} history={permissionCommands}
+          refresh={overview.refresh} supported={overview.supported}
+          invalidatedAt={Math.max(invalidatedAt, recentEdit?.completedAt ?? 0)}
+          canScan={!!management && !saved && !busy && user.canScanPermissionInventory === true}
+          apps={inventory.apps} selectedPackage={overview.selectedPackage}
+          onEdit={app => { if (hasInstallIdentity(app)) setPermissions({ app, name }); }} />
+          : inventory.apps.length ? <>
           <div className="v2-device-apps__tools">
             <SearchInput className="v2-device-apps__search"
               aria-label={intl.formatMessage({ id: 'device.users.apps.search', defaultMessage: 'Search apps' })}
@@ -163,7 +155,10 @@ function AppList({ number, deviceName, configurationId, otherUsers, last, user, 
             a.versionCode === permissions.app.versionCode && a.firstInstallTime === permissions.app.firstInstallTime &&
             a.signerSha256 === permissions.app.signerSha256)}
           canManage={current && user.canManageAppPermissions === true}
-          pending={!!busy} saved={management?.saved} close={() => setPermissions(undefined)} />}
+          pending={!!busy} saved={management && ((command) => {
+            if (!command || command.type === 'users.apps.permissions.set') setInvalidatedAt(Date.now());
+            management.saved(command);
+          })} close={() => setPermissions(undefined)} />}
       </div> : <Callout role="alert" tone="warn">
         {report === 'denied'
           ? <FormattedMessage id="device.users.apps.denied" defaultMessage="You don’t have access to this user’s apps." />
@@ -174,5 +169,5 @@ function AppList({ number, deviceName, configurationId, otherUsers, last, user, 
           <FormattedMessage id="device.users.retry" defaultMessage="Retry" />
         </Button>
       </Callout>}
-  </Modal>;
+  </Card>;
 }

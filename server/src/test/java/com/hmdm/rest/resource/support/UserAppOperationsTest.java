@@ -135,4 +135,33 @@ public class UserAppOperationsTest {
         assertFalse(UserAppOperations.allowed(CommandPayloads.USER_UNINSTALL, owner.put("packageName", "com.mdmesh.agent"),
                 null, Collections.emptyList()));
     }
+    @Test public void permissionInventoryDeliveryIsReadOnlyAndBoundToLiveSecondaryUser() throws Exception {
+        JsonNode vector = json.readTree(new File("../proto/vectors/user-permission-inventory.json"));
+        AgentCommand command = new AgentCommand();
+        command.setType(CommandPayloads.USER_PERMISSION_INVENTORY);
+        command.setRequiresCapability(com.hmdm.util.UserPermissionInventory.CAPABILITY);
+        command.setPayload(vector.path("scan").toString());
+        command.setCreatedAt(1L);
+        command.setAndroidUserApproved(true);
+        ObjectNode roster = json.createObjectNode().put("complete", true);
+        ObjectNode row = roster.putArray("users").addObject().put("serialNumber", 12).put("type", "secondary")
+                .put("sessionState", "background").put("canManageApps", true);
+        assertEquals(vector.path("scan"), UserAppOperations.delivery(command, roster, 2, id -> null));
+        for (String state : new String[]{"stopped", "unknown", "locked"}) {
+            row.put("sessionState", state);
+            assertNull(UserAppOperations.delivery(command, roster, 2, id -> null));
+        }
+        row.put("sessionState", "foreground");
+        assertNull(UserAppOperations.delivery(command, roster, AndroidUsers.MAX_AGE + 1, id -> null));
+        command.setAndroidUserApproved(false);
+        assertNull(UserAppOperations.delivery(command, roster, 2, id -> null));
+        command.setAndroidUserApproved(true);
+        roster.put("complete", false);
+        assertNull(UserAppOperations.delivery(command, roster, 2, id -> null));
+        roster.put("complete", true);
+        command.setPayload(((ObjectNode) vector.path("scan")).deepCopy().put("packageName", "org.example.notes").toString());
+        assertNull(UserAppOperations.delivery(command, roster, 2, id -> null));
+        command.setPayload("{\"serialNumber\":0}");
+        assertNull(UserAppOperations.delivery(command, roster, 2, id -> null));
+    }
 }

@@ -321,7 +321,7 @@ export function DeviceDetailPage() {
   const [cfgAppsAttempt, setCfgAppsAttempt] = useState(0);
   const [library, setLibrary] = useState<Application[] | null>(null);
 
-  const deviceTabs = useDeviceTabs('permissions');
+  const deviceTabs = useDeviceTabs('apps');
   // "All actions" in the header menu: the Control tab, scrolled to Remote actions, which takes focus. Once the tab is
   // open (now, or after the tab change lands), and only for that request. Focus never drops to the page: without the
   // card it goes to the Control tab, and without the tab (a role that can't see it) back to the menu's trigger.
@@ -475,7 +475,7 @@ export function DeviceDetailPage() {
 
   // Poll history separately so slow telemetry and events cannot stall a pending Users command.
   const historyKick = useRef<() => void>(() => undefined);
-  const usersOpen = new URLSearchParams(location.search).get('tab') === 'users';
+  const usersOpen = deviceTabs.active === 'users' || deviceTabs.active === 'apps';
   useEffect(() => {
     if (!number) return;
     const controller = new AbortController();
@@ -708,7 +708,7 @@ export function DeviceDetailPage() {
   const foreground = teleStr(dyn.foregroundApp);
   const kioskRunning = ds?.kioskActive === true;
   const waitsForSetup = kioskWaitsForSetup(dyn, ds?.kioskActive, cfgStatus?.lastCommand?.detail, ds?.agentVersion);
-  const appsOpen = deviceTabs.active === 'apps';
+  const appsOpen = deviceTabs.active === 'apps' && new URLSearchParams(location.search).get('view') !== 'permissions';
   useEffect(() => {
     if (!((kioskRunning && foreground) || appsOpen) || library) return;
     let active = true;
@@ -1226,18 +1226,16 @@ export function DeviceDetailPage() {
           </>
         ),
         telemetry: <TelemetryTab telemetry={tele} loaded={teleLoaded} reportedAt={ds?.telemetryAt ?? ds?.updatedAt} waitsForSetup={waitsForSetup} />,
-        permissions: <DevicePermissions key={device.number} number={device.number} history={history}
-          canEdit={canEdit && !wiped} queue={queue} status={cfgStatus} refresh={permissionsSaved}
-          retry={canEdit && !wiped && !busy ? () => void retryApply() : undefined} />,
-        apps: (
-          <AppsTab
-            number={device.number}
-            history={history}
-            loaded={historyLoaded}
-            scan={canEdit && !wiped ? appScan : undefined}
-            library={library}
-          />
-        ),
+        apps: <DeviceUsers key={device.number} number={device.number} history={history} loaded={historyLoaded}
+          deviceName={device.description || device.number} configurationId={device.configurationId ?? undefined}
+          canEdit={canEdit && !wiped} refresh={refresh} now={now}
+          apps={{
+            installedFallback: <AppsTab number={device.number} history={history} loaded={historyLoaded}
+              scan={canEdit && !wiped ? appScan : undefined} library={library} />,
+            ownerPermissions: <DevicePermissions key={device.number} number={device.number} history={history}
+              canEdit={canEdit && !wiped} queue={queue} status={cfgStatus} refresh={permissionsSaved}
+              retry={canEdit && !wiped && !busy ? () => void retryApply() : undefined} />,
+          }} />,
         users: <DeviceUsers key={device.number} number={device.number} history={history} loaded={historyLoaded}
           deviceName={device.description || device.number} configurationId={device.configurationId ?? undefined}
           canEdit={canEdit && !wiped} refresh={refresh} now={now} />,

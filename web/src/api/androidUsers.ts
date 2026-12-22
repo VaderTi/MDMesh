@@ -14,6 +14,7 @@ export interface AndroidUser {
   canRemove: boolean;
   canManageApps?: boolean;
   canManageAppPermissions?: boolean;
+  canScanPermissionInventory?: boolean;
   appCount?: number;
   appsCollectedAt?: number;
 }
@@ -49,6 +50,7 @@ export interface UserPermissionReport {
 }
 
 export interface AndroidUsers {
+  supportsPermissionInventory?: boolean;
   wakeConnected?: boolean;
   complete: boolean;
   collectedAt?: number;
@@ -194,3 +196,15 @@ export const saveUserAppPolicy = (number: string, serial: number, change: {
   packageName: string; mode: UserAppPolicyMode; confirmRemoval?: true;
   applicationId?: number; versionId?: number; versionCode?: number; confirmSharedUpdate?: true;
 }) => apiClient.put<UserAppPolicy>(appPolicyPath(number, serial), { confirmSerialNumber: serial, ...change });
+
+export interface UserPermissionInventory {
+  serialNumber: number;
+  collectedAt: number;
+  totalApps: number;
+  complete: boolean;
+  apps: { pkg: string; label: string; permissions: Permission[] }[];
+}
+export const getUserPermissionInventory = (number: string, serial: number, signal: AbortSignal) =>
+  apiClient.get<UserPermissionInventory | null>(`${endpoint(number)}/${serial}/apps/permissions/inventory`, signal);
+export const queueUserPermissionInventory = (number: string, serial: number) =>
+  apiClient.post<CommandHistoryItem>(`${endpoint(number)}/${serial}/apps/permissions/inventory/scan`, { confirmSerialNumber: serial });

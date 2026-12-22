@@ -1,12 +1,14 @@
 # Device permissions
 
-Use **Devices → select a device → Permissions → Scan now** to inspect the Android user or profile in which the agent runs. Each profile reports separately. A scan covers all packages visible to the agent, including system services without launcher icons. The existing Apps tab and kiosk picker still list launchable apps.
+Open **Devices → select a device → Apps** and choose the Android user. **Installed apps** lists non-system apps
+for that user and contains the **Install app**, **Uninstall** and **Permissions** actions. The app count in
+**Users** links to the same list. Older agents may only have a saved Owner list of launchable apps.
 
-## Permissions in Users
+<a id="permissions-in-users"></a>
+## Permissions for one app
 
-Open **Devices → select a device → Users**, click the non-system app count and choose **Permissions**
-next to the installed app. Check the user serial, package, version and last scan. **Scan now** asks the
-agent for just that installation. It also works for apps installed outside the MDMesh catalog.
+Select **Permissions** next to the app. Check the user serial, package, version and last scan. **Scan now**
+asks the agent for that installation. This also works for apps installed outside the MDMesh catalog.
 Existing device access controls apply to saved reports. Scanning and applying changes require device
 editing rights and a running, unlocked session. Stopped users keep the last saved report for viewing.
 MDMesh does not start sessions or queue changes for the next unlock.
@@ -16,7 +18,7 @@ app operation mode (when available) and saved rule may differ. Android can resta
 is revoked. A fixed permission can also lock the user's controls for its group. After a partial failure,
 review each result and scan again. A scan expires for editing after 15 minutes or a change of installation.
 
-- In Owner, this dialog makes one-time changes. Use **Permissions** on the device for a managed rule.
+- In Owner, this dialog makes one-time changes. Use **Apps → Permissions overview** on the device for a managed rule.
   Configuration, device overrides and kiosk behavior retain their existing priority.
 - In an affiliated secondary user created by MDMesh, **Grant** and **Deny** save an independent rule
   inside that user. The agent checks it after unlock, package updates and successful app inventories.
@@ -31,9 +33,17 @@ Android may forbid a sensor grant. Location options depend on the requested accu
 On GrapheneOS, Network and Sensors appear if Android reports them as runtime permissions. Contact Scopes
 and Storage Scopes are independent. This editor cannot assign special access such as Accessibility.
 
+## Permissions overview for a user
+
+Switch to **Permissions overview** in **Apps**. The Owner view supports managed rules, scans and lock release.
+To scan a secondary user, choose a running and unlocked user created by MDMesh and select **Scan user permissions**.
+Search by app, package or permission. The report shows its time and how many non-system apps it covers. When a
+report is partial, results apply only to the apps listed. An older agent can still scan one app at a time.
+A saved overview cannot authorize an edit. Open the app and use a current, installation-specific scan.
+
 ## Override a shared rule on one device
 
-Open **Devices → select a device → Permissions**. The managed list contains the apps set to **Install** in the
+Open **Devices → select a device → Apps → Owner → Permissions overview**. The managed list contains the apps set to **Install** in the
 device's current configuration. To edit, you need device editing rights and access to the device and configuration.
 The agent must report support for configuration and runtime permission management. Use the Device Owner registration.
 
@@ -95,14 +105,14 @@ permission look denied to the agent. **Blocked by AppOps** describes the observe
 not identify which switch or policy blocked it. **Device location is off** reports the device switch.
 The app's own grant may become effective again when the restriction ends.
 
-In **Permissions**, run **Scan now**. Use **Rule source** to distinguish the configuration, device override,
+In **Apps → Owner → Permissions overview**, run **Scan now**. Use **Rule source** to distinguish the configuration, device override,
 manual decision, saved user rule, verified legacy lock, unknown source or unmanaged access. A source
 identifies who set or manages a rule. It does not prove that the app can currently use the permission.
 Older agents did not keep per-installation evidence for automatic grants. Their locks can appear as
 **Unknown source** even when MDMesh installed the app.
 
 1. Review the app summaries and expand an app to see each permission. Compare **Current access** with the reported
-   admin policy. Include system apps if needed.
+   admin policy. The console hides system apps.
 2. Choose **Release lock** for a permission, **Release app locks** for an app or **Release matching locks** for all
    matching pages. Review the preview and uncheck any entries to keep. Select up to 100 per request.
 3. Confirm the release to return control to Android. The existing grant or denial can remain.
@@ -110,7 +120,7 @@ Older agents did not keep per-installation evidence for automatic grants. Their 
 
 This action requires a recent Owner scan (15 minutes). It excludes current configuration and device
 rules, known manual decisions, the agent, active admins, kiosk-protected apps and shared UIDs.
-For known manual locks use the individual control. For secondary users use **Users → Permissions**.
+For known manual locks use the individual control. For secondary users use **Apps** and select that user.
 Remove explicit configuration rules or device overrides at their source.
 
 Android can retain the grant flag when the administrator denies access. **Blocked by AppOps** indicates an

@@ -74,7 +74,7 @@ public final class UserPermissionReport {
         }
     }
 
-    private static boolean validPermission(JsonNode p, boolean owner) {
+    static boolean validPermission(JsonNode p, boolean owner) {
         if (!p.path("name").isTextual() || !p.get("name").textValue().matches("[A-Za-z0-9_.]{1,255}")
                 || !POLICIES.contains(p.path("policy").asText("")) || !p.path("canGrant").isBoolean()) return false;
         if (p.has("origin") && !Set.of("manual", "user", "configuration", "unknown", "unmanaged", "legacy")

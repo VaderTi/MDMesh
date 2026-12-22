@@ -175,7 +175,7 @@ export function UserPermissionRows({ report, ownerPolicy, changes, editable, dis
         <option value="">{intl.formatMessage({ id: 'device.users.permissions.all', defaultMessage: 'All groups' })}</option>
         {categories.map((group) => <option key={group} value={group}>{group}</option>)}
       </LabelledSelect>
-      {configured && <ButtonLink size="sm" to="?tab=permissions" onClick={(e) => { if (changes?.size) e.preventDefault(); }}
+      {configured && <ButtonLink size="sm" to="?tab=apps&view=permissions&user=0" onClick={(e) => { if (changes?.size) e.preventDefault(); }}
         aria-disabled={!!changes?.size}><FormattedMessage id="device.users.permissions.openOwner" defaultMessage="Open Permissions" /></ButtonLink>}
     </div>
     <Table columns={columns} rows={visible} rowKey={(row) => row.key} minWidth={editable ? 710 : 520}

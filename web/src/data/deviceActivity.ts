@@ -36,6 +36,7 @@ const userCommands: Record<string, MessageDescriptor> = defineMessages({
   'users.apps.installExisting': { id: 'device.users.apps.existingCommand', defaultMessage: 'Install on-device app for user' },
   'users.apps.install': { id: 'device.users.apps.installCommand', defaultMessage: 'Install library app for user' },
   'users.apps.permissions.scan': { id: 'device.users.permissions.scanCommand', defaultMessage: 'Scan app permissions for user' },
+  'users.apps.permissions.inventory': { id: 'device.users.inventory.command', defaultMessage: 'Scan permissions for all user apps' },
   'users.apps.permissions.set': { id: 'device.users.permissions.setCommand', defaultMessage: 'Change app permissions for user' },
   'users.apps.uninstall': {
     id: 'device.users.apps.uninstallCommand', defaultMessage: 'Uninstall app for user',

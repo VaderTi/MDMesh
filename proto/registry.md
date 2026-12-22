@@ -112,6 +112,7 @@ can arrive first or alone. Agents must not rely on the order: each command stand
 | `users.apps.uninstall` | `device.androidUserApps` | Remove the specified installation and its local data in one user. |
 | `users.apps.permissions.scan` | `device.androidUserAppPermissions` | Read one user's runtime permissions for one installed app. [Examples](vectors/user-app-permissions.json) |
 | `users.apps.permissions.set` | `device.androidUserAppPermissions` | Apply up to 32 changes against a current scan and return a fresh report. |
+| `users.apps.permissions.inventory` | `device.androidUserPermissionInventory` | Read a bounded snapshot of non-system apps and their runtime permissions in one running, unlocked secondary user. Payload contains only `serialNumber`. [Report example](vectors/user-permission-inventory.json). |
 | `config.sync` | — | none (triggers a full reconcile); no console or server sender yet |
 | `config.apply` | `device.configApply` | desired-state document, see `payloads/config-apply.schema.json`; result detail is `payloads/config-apply-result.schema.json`; the `connectivity` section (1.5) sets the same modes as `device.powerMode` for a whole configuration |
 | `policy.apply` | `policy.<key>` (e.g. `policy.wifi`) | `{ policy: "wifi", value: false }` |
@@ -147,6 +148,10 @@ after a fresh Owner report with `releaseVersion: 1`. The sole payload key `relea
 package/permission pairs with their first install time and origin (unknown or legacy). Never fan out a
 release to multiple devices. Recheck the live policy and installation before setting DEFAULT.
 Success returns the usual scan. On failure, scan again because earlier entries may have completed.
+
+The secondary-user inventory is read-only. Its `totalApps` counts the eligible apps, and `complete` is true
+exactly when the result contains all of them. The 48 KiB UTF-8 limit can omit entire app entries. An inventory
+does not carry edit revisions or grant edit authority. Use a single-app scan before changing permissions.
 
 In `apps.permissions` reports since 1.20, `versionCode` identifies the installed version. Android 14+ can
 report `implicit: true` for permissions added by Android. On Android 10+ the agent may report a raw `appOp`

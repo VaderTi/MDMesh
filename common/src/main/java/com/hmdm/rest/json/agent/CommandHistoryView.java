@@ -48,7 +48,7 @@ public class CommandHistoryView {
         v.setType(c.getType());
         v.setStatus(c.getStatus());
         // A permission snapshot is private to the selected installation. Older nodes may have stored it as detail.
-        if (!CommandPayloads.userPermissionCommand(c.getType())) v.setDetail(c.getDetail());
+        if (!CommandPayloads.userPermissionCommand(c.getType()) && !CommandPayloads.USER_PERMISSION_INVENTORY.equals(c.getType())) v.setDetail(c.getDetail());
         v.setCreatedAt(c.getCreatedAt());
         v.setDeliveredAt(c.getDeliveredAt());
         v.setCompletedAt(c.getCompletedAt());

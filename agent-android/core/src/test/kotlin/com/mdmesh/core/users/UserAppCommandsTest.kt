@@ -53,10 +53,28 @@ class UserAppCommandsTest {
         )
     }
 
+    @Test fun inventoryUsesSerialOnlyPayload() {
+        val body = protoVector("user-permission-inventory.json").getValue("scan").jsonObject
+        val command = CommandEnvelope(commandId = "inventory", issuedAt = now.toString(), ttlSeconds = 900,
+            type = DeviceAction.USER_PERMISSION_INVENTORY,
+            requiresCapability = "device.androidUserPermissionInventory", payload = body)
+        val request = UserAppRequest.parse(command)
+        assertEquals(12L, request.serialNumber)
+        assertEquals(command, request.local(command))
+        UserAppRequest.parse(command, local = true)
+        for (key in listOf("packageName", "token", "versionCode")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                UserAppRequest.parse(command.copy(payload = JsonObject(body + (key to JsonPrimitive("x")))))
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            UserAppRequest.parse(command.copy(requiresCapability = "device.androidUserAppPermissions"))
+        }
+    }
     private fun command(type: String) = commands.single { it.type == type }
 
     @Test fun `wire commands are distinct and never use the legacy Owner actions`() {
-        assertEquals(UserAppCommands.TYPES, commands.map { it.type }.toSet())
+        assertEquals(UserAppCommands.TYPES - DeviceAction.USER_PERMISSION_INVENTORY, commands.map { it.type }.toSet())
         commands.forEach {
             val request = UserAppRequest.parse(it)
             assertEquals(it.payload, ProtocolJson.json.encodeToJsonElement(request))

@@ -37,7 +37,7 @@
   "src/pages/AppsPage.tsx": 7,
   "src/pages/ConfigEditorPage.tsx": 106,
   "src/pages/ConfigurationsPage.tsx": 32,
-  "src/pages/DeviceDetailApps.tsx": 23,
+  "src/pages/DeviceDetailApps.tsx": 21,
   "src/pages/DeviceDetailControl.tsx": 93,
   "src/pages/DeviceDetailPage.tsx": 91,
   "src/pages/DeviceDetailTabs.tsx": 89,

@@ -3643,4 +3643,20 @@
         );</sql>
         <rollback>DROP TABLE device_app_overrides;</rollback>
     </changeSet>
+    <changeSet id="26.12.21-user-permission-inventory" author="mdmesh" context="common">
+        <sql>
+            DROP INDEX agentcommand_one_open_android_user;
+            CREATE UNIQUE INDEX agentcommand_one_open_android_user ON agentCommand (deviceNumber)
+                WHERE type IN ('users.create', 'users.remove', 'users.apps.install', 'users.apps.installExisting',
+                    'users.apps.uninstall', 'users.apps.permissions.scan', 'users.apps.permissions.set',
+                    'users.apps.permissions.inventory') AND status IN ('pending', 'delivered');
+        </sql>
+        <rollback>
+            DROP INDEX agentcommand_one_open_android_user;
+            CREATE UNIQUE INDEX agentcommand_one_open_android_user ON agentCommand (deviceNumber)
+                WHERE type IN ('users.create', 'users.remove', 'users.apps.install', 'users.apps.installExisting',
+                    'users.apps.uninstall', 'users.apps.permissions.scan', 'users.apps.permissions.set')
+                    AND status IN ('pending', 'delivered');
+        </rollback>
+    </changeSet>
 </databaseChangeLog>

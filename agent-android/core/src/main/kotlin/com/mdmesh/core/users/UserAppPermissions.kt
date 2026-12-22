@@ -55,6 +55,9 @@ class UserAppPermissions @Inject constructor(
         return try {
             lock.withLock {
                 ready()
+                if (command.type == DeviceAction.USER_PERMISSION_INVENTORY) {
+                    return@withLock CommandResults.done(command, inventory(request.serialNumber, ::ready))
+                }
                 val before = snapshot(request)
                 if (command.type == DeviceAction.USER_PERMISSIONS_SCAN) {
                     CommandResults.done(command, before.detail(emptyList()))
@@ -73,6 +76,51 @@ class UserAppPermissions @Inject constructor(
         } catch (_: Exception) {
             CommandResults.failed(command, "User permissions unavailable, scan again")
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun inventory(serial: Long, ready: () -> Unit): String {
+        ready()
+        val users = context.getSystemService(android.os.UserManager::class.java)
+        check(users.isUserUnlocked)
+        val packages = pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)
+        check(packages.any { it.packageName == context.packageName })
+        val eligible = packages.filter {
+            val flags = checkNotNull(it.applicationInfo).flags
+            flags and ApplicationInfo.FLAG_INSTALLED != 0 && flags and SYSTEM == 0
+        }.sortedBy { it.packageName }
+        val collectedAt = System.currentTimeMillis()
+        val apps = mutableListOf<kotlinx.serialization.json.JsonObject>()
+        fun detail(complete: Boolean = apps.size == eligible.size) = buildJsonObject {
+            put("serialNumber", serial)
+            put("collectedAt", collectedAt)
+            put("totalApps", eligible.size)
+            put("complete", complete)
+            put("apps", kotlinx.serialization.json.JsonArray(apps))
+        }.toString()
+        var usedBytes = detail(complete = false).encodeToByteArray().size
+        for (info in eligible) {
+            ready()
+            val permissions = pm.runtimePermissions(info)
+            if (permissions.size > MAX_PERMISSIONS) continue
+            val rows = permissions.map { (index, name) ->
+                reader.permission(info, index, name, false, detailed = true)
+            }
+            val app = buildJsonObject {
+                put("pkg", info.packageName)
+                put("label", runCatching { pm.getApplicationLabel(checkNotNull(info.applicationInfo)).toString() }
+                    .getOrDefault(info.packageName).take(160))
+                put("permissions", kotlinx.serialization.json.JsonArray(rows))
+            }
+            val bytes = app.toString().encodeToByteArray().size + if (apps.isEmpty()) 0 else 1
+            if (usedBytes + bytes <= 48 * 1024) {
+                apps.add(app)
+                usedBytes += bytes
+            }
+        }
+        ready()
+        check(users.isUserUnlocked)
+        return detail()
     }
 
     private fun executeBatch(

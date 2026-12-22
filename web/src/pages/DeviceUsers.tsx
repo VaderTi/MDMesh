@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { defineMessages, FormattedMessage, useIntl, type IntlShape } from 'react-intl';
 import {
   androidUserAccessDenied, createAndroidUser, getAndroidUsers, removeAndroidUser, renameAndroidUser,
@@ -7,11 +8,13 @@ import {
 import { isAndroidUserCommand, type CommandHistoryItem } from '../api/commands';
 import {
   Button, Callout, Card, CardHeader, Field, IconPencil, IconPlus, IconTrash, Input, Modal,
-  RelativeTime, SkeletonRows, StatusPill, Table, type Column,
+  RelativeTime, Segmented, Select, SkeletonRows, StatusPill, Table, type Column,
 } from '../ui';
 import { hasAppReport } from '../data/androidUserApps';
+import { paths } from '../routes';
 import { UserApps, UserOperation, waitingForApps } from './DeviceUserApps';
 import { useUserChange } from './useUserChange';
+import { UserPermissionInventoryView } from './UserPermissionInventoryView';
 
 const session = defineMessages({
   foreground: { id: 'device.users.foreground', defaultMessage: 'Foreground' },
@@ -122,11 +125,13 @@ function UserTiming({ command: { createdAt, deliveredAt, completedAt } }: { comm
   </div>;
 }
 
-export function DeviceUsers({ number, deviceName, configurationId, canEdit, history, loaded, refresh, now }: {
+export function DeviceUsers({ number, deviceName, configurationId, canEdit, history, loaded, refresh, now, apps }: {
+  apps?: { installedFallback: ReactNode; ownerPermissions: ReactNode };
   number: string; deviceName?: string; configurationId?: number; canEdit: boolean; history: CommandHistoryItem[]; loaded: boolean; refresh: () => void; now: number;
 }) {
   const intl = useIntl();
   const titleId = useId();
+  const [params, setParams] = useSearchParams();
   const [change, setChange] = useState<Change>();
   const [queued, setQueued] = useState<CommandHistoryItem>();
   const commands = history.filter((c) => isAndroidUserCommand(c.type));
@@ -172,6 +177,68 @@ export function DeviceUsers({ number, deviceName, configurationId, canEdit, hist
   const namedUsers = users.map((user) => ({ serialNumber: user.serialNumber, name: displayName(intl, user) }));
   const lastFor = (user: AndroidUser, apps: boolean) => commands.find((c) => c.serialNumber === user.serialNumber &&
     c.type.startsWith('users.apps.') === apps && !c.type.startsWith('users.apps.permissions.'));
+  if (apps) {
+    const serial = params.get('user') ?? '0';
+    const view = params.get('view') === 'permissions' || params.get('tab') === 'permissions' ? 'permissions' : 'installed';
+    const user = users.find((entry) => String(entry.serialNumber) === serial);
+    const owner = serial === '0';
+    const choose = (key: 'user' | 'view', value: string) => {
+      const next = new URLSearchParams(params);
+      next.set('tab', 'apps');
+      next.set(key, value);
+      next.delete('pkg');
+      setParams(next, { preventScrollReset: true });
+    };
+    return <>
+      <Card>
+        <div className="v2-device-apps__tools">
+          <Select aria-label={intl.formatMessage({ id: 'device.apps.androidUser', defaultMessage: 'Android user' })}
+            value={serial} onChange={(event) => choose('user', event.target.value)}>
+            <option value="0">{users.find(entry => entry.type === 'owner')?.alias ||
+              intl.formatMessage({ id: 'device.users.owner', defaultMessage: 'Owner' })}</option>
+            {users.filter((entry) => entry.type === 'secondary').map((entry) =>
+              <option key={entry.serialNumber} value={entry.serialNumber}>
+                {displayName(intl, entry)} · #{entry.serialNumber}
+              </option>)}
+            {!owner && !user && <option value={serial}>
+              {intl.formatMessage({ id: 'device.apps.unavailableUser', defaultMessage: 'Selected user unavailable' })}
+            </option>}
+          </Select>
+          <Segmented<'installed' | 'permissions'>
+            aria-label={intl.formatMessage({ id: 'device.apps.view', defaultMessage: 'App view' })}
+            value={view} onChange={(value) => choose('view', value)}
+            options={[
+              { value: 'installed', label: intl.formatMessage({ id: 'device.apps.installedView', defaultMessage: 'Installed apps' }) },
+              { value: 'permissions', label: intl.formatMessage({ id: 'device.apps.permissionsView', defaultMessage: 'Permissions overview' }) },
+            ]} />
+        </div>
+      </Card>
+      {failed === 'denied' ? <Callout tone="alert" role="alert">
+        <FormattedMessage id="device.users.denied" defaultMessage="You don’t have access to this device’s users." />
+      </Callout> : owner && view === 'permissions' ? apps.ownerPermissions : user && hasAppReport(user) ? (
+        <UserApps key={`${number}:${serial}:${view}`} number={number} deviceName={deviceName} configurationId={configurationId}
+          otherUsers={namedUsers.filter((entry) => entry.serialNumber !== user.serialNumber)}
+          user={user} last={lastFor(user, true)} name={displayName(intl, user)} now={now}
+          permissionCommands={commands.filter((command) => command.serialNumber === user.serialNumber &&
+            command.type.startsWith('users.apps.permissions.'))}
+          overview={view === 'permissions' ? { supported: data?.supportsPermissionInventory === true,
+            selectedPackage: params.get('pkg') ?? undefined, refresh } : undefined}
+          management={canEdit ? { sources, pending: pending || !loaded, saved } : undefined}
+          saved={!fresh || user.sessionState === 'stopped' ||
+            (user.sessionState === 'unknown' && !user.canManageApps && !user.canManageAppPermissions) ||
+            now - user.appsCollectedAt >= maxAge} />
+      ) : user && view === 'permissions' && data?.supportsPermissionInventory ? (
+        <UserPermissionInventoryView key={`${number}:${serial}`} number={number} user={user} supported
+          canScan={canEdit && fresh && !pending && loaded && user.canScanPermissionInventory === true}
+          history={commands.filter(command => command.serialNumber === user.serialNumber)}
+          refresh={refresh} inventoryKnown={false} apps={[]} onEdit={() => undefined} />
+      ) : owner ? apps.installedFallback : !data && !failed ? <SkeletonRows count={3} label={title} /> :
+        <Callout tone="warn">
+          <FormattedMessage id="device.users.apps.missingHelp"
+            defaultMessage="A missing app report can mean the agent needs an update, the user hasn’t unlocked yet or Android hasn’t granted access." />
+        </Callout>}
+    </>;
+  }
   const historyEntry = (command: CommandHistoryItem) => {
     const user = namedUsers.find((u) => u.serialNumber === command.serialNumber)?.name ??
       (command.serialNumber == null ? undefined : intl.formatMessage(
@@ -212,17 +279,22 @@ export function DeviceUsers({ number, deviceName, configurationId, canEdit, hist
     { key: 'apps', header: intl.formatMessage({ id: 'device.users.apps', defaultMessage: 'Non-system apps' }),
       cell: (user) => {
         const last = lastFor(user, true);
-        return hasAppReport(user) ? <UserApps number={number} deviceName={deviceName} configurationId={configurationId}
-        otherUsers={namedUsers.filter((u) => u.serialNumber !== user.serialNumber)} user={user}
-        last={last} name={displayName(intl, user)}
-        now={now} permissionCommands={commands.filter((c) => c.serialNumber === user.serialNumber &&
-          c.type.startsWith('users.apps.permissions.'))}
-        management={canEdit ? { sources, pending: pending || !loaded, saved } : undefined}
-        saved={!fresh || user.sessionState === 'stopped' ||
-          (user.sessionState === 'unknown' && !user.canManageApps && !user.canManageAppPermissions) ||
-          now - user.appsCollectedAt >= maxAge} /> : <div className="v2-device-meta">
-          <FormattedMessage id="device.users.apps.missing" defaultMessage="No report" />
-          {last && <UserOperation command={last} waiting={waitingForApps(last)} live />}
+        return <div>
+          {hasAppReport(user) ? <>
+            <Link to={`${paths.device(number)}?tab=apps&user=${user.serialNumber}`}
+              aria-label={intl.formatMessage({ id: 'device.users.apps.buttonForUser',
+                defaultMessage: 'Apps ({count, number}) for {user}, serial {serial}' },
+                { count: user.appCount, user: displayName(intl, user), serial: String(user.serialNumber) })}>
+              <FormattedMessage id="device.users.apps.button" defaultMessage="Apps ({count, number})" values={{ count: user.appCount }} />
+            </Link>
+            <div className="v2-device-meta">
+              {!fresh || user.sessionState === 'stopped' || now - user.appsCollectedAt >= maxAge
+                ? <FormattedMessage id="device.users.apps.saved" defaultMessage="Saved {when}"
+                  values={{ when: <RelativeTime value={user.appsCollectedAt} /> }} />
+                : <RelativeTime value={user.appsCollectedAt} />}
+            </div>
+          </> : <FormattedMessage id="device.users.apps.missing" defaultMessage="No report" />}
+          {last && <UserOperation command={last} waiting={waitingForApps(last, user.appsCollectedAt)} live />}
         </div>;
       } },
   ];

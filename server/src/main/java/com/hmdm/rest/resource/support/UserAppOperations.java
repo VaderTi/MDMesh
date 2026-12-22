@@ -17,6 +17,7 @@ import com.hmdm.persistence.domain.DeviceAppOverride;
 import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.util.CommandPayloads;
 import com.hmdm.util.DesiredConfigBuilder;
+import com.hmdm.util.UserPermissionInventory;
 import com.hmdm.util.UserPermissionReport;
 
 import java.net.URI;
@@ -39,6 +40,7 @@ public final class UserAppOperations {
     private UserAppOperations() {}
 
     public static String capability(String type) {
+        if (CommandPayloads.USER_PERMISSION_INVENTORY.equals(type)) return UserPermissionInventory.CAPABILITY;
         return CommandPayloads.userPermissionCommand(type) ? UserPermissionReport.CAPABILITY : CAPABILITY;
     }
 
@@ -46,7 +48,8 @@ public final class UserAppOperations {
     public static boolean misdirected(String type, String payload, String capability) {
         if (!"app.install".equalsIgnoreCase(type) && !"app.uninstall".equalsIgnoreCase(type)
                 && !"apps.permissions".equalsIgnoreCase(type)) return false;
-        if (CAPABILITY.equals(capability) || UserPermissionReport.CAPABILITY.equals(capability)) return true;
+        if (CAPABILITY.equals(capability) || UserPermissionReport.CAPABILITY.equals(capability)
+                || UserPermissionInventory.CAPABILITY.equals(capability)) return true;
         ObjectNode body = AndroidUsers.parse(payload);
         return body != null && (body.has("serialNumber") || body.has("sourceSerialNumber") || body.has("confirmSerialNumber")
                 || ("apps.permissions".equalsIgnoreCase(type) && (body.has("scanCommandId") || body.has("changes")
@@ -54,6 +57,18 @@ public final class UserAppOperations {
     }
 
     public static boolean available(JsonNode roster, int serial, String type, JsonNode body) {
+        if (CommandPayloads.USER_PERMISSION_INVENTORY.equals(type)) {
+            if (roster == null || serial <= 0 || !roster.path("complete").asBoolean()) return false;
+            for (JsonNode row : roster.path("users")) {
+                if (serial(row.get("serialNumber")) == serial) {
+                    return "secondary".equals(row.path("type").asText())
+                            && row.path("canManageApps").asBoolean()
+                            && ("foreground".equals(row.path("sessionState").asText())
+                                || "background".equals(row.path("sessionState").asText()));
+                }
+            }
+            return false;
+        }
         return available(roster, serial) && (!USER_EXISTING.equals(type)
                 || available(roster, serial(body.get("sourceSerialNumber"))));
     }
@@ -163,7 +178,7 @@ public final class UserAppOperations {
         boolean uninstall = USER_UNINSTALL.equals(type);
         boolean permissions = CommandPayloads.USER_PERMISSION_SET.equals(type);
         String pkg = payload.path("packageName").asText();
-        if (CommandPayloads.USER_PERMISSION_SCAN.equals(type)) return null;
+        if (CommandPayloads.USER_PERMISSION_SCAN.equals(type) || CommandPayloads.USER_PERMISSION_INVENTORY.equals(type)) return null;
         if (protectedPackage(pkg, apps)) return ERROR + "appSystem";
         for (DeviceAppOverride rule : rules) {
             if (!pkg.equals(rule.getPackageName()) || permissions) continue;
@@ -220,6 +235,7 @@ public final class UserAppOperations {
         if (payload == null) return null;
         int target = serial(payload.get("serialNumber"));
         if (!available(roster, target, command.getType(), payload)) return null;
+        if (CommandPayloads.USER_PERMISSION_INVENTORY.equals(command.getType())) return payload.size() == 1 ? payload : null;
         if (USER_INSTALL.equals(command.getType())) return validLibraryPayload(payload) ? payload : null;
         ObjectNode expected = fromInventory(command.getType(), target, payload, reports);
         if (expected != null && CommandPayloads.USER_PERMISSION_SET.equals(command.getType())) {
