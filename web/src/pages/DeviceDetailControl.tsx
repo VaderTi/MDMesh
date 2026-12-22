@@ -83,7 +83,7 @@ function OutcomeGrid({ list }: { list: Outcome[] }) {
           <span className="v2-device-cfg__oicon" aria-hidden="true">
             <OutcomeIcon kind={o.kind} />
           </span>
-          <span className="v2-device-cfg__okey" title={o.key}>
+          <span className="v2-device-cfg__okey">
             {o.label}
             {o.reason && o.kind !== 'failed' ? <span className="v2-device-cfg__oreason">{o.reason}</span> : null}
           </span>

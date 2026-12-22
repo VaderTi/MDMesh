@@ -4,6 +4,7 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderInConsole } from '../test/console';
 import { ConfigPanel } from './DeviceDetailControl';
+import { outcomeKeyLabel } from '../data/configOutcomes';
 import { SOME_DEFERRED_LABEL, summarizeStatus, type ConfigStatus } from '../api/configSync';
 
 const { waiting, installed } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../proto/vectors/deferred-permissions.json'), 'utf8'));
@@ -33,11 +34,11 @@ describe('configuration progress', () => {
     const rows = screen.getAllByRole('listitem');
     expect(rows).toHaveLength(7);
     for (const key of keys) {
-      const label = screen.getByTitle(key);
+      const label = screen.getByText(outcomeKeyLabel(key));
       expect(label.textContent?.trim()).toBeTruthy();
       expect(within(label.closest('li')!).getByText('Applied')).toBeTruthy();
     }
-    expect(screen.getByTitle('policies.appInstallSources').textContent).toBe('Install apps outside MDMesh');
+    expect(screen.getByText('Install apps outside MDMesh')).toBeTruthy();
   });
 
   it('accepts missing packages without suggesting that the entire configuration needs a retry', () => {
