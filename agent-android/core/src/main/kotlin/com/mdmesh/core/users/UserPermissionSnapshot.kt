@@ -28,6 +28,8 @@ internal class UserPermissionSnapshot(
     request: UserAppRequest,
     val rows: Map<String, JsonObject>,
     val readOnlyReason: String?,
+    private val recordedDenials: Set<String> = emptySet(),
+    private val backgroundRestricted: Boolean = false,
 ) {
     private val data = buildJsonObject {
         val target = request.copy(revision = null, changes = emptyList())
@@ -47,17 +49,24 @@ internal class UserPermissionSnapshot(
         rows[it]?.minus("rule") == before.rows[it]?.minus("rule")
     }
 
-    fun confirms(edit: PermissionEdit): Boolean = edit.values.all { (name, state) ->
+    fun confirms(edit: PermissionEdit, written: Boolean = false): Boolean = edit.values.all { (name, state) ->
         val row = rows[name] ?: return@all false
         val granted = row["granted"]?.jsonPrimitive?.booleanOrNull
-        val blocked = row["appOp"]?.jsonPrimitive?.content in setOf("ignored", "errored")
+        val blocked = blocked(name, row)
         row["policy"] == JsonPrimitive(state) && when (state) {
             "default" -> true
-            "grant" -> granted == true && !blocked && (name != BACKGROUND || backgroundAllowed(edit))
-            "deny" -> granted == false || blocked
+            "grant" -> confirmsGrant(name, granted, blocked, edit)
+            "deny" -> granted == false || (granted == true && blocked && (written || name in recordedDenials))
             else -> false
         }
     }
+
+    private fun blocked(name: String, row: JsonObject): Boolean =
+        row["appOp"]?.jsonPrimitive?.content in setOf("ignored", "errored") ||
+            (name == BACKGROUND && backgroundRestricted)
+
+    private fun confirmsGrant(name: String, granted: Boolean?, blocked: Boolean, edit: PermissionEdit): Boolean =
+        granted == true && !blocked && (name != BACKGROUND || backgroundAllowed(edit))
 
     // Some releases encode a background denial only on the foreground permissions' AppOps.
     private fun backgroundAllowed(edit: PermissionEdit) = edit.values.any { (name, state) ->

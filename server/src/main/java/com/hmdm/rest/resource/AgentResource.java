@@ -761,6 +761,11 @@ public class AgentResource {
                 continue;
             }
             JsonNode change = permissionChange(stored);
+            if (change != null && change.has("release")
+                    && !UserPermissionChanges.currentRelease(stored.getCreatedAt(), now)) {
+                refuse(deviceNumber, stored, "Permission release expired. Scan again.", now);
+                continue;
+            }
             if (DesiredConfigBuilder.COMMAND_TYPE.equals(stored.getType()) || change != null) {
                 try {
                     AgentCommand claimed = configReconciler.withDeliveryPolicy(device, policy -> {
@@ -768,7 +773,7 @@ public class AgentResource {
                             return policy == null ? null : configReconciler.claimConfig(stored, policy, deviceTokens,
                                     reportedRevision, agentChanged, now);
                         }
-                        if (UserPermissionChanges.managed(policy, change.path("pkg").asText(), change)) {
+                        if (UserPermissionChanges.blockedAtDelivery(policy, change)) {
                             refuse(stored.getDeviceNumber(), stored, "Managed permission: edit the policy instead", now);
                             return null;
                         }
@@ -1092,7 +1097,9 @@ public class AgentResource {
         wire.setCommandId(stored.getId() == null ? null : String.valueOf(stored.getId()));
         wire.setType(stored.getType());
         wire.setRequiresCapability(stored.getRequiresCapability());
-        if (AndroidUsers.command(stored.getType()) || CommandPayloads.userAppCommand(stored.getType())) {
+        JsonNode change = permissionChange(stored);
+        if (AndroidUsers.command(stored.getType()) || CommandPayloads.userAppCommand(stored.getType())
+                || (change != null && change.has("release"))) {
             wire.setIssuedAt(java.time.Instant.ofEpochMilli(stored.getCreatedAt()).toString());
             wire.setTtlSeconds(AndroidUsers.TTL_SECONDS);
         } else if (stored.getCreatedAt() != null) {

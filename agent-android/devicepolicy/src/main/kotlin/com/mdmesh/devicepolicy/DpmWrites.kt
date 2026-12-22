@@ -52,8 +52,11 @@ class DpmWrites(
     }
 
     /** Fixes [pkg]'s [permission] at [state], or lets it go with DEFAULT. False when Android refuses (a skip: true). */
-    fun grantState(pkg: String, permission: String, state: Int): Boolean {
-        if (runCatching { dpm.getPermissionGrantState(admin, pkg, permission) == state }.getOrDefault(false)) {
+    fun grantState(pkg: String, permission: String, state: Int, canSkip: () -> Boolean = { true }): Boolean {
+        if (runCatching {
+                dpm.getPermissionGrantState(admin, pkg, permission) == state && canSkip()
+            }.getOrDefault(false)
+        ) {
             return true
         }
         return dpm.setPermissionGrantState(admin, pkg, permission, state)

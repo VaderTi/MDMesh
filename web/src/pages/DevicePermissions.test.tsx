@@ -65,8 +65,8 @@ describe('Device permissions', () => {
     const photos = { ...assigned, packageName: 'org.example.photos', assignedVersionCode: 2,
       requestedPermissions: [...names, 'android.permission.RECORD_AUDIO'], configuration: {}, effective: {} };
     await open({ rules: { ...policy, apps: [photos] }, scans: [{ ...history[0], detail }] });
-    expect(screen.getByText('Blocked by Android')).toBeTruthy();
-    expect(screen.getByText('Admin policy · deny')).toBeTruthy();
+    expect(screen.getByText('Blocked by AppOps')).toBeTruthy();
+    expect(screen.getByText('Admin policy · Unknown')).toBeTruthy();
     expect(screen.queryByText('Allowed')).toBeNull();
     expect(screen.getByText('While using the app · Approximate location')).toBeTruthy();
     expect(screen.getByText(/Android added approximate location/)).toBeTruthy();
@@ -89,13 +89,29 @@ describe('Device permissions', () => {
 
   it.each([
     [undefined, 'Conflicting reports'], ['allowed', 'Conflicting reports'], ['default', 'Conflicting reports'],
-    ['ignored', 'Blocked by Android'], ['errored', 'Blocked by Android'], ['foreground', 'Foreground only'],
+    ['ignored', 'Blocked by AppOps'], ['errored', 'Blocked by AppOps'], ['foreground', 'Foreground only'],
   ])('never shows an unconditional grant under admin denial (AppOps %s)', async (appOp, text) => {
     await open({ rules: policy, scans: report([{ name: camera, granted: true, policy: 'deny', appOp }]) });
     expect(screen.getByText(text!)).toBeTruthy();
-    expect(screen.getByText(/reports a grant despite the admin denial/)).toBeTruthy();
-    expect(screen.getByText('Admin policy · deny')).toBeTruthy();
+    if (text === 'Conflicting reports') expect(screen.getByText(/grant flag is set while DPM reports Deny/)).toBeTruthy();
+    expect(screen.getByText('Admin policy · Unknown')).toBeTruthy();
     expect(screen.queryByText('Allowed')).toBeNull();
+  });
+
+  it.each([false, true])('queues an explicit denial of an ambiguous report (location %s)', async location => {
+    const name = location ? fine : camera;
+    const { queue } = await open({ scans: report([
+      { name, granted: true, policy: 'deny', appOp: 'ignored', canGrant: false },
+    ]) });
+    const select = screen.getByRole('combobox', { name: location ? app.pkg + ' · Location' : app.pkg + ' ' + camera });
+    expect(selectValue(select)).toBe('unchanged');
+    expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+    chooseOption(select, { value: 'deny' });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(queue).toHaveBeenCalledOnce());
+    expect(queue.mock.calls[0][1]()).toEqual({ type: 'apps.permissions', payload: JSON.stringify(location
+      ? { pkg: app.pkg, locationMode: 'deny', precise: false, permissions: [fine] }
+      : { pkg: app.pkg, permission: camera, state: 'deny' }) });
   });
 
   it('uses the same restrictions in one-time rows, including grouped precise and background access', async () => {
@@ -108,8 +124,91 @@ describe('Device permissions', () => {
     expect(screen.getByText('Conflicting reports')).toBeTruthy();
     expect(screen.queryByText('Allowed')).toBeNull();
     expect(screen.getByText('While using the app · Approximate location')).toBeTruthy();
-    expect(screen.getByText(/Precise location · Blocked by Android/)).toBeTruthy();
+    expect(screen.getByText(/Precise location · Blocked by AppOps/)).toBeTruthy();
     expect(screen.getByText(/Approximate location · Foreground only/)).toBeTruthy();
+  });
+
+  it('previews individual, app and filtered releases without including active rules or protected apps', async () => {
+    const time = Date.now();
+    const fixed = { policy: 'deny', fixed: true, origin: 'legacy' };
+    const mic = 'android.permission.RECORD_AUDIO';
+    const scans = [{ ...history[0], completedAt: time, detail: JSON.stringify({ ...data, releaseVersion: 1, apps: [
+      { ...app, firstInstallTime: time, permissions: [
+        { ...fixed, name: camera, origin: 'configuration' },
+        { ...fixed, name: mic },
+        { ...fixed, name: fine, origin: 'unknown', restriction: 'location_off' },
+      ] },
+      { ...app, pkg: 'agent', firstInstallTime: time, permissions: [{ ...fixed, name: camera }] },
+      { ...app, pkg: 'shared', releaseProtected: true, firstInstallTime: time, permissions: [{ ...fixed, name: camera }] },
+      { ...app, pkg: 'mixed', firstInstallTime: time, permissions: [
+        { ...fixed, name: coarse, origin: 'configuration' }, { ...fixed, name: fine },
+      ] },
+    ] }) }];
+    const { queue } = await open({ scans, rules: policy });
+    expect(screen.getByText(/Device location is off/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Preview Default for microphone/i }));
+    let dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    chooseOption(screen.getByLabelText('App to release'), { value: app.pkg });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Default for app' }));
+    dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    chooseOption(screen.getByLabelText('Rule source'), { value: 'unknown' });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Default for matching locks' }));
+    dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
+    expect(queue).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm Default' }));
+    await waitFor(() => expect(queue.mock.calls[0]?.[1]()).toEqual({
+      type: 'apps.permissions',
+      payload: JSON.stringify({ release: [{ pkg: app.pkg, firstInstallTime: time, permission: fine, origin: 'unknown' }] }),
+    }));
+  });
+
+  it('lets the operator edit a group preview and queues the shared release vector', async () => {
+    type Entry = { pkg: string; firstInstallTime: number; permission: string; origin: string };
+    const { releaseExample } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../proto/vectors/user-app-permissions.json'), 'utf8')) as {
+      releaseExample: { release: Entry[] };
+    };
+    const [target] = releaseExample.release;
+    const scans = [{ ...history[0], completedAt: Date.now(), detail: JSON.stringify({ ...data, releaseVersion: 1, apps: [{
+      ...app, pkg: target.pkg, firstInstallTime: target.firstInstallTime,
+      permissions: [
+        ...releaseExample.release.map(e => ({ name: e.permission, origin: e.origin, fixed: true, policy: 'deny' })),
+        { name: 'android.permission.RECORD_AUDIO', origin: 'unknown', fixed: true, policy: 'deny' },
+      ],
+    }] }) }];
+    const { queue } = await open({ scans });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Default for matching locks' }));
+    const dialog = within(screen.getByRole('alertdialog'));
+    for (const box of dialog.getAllByRole('checkbox')) fireEvent.click(box);
+    const confirm = dialog.getByRole('button', { name: 'Confirm Default' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(dialog.getByRole('checkbox', { name: /Camera/ }));
+    fireEvent.click(dialog.getByRole('checkbox', { name: /Approximate location/ }));
+    expect(queue).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(queue).toHaveBeenCalledOnce());
+    const request = queue.mock.calls[0][1]() as { type: string; payload: string };
+    expect(request.type).toBe('apps.permissions');
+    const body = JSON.parse(request.payload);
+    expect(body).toEqual({ release: expect.arrayContaining(releaseExample.release) });
+    expect(body.release).toHaveLength(releaseExample.release.length);
+    expect(screen.getByRole('status').textContent).toBe('Waiting for the device…');
+  });
+
+  it('requires a current successful scan to preview a release', async () => {
+    const time = Date.now() - 16 * 60_000;
+    await open({ scans: [{ ...history[0], completedAt: time, detail: JSON.stringify({
+      ...data, releaseVersion: 1, apps: [{ ...app, firstInstallTime: time, permissions: [
+        { name: camera, policy: 'deny', origin: 'unknown', fixed: true },
+      ] }],
+    }) }] });
+    expect(screen.getByText('Unknown source · Fixed')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Preview Default/ })).toBeNull();
+    expect(screen.getByText(/Run a new scan before releasing locks/)).toBeTruthy();
   });
 
   it('breaks down location levels when only precise access is limited to the foreground', async () => {

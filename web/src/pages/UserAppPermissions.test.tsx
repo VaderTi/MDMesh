@@ -5,6 +5,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { AndroidUsers, UserPermissionReport } from '../api/androidUsers';
 import type { CommandHistoryItem } from '../api/commands';
+import type { DevicePermissionApp } from '../api/deviceAppPermissions';
 import { renderInConsole, settled, stubApi, usable } from '../test/console';
 import { chooseOption, selectValue } from '../test/select';
 import { DeviceUsers } from './DeviceUsers';
@@ -19,9 +20,9 @@ const button = (name: string) => modal().getByRole('button', { name });
 const picker = (name: string) => modal().getByRole('combobox', { name });
 
 async function open({
-  owner = false, stopped = false, supported = true, canEdit = true, empty = false, age = 0, patch = {},
+  owner = false, stopped = false, supported = true, canEdit = true, empty = false, age = 0, patch = {}, ownerPolicy = [],
 }: { owner?: boolean; stopped?: boolean; supported?: boolean; canEdit?: boolean; empty?: boolean;
-  age?: number; patch?: Partial<UserPermissionReport> } = {}) {
+  age?: number; patch?: Partial<UserPermissionReport>; ownerPolicy?: DevicePermissionApp[] } = {}) {
   const serial = owner ? 0 : serialNumber;
   const now = Date.now();
   const app = { ...identity, pkg: packageName, label: 'Notes', versionName: '2.1' };
@@ -44,6 +45,7 @@ async function open({
     if (url === path) return roster;
     if (url === appUrl) return inventory;
     if (url === endpoint) return scanned ? report : null;
+    if (url.endsWith('/appPermissions')) return { apps: ownerPolicy };
     if (url.startsWith(endpoint + '/')) {
       latest.type = 'users.apps.permissions.' + url.split('/').pop();
       return latest;
@@ -75,6 +77,40 @@ async function open({
 }
 
 describe('Runtime permissions scoped to an installed app in Users', () => {
+  it('distinguishes Android access, lock evidence and a device override for Owner', async () => {
+    await open({ owner: true, patch: { permissions: [{
+      name: camera, policy: 'deny', granted: true, appOp: 'ignored', configured: true, canGrant: true,
+      fixed: true, origin: 'configuration', ambiguous: true,
+    }], results: [] }, ownerPolicy: [{
+      applicationId: 2, packageName, requestedPermissions: [camera], configuration: { [camera]: 'grant' },
+      overrides: { [camera]: 'deny' }, effective: { [camera]: 'deny' }, inactive: false, conflict: false,
+    }] });
+    expect(modal().getByText('Blocked by AppOps')).toBeTruthy();
+    expect(modal().getByText(/Grant flag · yes/)).toBeTruthy();
+    expect(modal().getByText('This device · Fixed · Policy evidence is ambiguous')).toBeTruthy();
+  });
+
+  it('queues an explicit Deny for an ambiguous report and preserves untouched permissions', async () => {
+    const { endpoint, posts } = await open({ owner: true, patch: { permissions: [
+      { name: camera, policy: 'deny', granted: true, appOp: 'ignored', canGrant: false, ambiguous: true },
+      { name: fine, policy: 'deny', granted: true, appOp: 'ignored', canGrant: false },
+      { name: coarse, policy: 'deny', granted: false, canGrant: true },
+      { name: 'android.permission.RECORD_AUDIO', policy: 'grant', granted: true, canGrant: true },
+    ], results: [] } });
+    const loc = picker(packageName + ' · Location');
+    expect(selectValue(picker(camera))).toBe('unchanged');
+    expect(selectValue(loc)).toBe('unchanged');
+    expect(posts()).toEqual([]);
+    chooseOption(picker(camera), { value: 'deny' });
+    chooseOption(loc, { value: 'deny' });
+    fireEvent.click(button('Apply 2 changes'));
+    await settled();
+    expect(posts()).toEqual([[endpoint + '/set', expect.objectContaining({ changes: [
+      { permission: camera, state: 'deny' },
+      { locationMode: 'deny', precise: false, permissions: [fine, coarse] },
+    ] })]]);
+  });
+
   it('scans only on request, then refreshes on command completion without a new app list', async () => {
     const { endpoint, appUrl, fetch, posts, finish } = await open({ empty: true });
     expect(posts()).toEqual([]);

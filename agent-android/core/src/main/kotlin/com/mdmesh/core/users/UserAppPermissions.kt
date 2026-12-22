@@ -14,6 +14,8 @@ import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.policy.AppPermissionOutcome
 import com.mdmesh.policy.AppRuntimePermissions
 import com.mdmesh.policy.PermissionGrantLock
+import com.mdmesh.policy.PermissionOrigins
+import com.mdmesh.policy.backgroundLocationRestricted
 import com.mdmesh.policy.isRuntimePermission
 import com.mdmesh.policy.wifi.DpmHandle
 import com.mdmesh.proto.CommandEnvelope
@@ -87,10 +89,15 @@ class UserAppPermissions @Inject constructor(
         // may authorize automatic grants on subsequent boots. Keep old denials on a partial failure.
         val after = snapshot(target)
         val verified = results.zip(edits) { result, edit ->
-            if (result.reason == null && !after.confirms(edit)) PermissionResult(edit.key, "unconfirmed")
-            else result
+            if (result.reason != null) result
+            else if (!after.confirms(edit, written = true)) PermissionResult(edit.key, "unconfirmed")
+            else {
+                ready()
+                reader.origins.record(current(target), target.serialNumber, edit)
+                result
+            }
         }
-        if (target.serialNumber == 0L) return after.detail(verified)
+        if (target.serialNumber == 0L) return snapshot(target).resultDetail(edits, verified)
         val next = rules.read(target).toMutableMap()
         edits.zip(verified).forEach { (edit, result) ->
             if (result.reason == null) {
@@ -103,7 +110,7 @@ class UserAppPermissions @Inject constructor(
         ready()
         current(target)
         rules.save(target, next)
-        return snapshot(target).detail(verified)
+        return snapshot(target).resultDetail(edits, verified)
     }
 
     @Suppress("DEPRECATION")
@@ -150,7 +157,11 @@ class UserAppPermissions @Inject constructor(
                 saved[name]?.let { put("rule", it) }
             }
         }
-        return UserPermissionSnapshot(target, rows, readOnly(info))
+        val recordedDenials = rows.keys.filterTo(mutableSetOf()) { name ->
+            reader.origins.get(info, name, "deny") in setOf("manual", "user")
+        }
+        val backgroundRestricted = context.backgroundLocationRestricted(info)
+        return UserPermissionSnapshot(target, rows, readOnly(info), recordedDenials, backgroundRestricted)
     }
 
     private fun applyEdit(
@@ -173,7 +184,7 @@ class UserAppPermissions @Inject constructor(
         if (remember) rules.suspendGrants(target, edit)
         return try {
             if (edit.key == PermissionEdit.LOCATION) {
-                applyLocation(edit.values, { reader.locationState(info, it, edit.values.keys) }, ::write)
+                applyLocation(edit.values, { reader.locationState(info, it) }, ::write)
             } else {
                 write(edit.key, edit.values.getValue(edit.key))
             }
@@ -228,8 +239,16 @@ class UserAppPermissions @Inject constructor(
         val edits = rules.edits(target)
         val scan = snapshot(target)
         val missing = edits.filter { scan.allows(it) && !scan.confirms(it) }
-        for (edit in missing) applyEdit(target, edit, remember = false, ready)
-        return missing.isEmpty() || snapshot(target).let { after -> missing.all(after::confirms) }
+        val written = missing.filter { applyEdit(target, it, remember = false, ready).reason == null }
+        val verified = if (written.isEmpty()) emptyList() else {
+            val after = snapshot(target)
+            written.filter { after.confirms(it, written = true) }
+        }
+        verified.forEach { edit ->
+            ready()
+            reader.origins.record(current(target), target.serialNumber, edit)
+        }
+        return verified.size == missing.size
     }
 
     private companion object {
@@ -238,8 +257,18 @@ class UserAppPermissions @Inject constructor(
     }
 }
 
+private fun PermissionOrigins.record(info: PackageInfo, serial: Long, edit: PermissionEdit) {
+    val origin = if (serial == 0L) "manual" else "user"
+    edit.values.forEach { (name, state) -> record(info, name, state, origin) }
+}
+
+private fun UserPermissionSnapshot.resultDetail(edits: List<PermissionEdit>, results: List<PermissionResult>): String =
+    detail(results.zip(edits) { result, edit ->
+        if (result.reason == null && !confirms(edit)) PermissionResult(edit.key, "unconfirmed") else result
+    })
+
 private fun PackageManager.runtimePermissions(info: PackageInfo) = info.requestedPermissions.orEmpty().withIndex()
     .filter { isRuntimePermission(it.value) == true }
 
-private fun DpmHandle.sensors() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+internal fun DpmHandle.sensors() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
     runCatching { dpm.canAdminGrantSensorsPermissions() }.getOrDefault(false)

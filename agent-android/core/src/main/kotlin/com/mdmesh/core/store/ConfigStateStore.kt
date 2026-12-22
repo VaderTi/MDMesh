@@ -78,7 +78,8 @@ interface ConfigStateStore {
     var holdEndedFor: String?
 
     /** Legacy baseline scope, absent on new enrollments and after migration. */
-    fun finishLegacyGrants(): Boolean
+    val legacyGrantMigrationVersion: Int
+    fun finishLegacyGrants(version: Int): Boolean
     val grantAllManaged: Boolean?
     val installedByAgent: Set<String>
 
@@ -186,7 +187,14 @@ class SharedPrefsConfigStateStore(context: Context) : ConfigStateStore {
         set(v) { prefs.edit().putString(KEY_HOLD_ENDED, v).commit() }
     override val grantAllManaged: Boolean?
         get() = if (prefs.contains(KEY_GRANT_ALL)) prefs.getBoolean(KEY_GRANT_ALL, false) else null
-    override fun finishLegacyGrants() = prefs.edit().remove(KEY_GRANT_ALL).remove(KEY_INSTALLED).commit()
+    override var legacyGrantMigrationVersion = prefs.getInt(KEY_LEGACY_GRANT_VERSION, 0)
+        private set
+    override fun finishLegacyGrants(version: Int): Boolean {
+        val saved = prefs.edit().putInt(KEY_LEGACY_GRANT_VERSION, version)
+            .remove(KEY_GRANT_ALL).remove(KEY_INSTALLED).commit()
+        if (saved) legacyGrantMigrationVersion = version
+        return saved
+    }
     override val installedByAgent: Set<String>
         get() = prefs.getStringSet(KEY_INSTALLED, null)?.toSet().orEmpty()
     private companion object {
@@ -199,6 +207,7 @@ class SharedPrefsConfigStateStore(context: Context) : ConfigStateStore {
         const val KEY_HOLD_ENDED = "holdEndedFor"
         const val KEY_GRANT_ALL = "grantAllManaged"
         const val KEY_INSTALLED = "installedByAgent"
+        const val KEY_LEGACY_GRANT_VERSION = "legacyGrantMigrationVersion"
         const val KEY_STALE_MARKS = "staleMarks"
     }
 }
@@ -236,7 +245,9 @@ class InMemoryConfigStateStore : ConfigStateStore {
     override var suspendedByAppAccess: Set<String> = emptySet()
     override var holdEndedFor: String? = null
     override var grantAllManaged: Boolean? = null
-    override fun finishLegacyGrants(): Boolean {
+    override var legacyGrantMigrationVersion = 0
+    override fun finishLegacyGrants(version: Int): Boolean {
+        legacyGrantMigrationVersion = version
         grantAllManaged = null
         installedByAgent = emptySet()
         return true

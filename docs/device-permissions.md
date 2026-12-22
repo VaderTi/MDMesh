@@ -24,7 +24,7 @@ review each result and scan again. A scan expires for editing after 15 minutes o
   fresh choices. Newly requested permissions do not gain access automatically. Recheck location when
   the APK changes its requested location permissions.
 - **Default** removes the local rule and releases the Android policy. Existing access may stay granted.
-  Use **Deny** to block access. In Owner, baseline permissions can be granted again automatically.
+  Use **Deny** to block access.
 
 The agent, other active administrators, protected kiosk apps and packages sharing a UID are read-only.
 Android may forbid a sensor grant. Location options depend on the requested accuracy and background access.
@@ -85,9 +85,34 @@ The console shows the last successful report available in command history and it
 | --- | --- |
 | Runtime permission | A dangerous permission requested by the installed package. Apps with none still appear. |
 | On device | The permission flag at scan time, qualified by Android operation restrictions and conflicting readings. |
-| Admin policy | The policy read from Android DevicePolicyManager. Unknown means the agent could not read it. |
+| Admin policy | The Android policy reading. Unknown means the agent could not read it or the available evidence conflicts. |
 
-Android can retain the grant flag when the administrator denies access. **Blocked by Android** indicates an
+### Review and release old permission locks
+
+**Fixed** means Android reports administrative control. A permission can be granted while system privacy
+controls block its use. For example, turning off the microphone for the whole phone can make a granted
+permission look denied to the agent. **Blocked by AppOps** describes the observed operation. It does
+not identify which switch or policy blocked it. **Device location is off** reports the device switch.
+The app's own grant may become effective again when the restriction ends.
+
+In **Permissions**, run **Scan now**. Use **Rule source** to distinguish the configuration, device override,
+manual decision, saved user rule, verified legacy lock, unknown source or unmanaged access. A source
+identifies who set or manages a rule. It does not prove that the app can currently use the permission.
+Older agents did not keep per-installation evidence for automatic grants. Their locks can appear as
+**Unknown source** even when MDMesh installed the app.
+
+1. Review the package and permission names. Include system apps if needed.
+2. Preview one lock, choose an app or use **Preview Default for matching locks**. The latter covers all
+   matching pages. Uncheck any entries to keep. Select up to 100 per request.
+3. Choose **Confirm Default** to return control to Android. The existing grant or denial can remain.
+   Run another scan after a failure. A batch can stop after some entries have already changed.
+
+This action requires a recent Owner scan (15 minutes). It excludes current configuration and device
+rules, known manual decisions, the agent, active admins, kiosk-protected apps and shared UIDs.
+For known manual locks use the individual control. For secondary users use **Users → Permissions**.
+Remove explicit configuration rules or device overrides at their source.
+
+Android can retain the grant flag when the administrator denies access. **Blocked by AppOps** indicates an
 operation Android ignores or rejects. **Foreground only** indicates a foreground restriction. **Conflicting
 reports** means the grant flag and admin denial disagree and the report cannot establish a block. Older agents
 may lack the operation mode. Check the app in the same Android profile if the result remains unclear.

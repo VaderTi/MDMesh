@@ -509,6 +509,13 @@ The first report is available after **Devices → Permissions → Scan now**.
 
 ### Unreleased
 
+Update the server and console together, then install the protocol 1.28 agent and run a fresh
+**Permissions** scan. No database migration or re-enrollment is required for permission provenance.
+The agent checks all visible packages once more, regardless of installer. Only installation-specific
+evidence of an automatic grant or denial permits automatic release. Older versions did not normally
+record that evidence. Review **Unknown source** entries before releasing any by hand.
+See [Review and release old permission locks](device-permissions.md#review-and-release-old-permission-locks).
+
 Update the Android agent on every device to preserve user permission choices. Before updating unattended
 kiosks, configure explicit permission rules for apps that must work without prompts. Installation through
 MDMesh and kiosk mode no longer automatically grant runtime permissions. The agent unlocks previous

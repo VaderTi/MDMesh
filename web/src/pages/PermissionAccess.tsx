@@ -1,6 +1,6 @@
 import { defineMessages, type IntlShape } from 'react-intl';
 import type { DevicePermissionApp } from '../api/deviceAppPermissions';
-import { managedAppPermissionLabel, type Permission } from '../data/managedAppPermissions';
+import { managedAppPermissionLabel, type Permission, type PermissionOrigin } from '../data/managedAppPermissions';
 import { background, coarse, fine, isLocation, locationSummary } from './LocationAccess';
 
 const labels = defineMessages({
@@ -8,14 +8,26 @@ const labels = defineMessages({
   denied: { id: 'device.permissions.denied', defaultMessage: 'Denied' },
   unknown: { id: 'device.permissions.unknown', defaultMessage: 'Unknown' },
   blocked: { id: 'device.permissions.blocked', defaultMessage: 'Blocked by Android' },
+  operation: { id: 'device.permissions.operationBlocked', defaultMessage: 'Blocked by AppOps' },
+  locationOff: { id: 'device.permissions.locationOff', defaultMessage: 'Device location is off' },
   foreground: { id: 'device.permissions.foreground', defaultMessage: 'Foreground only' },
   conflict: { id: 'device.permissions.disagreement', defaultMessage: 'Conflicting reports' },
 });
 
+export function ambiguousPolicy(p: Permission) {
+  return p.ambiguous === true || (p.policy === 'deny' && p.granted === true);
+}
+
+export function reportedPolicy(p: Permission) {
+  return ambiguousPolicy(p) ? 'unknown' : p.policy;
+}
+
 // The runtime grant flag can stay set when Android restricts the associated operation.
 // A reported admin denial alone does not tell us how Android enforces it on this device.
 function access(p: Permission) {
-  if (p.appOp === 'ignored' || p.appOp === 'errored') return 'blocked';
+  if (p.restriction === 'location_off') return 'locationOff';
+  if (p.appOp === 'ignored' || p.appOp === 'errored') return 'operation';
+  if (p.restriction === 'android') return 'blocked';
   if (p.granted === undefined) return 'unknown';
   if (!p.granted) return 'denied';
   if (p.appOp === 'foreground') return 'foreground';
@@ -31,6 +43,8 @@ function locationAccess(intl: IntlShape, permissions: Permission[]) {
   const granted = (name: string) => permissions.some((p, i) => p.name === name &&
     (states[i] === 'allowed' || states[i] === 'foreground'));
   const precise = granted(fine);
+  if (!precise && !granted(coarse) &&
+      states.some(state => state === 'blocked' || state === 'operation' || state === 'locationOff')) return null;
   const always = allowed(background) && !states.includes('foreground');
   const mode = precise || granted(coarse) ? (always ? 'always' : 'foreground') : 'deny';
   return locationSummary(intl, { mode, precise }, true);
@@ -45,10 +59,12 @@ export function permissionAccess(intl: IntlShape, permission?: Permission, locat
     {permissions.map(p => {
       const state = access(p);
       const notes = [];
-      if (!summary || (location && (state === 'blocked' || state === 'foreground'))) notes.push(intl.formatMessage(labels[state]));
-      if (p.granted && p.policy === 'deny') {
-        notes.push(intl.formatMessage({ id: 'device.permissions.grantConflict', defaultMessage: 'Android reports a grant despite the admin denial.' }));
-      } else if (p.granted && state === 'blocked') {
+      if (!summary || (location && (state === 'blocked' || state === 'operation' || state === 'locationOff' || state === 'foreground'))) {
+        notes.push(intl.formatMessage(labels[state]));
+      }
+      if (p.granted && p.policy === 'deny' && state === 'conflict') {
+        notes.push(intl.formatMessage({ id: 'device.permissions.grantConflict', defaultMessage: 'The grant flag is set while DPM reports Deny.' }));
+      } else if (p.granted && (ambiguousPolicy(p) || state === 'blocked' || state === 'operation' || state === 'locationOff')) {
         notes.push(intl.formatMessage({ id: 'device.permissions.grantFlag', defaultMessage: 'The permission flag is still granted.' }));
       }
       return notes.length ? <div key={p.name} className="v2-device-meta">
@@ -56,6 +72,36 @@ export function permissionAccess(intl: IntlShape, permission?: Permission, locat
       </div> : null;
     })}
   </>;
+}
+
+const sourceLabels = defineMessages({
+  configuration: { id: 'device.permissions.configuration', defaultMessage: 'Configuration' },
+  manual: { id: 'device.users.permissions.manual', defaultMessage: 'Manual' },
+  user: { id: 'device.users.permissions.saved', defaultMessage: 'User rule' },
+  legacy: { id: 'device.permissions.origin.legacy', defaultMessage: 'Legacy lock' },
+  unknown: { id: 'device.permissions.origin.unknown', defaultMessage: 'Unknown source' },
+  unmanaged: { id: 'device.permissions.origin.unmanaged', defaultMessage: 'Unmanaged' },
+});
+
+export function permissionOrigin(p: Permission & { rule?: string }): PermissionOrigin {
+  return p.configured ? 'configuration' : p.rule ? 'user' : p.origin ?? 'unknown';
+}
+
+export function permissionOriginLabel(intl: IntlShape, origin: PermissionOrigin) {
+  return intl.formatMessage(sourceLabels[origin]);
+}
+
+export function permissionEvidence(intl: IntlShape, p: Permission & { rule?: string }, name?: string, source?: string) {
+  const fixed = p.fixed === true
+    ? intl.formatMessage({ id: 'device.permissions.fixed', defaultMessage: 'Fixed' })
+    : p.fixed === false
+      ? intl.formatMessage({ id: 'device.permissions.notFixed', defaultMessage: 'Not fixed' })
+      : intl.formatMessage({ id: 'device.permissions.unknownFixed', defaultMessage: 'Fixation unknown' });
+  return <div key={p.name} className="v2-device-meta">
+    {[name, source ?? permissionOriginLabel(intl, permissionOrigin(p)), fixed,
+      ambiguousPolicy(p) && intl.formatMessage({ id: 'device.permissions.ambiguous', defaultMessage: 'Policy evidence is ambiguous' })]
+      .filter(Boolean).join(' · ')}
+  </div>;
 }
 
 export function locationNotice(intl: IntlShape, assignment: DevicePermissionApp, seen: Permission[], versionCode?: number) {

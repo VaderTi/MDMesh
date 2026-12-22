@@ -404,6 +404,9 @@ public class AgentAdminResource {
      * here.
      */
     private String payloadToQueue(String type, String payload, String capability, int customerId) throws CommandRejectedException {
+        if (!UserPermissionChanges.validRelease(type, payload, false)) {
+            throw new CommandRejectedException(Response.ERROR("error.agent.command.invalid"));
+        }
         if (UserAppOperations.misdirected(type, payload, capability)) {
             throw new CommandRejectedException(Response.ERROR(AdminCommandPolicy.SERVER_OWNED));
         }
@@ -513,7 +516,8 @@ public class AgentAdminResource {
             return Response.ERROR("error.agent.command.invalid");
         }
         final String type = req.getCommand().getType().trim();
-        if (AdminCommandPolicy.isBulkForbidden(type)) {
+        if (AdminCommandPolicy.isBulkForbidden(type)
+                || !UserPermissionChanges.validRelease(type, req.getCommand().getPayload(), true)) {
             return Response.ERROR(AdminCommandPolicy.BULK_FORBIDDEN);
         }
         if (AdminCommandPolicy.isServerOwned(type)) {

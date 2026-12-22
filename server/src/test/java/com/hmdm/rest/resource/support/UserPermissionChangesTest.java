@@ -69,6 +69,25 @@ public class UserPermissionChangesTest {
         assertEquals(UserAppOperations.PROTECTED, refusal());
     }
 
+    @Test public void releaseIsBoundToOneDeviceAndRechecksEveryLocationSibling() throws Exception {
+        JsonNode change = json.readTree(new File("../proto/vectors/user-app-permissions.json")).get("releaseExample");
+        String type = "apps.permissions";
+        assertTrue(UserPermissionChanges.validRelease(type, change.toString(), false));
+        assertFalse(UserPermissionChanges.validRelease(type, change.toString(), true));
+        assertTrue(UserPermissionChanges.currentRelease(NOW, NOW));
+        assertFalse(UserPermissionChanges.currentRelease(NOW - AndroidUsers.MAX_AGE, NOW));
+        assertFalse(UserPermissionChanges.currentRelease(null, NOW));
+        assertFalse(UserPermissionChanges.blockedAtDelivery(null, change));
+        DesiredConfig policy = json.readValue("{\"appPermissions\":[{\"packageName\":\"org.example.notes\","
+                + "\"permissions\":{\"android.permission.ACCESS_FINE_LOCATION\":\"deny\"}}]}", DesiredConfig.class);
+        assertTrue(UserPermissionChanges.blockedAtDelivery(policy, change));
+        String request = change.toString();
+        for (String invalid : new String[]{request.replace("unknown", "manual"), request.replace("1750000000000", "0"),
+                request.replace("ACCESS_COARSE_LOCATION", "CAMERA"), "{\"release\":[]}", request + " trailing"}) {
+            assertFalse(UserPermissionChanges.validRelease(type, invalid, false));
+        }
+    }
+
     @Test public void configuredLocationBlocksOnlyOwner() throws Exception {
         DesiredConfig policy = json.readValue("{\"appPermissions\":[{\"packageName\":\"org.example.notes\","
                 + "\"permissions\":{\"android.permission.ACCESS_FINE_LOCATION\":\"deny\"}}]}", DesiredConfig.class);

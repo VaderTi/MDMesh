@@ -2,6 +2,7 @@
 package com.mdmesh.core.users
 
 import android.Manifest.permission.CAMERA
+import android.app.AppOpsManager
 import android.app.admin.DevicePolicyManager
 import android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
 import android.content.ComponentName
@@ -18,6 +19,7 @@ import com.mdmesh.core.store.InMemoryConfigStateStore
 import com.mdmesh.core.testing.noKiosk
 import com.mdmesh.policy.DeviceOwnerAppRuntimePermissions
 import com.mdmesh.policy.PermissionGrantLock
+import com.mdmesh.policy.PermissionOrigins
 import com.mdmesh.policy.wifi.DpmHandle
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandStatus
@@ -109,6 +111,7 @@ class UserAppPermissionsTest {
         assertFalse(initial.row().containsKey("configured"))
         val denied = report(initial.edit("deny"), set)
         assertEquals(denied.toString(), JsonPrimitive("deny"), denied.row()["rule"])
+        assertEquals(JsonPrimitive("user"), denied.row()["origin"])
         assertEquals(CommandStatus.FAILED, engine.perform(set, initial.edit("default")) { true }.status)
         writer.set(target.packageName, CAMERA, "default")
         val upgrade = target.copy(versionCode = 43)
@@ -147,6 +150,8 @@ class UserAppPermissionsTest {
         val released = report(report().edit("default"), set)
         assertEquals(JsonPrimitive("default"), released.row()["policy"])
         assertEquals(JsonPrimitive(true), released.row()["granted"])
+        assertEquals(JsonPrimitive(false), released.row()["fixed"])
+        assertEquals(JsonPrimitive("unmanaged"), released.row()["origin"])
         engine.reconcile(12, target.packageName) { it == 12L }
         assertEquals(listOf(PERMISSION_GRANT_STATE_DEFAULT), policy.writes)
     }
@@ -169,5 +174,26 @@ class UserAppPermissionsTest {
         val actual = report(report(owner).edit("deny"), set)
         assertEquals(JsonPrimitive("deny"), actual.row()["policy"])
         assertFalse(actual.row().containsKey("rule"))
+    }
+
+    @Test fun `a masked denial cannot replace a confirmation from Android`() = runTest {
+        policy.setProfileOwner(admin)
+        install(target, granted = true)
+        handle.dpm.setPermissionGrantState(admin, target.packageName, CAMERA,
+            DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED)
+        shadowOf(context.getSystemService(AppOpsManager::class.java))
+            .setMode(AppOpsManager.OPSTR_CAMERA, 11345, target.packageName, AppOpsManager.MODE_IGNORED)
+        val origins = PermissionOrigins(context)
+        val time = checkNotNull(target.firstInstallTime)
+        origins.record(target.packageName, time, CAMERA, "grant", "user")
+        policy.rejectWrites = true
+        val initial = report()
+        assertEquals(JsonPrimitive(true), initial.row()["ambiguous"])
+        assertEquals(JsonPrimitive("user"), initial.row()["origin"])
+        val denied = report(initial.edit("deny"), set)
+        assertEquals(JsonPrimitive("failed"), denied.getValue("results").jsonArray.single().jsonObject["status"])
+        assertFalse(denied.row().containsKey("rule"))
+        assertEquals("user", origins.get(target.packageName, time, CAMERA, "grant"))
+        assertEquals(null, origins.get(target.packageName, time, CAMERA, "deny"))
     }
 }

@@ -27,6 +27,7 @@ import com.mdmesh.core.testing.protoVector
 import com.mdmesh.policy.AppPermissionOutcome
 import com.mdmesh.policy.DeviceOwnerAppRuntimePermissions
 import com.mdmesh.policy.PermissionGrantLock
+import com.mdmesh.policy.PermissionOrigins
 import com.mdmesh.policy.wifi.DpmHandle
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandStatus
@@ -124,6 +125,7 @@ class RuntimePermissionPolicyTest {
     @Test fun `a retained grant flag and denied policy include the raw operation independently`() = runTest {
         installApp(arrayOf(CAMERA), intArrayOf(PackageInfo.REQUESTED_PERMISSION_GRANTED))
         policy.setDeviceOwner(admin)
+        mode(AppOpsManager.OPSTR_CAMERA, AppOpsManager.MODE_IGNORED)
         assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, CAMERA, "deny"))
         for ((raw, code) in mapOf(
             AppOpsManager.MODE_FOREGROUND to "foreground",
@@ -137,6 +139,8 @@ class RuntimePermissionPolicyTest {
             assertEquals(JsonPrimitive(true), row["granted"])
             assertEquals(JsonPrimitive("deny"), row["policy"])
             assertEquals(JsonPrimitive(code), row["appOp"])
+            assertEquals(JsonPrimitive(true), row["ambiguous"])
+            assertEquals(JsonPrimitive(true), row["fixed"])
         }
         assertEquals(listOf(PERMISSION_GRANT_STATE_DENIED), policy.writes)
     }
@@ -148,11 +152,18 @@ class RuntimePermissionPolicyTest {
             intArrayOf(0, 0, implicit, 0, granted, 0))
         policy.setDeviceOwner(admin)
         assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, FINE, "deny"))
-        assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, RECORD_AUDIO, "deny"))
         mode(AppOpsManager.OPSTR_COARSE_LOCATION, AppOpsManager.MODE_FOREGROUND)
         mode(AppOpsManager.OPSTR_RECORD_AUDIO, AppOpsManager.MODE_IGNORED)
-        val expected = protoVector("apps-permissions.json").getValue("apps").jsonArray.single()
-        assertEquals(expected, scanApp())
+        assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, RECORD_AUDIO, "deny"))
+        val expected = protoVector("apps-permissions.json").getValue("apps").jsonArray.single().jsonObject
+        val actual = scanApp()
+        assertEquals(JsonPrimitive(100L), actual["firstInstallTime"])
+        val fields = expected.getValue("permissions").jsonArray.map { it.jsonObject }
+        val observed = actual.getValue("permissions").jsonArray.map { it.jsonObject }
+        assertTrue(observed.all { it["canGrant"] in setOf(JsonPrimitive(true), JsonPrimitive(false)) })
+        val extra = setOf("origin", "fixed", "ambiguous", "restriction", "canGrant")
+        assertEquals(fields, observed.map { JsonObject(it - extra) })
+        assertEquals(expected - "permissions", actual - setOf("permissions", "firstInstallTime"))
     }
 
     @Test @Config(shadows = [RawOperations::class])
@@ -160,7 +171,7 @@ class RuntimePermissionPolicyTest {
         installApp(arrayOf(CAMERA, RECORD_AUDIO), IntArray(2) { PackageInfo.REQUESTED_PERMISSION_GRANTED })
         policy.setDeviceOwner(admin)
         for (permission in listOf(CAMERA, RECORD_AUDIO)) {
-            assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, permission, "deny"))
+            handle.dpm.setPermissionGrantState(admin, pkg, permission, PERMISSION_GRANT_STATE_DENIED)
         }
         mode(AppOpsManager.OPSTR_RECORD_AUDIO, AppOpsManager.MODE_IGNORED)
         val permissions = scanApp().getValue("permissions").jsonArray
@@ -185,7 +196,7 @@ class RuntimePermissionPolicyTest {
         val flags = PackageInfo.REQUESTED_PERMISSION_IMPLICIT or PackageInfo.REQUESTED_PERMISSION_GRANTED
         installApp(arrayOf(CAMERA), intArrayOf(flags), version = 0)
         policy.setDeviceOwner(admin)
-        assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, CAMERA, "deny"))
+        handle.dpm.setPermissionGrantState(admin, pkg, CAMERA, PERMISSION_GRANT_STATE_DENIED)
         val app = scanApp()
         assertNull(app["versionCode"])
         val row = app.getValue("permissions").jsonArray.single().jsonObject
@@ -197,13 +208,15 @@ class RuntimePermissionPolicyTest {
 
     @Test fun `background access requires an unblocked foreground grant`() {
         policy.setDeviceOwner(admin)
-        installApp(arrayOf(COARSE, BACKGROUND), intArrayOf(PackageInfo.REQUESTED_PERMISSION_GRANTED, 0))
+        val granted = PackageInfo.REQUESTED_PERMISSION_GRANTED
+        installApp(arrayOf(COARSE, BACKGROUND), intArrayOf(granted, granted))
         mode(AppOpsManager.OPSTR_COARSE_LOCATION, AppOpsManager.MODE_IGNORED)
         assertEquals(AppPermissionOutcome.Failed("Grant foreground location first"),
             writer.set(pkg, BACKGROUND, "grant"))
         assertTrue(policy.writes.isEmpty())
-        mode(AppOpsManager.OPSTR_COARSE_LOCATION, AppOpsManager.MODE_FOREGROUND)
+        mode(AppOpsManager.OPSTR_COARSE_LOCATION, AppOpsManager.MODE_ALLOWED)
         assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, BACKGROUND, "grant"))
+        mode(AppOpsManager.OPSTR_COARSE_LOCATION, AppOpsManager.MODE_IGNORED)
         assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, COARSE, "deny"))
         mode(AppOpsManager.OPSTR_COARSE_LOCATION, AppOpsManager.MODE_DEFAULT)
         assertEquals(AppPermissionOutcome.Failed("Grant foreground location first"),
@@ -260,6 +273,7 @@ class RuntimePermissionPolicyTest {
     }
 
     @Test fun `hidden installed apps still need a confirmed release`() {
+        installApp(arrayOf(CAMERA), intArrayOf(0))
         policy.setDeviceOwner(admin)
         assertEquals(AppPermissionOutcome.Applied, writer.set(pkg, CAMERA, "deny"))
         assertTrue(dpm.setApplicationHidden(admin, pkg, true))
@@ -305,7 +319,61 @@ class RuntimePermissionPolicyTest {
         assertEquals(CommandStatus.FAILED, handler.handle(change).status)
         assertTrue(policy.writes.isEmpty())
         store.activeAppPermissions = emptyList()
+        installApp(arrayOf(CAMERA), intArrayOf(PackageInfo.REQUESTED_PERMISSION_GRANTED))
         assertEquals(CommandStatus.DONE, handler.handle(change).status)
+        assertEquals(JsonPrimitive("manual"), scanApp().getValue("permissions").jsonArray.single().jsonObject["origin"])
+    }
+
+    @Test fun `release checks the whole preview before writing and keeps the existing decision`() = runTest {
+        policy.setDeviceOwner(admin)
+        installApp(arrayOf(CAMERA, RECORD_AUDIO), intArrayOf(PackageInfo.REQUESTED_PERMISSION_GRANTED, 0))
+        val store = InMemoryConfigStateStore()
+        val handler = AppPermissionsHandler(context, handle, writer, PermissionGrantLock(), store)
+        val grant = DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
+        dpm.setPermissionGrantState(admin, pkg, CAMERA, grant)
+        dpm.setPermissionGrantState(admin, pkg, RECORD_AUDIO, PERMISSION_GRANT_STATE_DENIED)
+        policy.writes.clear()
+        fun entry(name: String, time: Long) = buildJsonObject {
+            put("pkg", pkg)
+            put("permission", name)
+            put("firstInstallTime", time)
+            put("origin", "unknown")
+        }
+        fun request(time: Long) = CommandEnvelope(commandId = "1", issuedAt = "", type = handler.type,
+            payload = buildJsonObject {
+                put("release", JsonArray(listOf(entry(CAMERA, 100), entry(RECORD_AUDIO, time))))
+            },
+        )
+        assertEquals(CommandStatus.FAILED, handler.handle(request(99)).status)
+        store.activeAppPermissions = listOf(ConfigAppPermissions(pkg, mapOf(RECORD_AUDIO to "deny")))
+        assertEquals(CommandStatus.FAILED, handler.handle(request(100)).status)
+        store.activeAppPermissions = emptyList()
+        assertTrue(policy.writes.isEmpty())
+        val result = handler.handle(request(100))
+        assertEquals(result.detail, CommandStatus.DONE, result.status)
+        assertEquals(listOf(PERMISSION_GRANT_STATE_DEFAULT, PERMISSION_GRANT_STATE_DEFAULT), policy.writes)
+        assertEquals(CommandStatus.FAILED, handler.handle(request(100)).status)
+        assertEquals(2, policy.writes.size)
+    }
+
+    @Test fun `a masked grant preserves provenance and explicit deny still calls Android`() = runTest {
+        installApp(arrayOf(CAMERA), intArrayOf(PackageInfo.REQUESTED_PERMISSION_GRANTED))
+        policy.setDeviceOwner(admin)
+        val origins = PermissionOrigins(context)
+        origins.record(pkg, 100, CAMERA, "grant", "manual")
+        handle.dpm.setPermissionGrantState(admin, pkg, CAMERA, PERMISSION_GRANT_STATE_DENIED)
+        mode(AppOpsManager.OPSTR_CAMERA, AppOpsManager.MODE_IGNORED)
+        val row = scanApp().getValue("permissions").jsonArray.single().jsonObject
+        assertEquals(JsonPrimitive("manual"), row["origin"])
+        assertEquals(JsonPrimitive(true), row["ambiguous"])
+        assertNull(origins.get(pkg, 101, CAMERA, "grant"))
+        policy.writes.clear()
+        policy.ignoreWrites = true
+        assertTrue(writer.set(pkg, CAMERA, "deny") is AppPermissionOutcome.Failed)
+        assertEquals(listOf(PERMISSION_GRANT_STATE_DENIED), policy.writes)
+        policy.ignoreWrites = false
+        assertEquals(AppPermissionOutcome.Applied, writer.release(pkg, CAMERA))
+        assertNull(origins.get(pkg, 100, CAMERA, "grant"))
     }
 
     /** Simulates platform refusal and silent no-ops independently of the grant flags. */

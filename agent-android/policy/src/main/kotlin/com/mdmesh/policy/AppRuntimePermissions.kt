@@ -58,6 +58,7 @@ class DeviceOwnerAppRuntimePermissions(
     private val handle: DpmHandle,
 ) : AppRuntimePermissions {
     private val pm get() = context.packageManager
+    private val origins = PermissionOrigins(context)
 
     // A rejected self-rule can still be in the delivered document. Dropping it must leave provisioning grants alone.
     override fun release(packageName: String, permission: String): AppPermissionOutcome =
@@ -113,7 +114,7 @@ class DeviceOwnerAppRuntimePermissions(
                 "Grant foreground location first"
             }
         }
-        return write(packageName, permission, state)
+        return write(info, permission, state)
     }
 
     private fun hasForegroundLocation(info: PackageInfo, app: ApplicationInfo): Boolean =
@@ -127,19 +128,79 @@ class DeviceOwnerAppRuntimePermissions(
                 )
         }
 
-    private fun write(packageName: String, permission: String, state: String): AppPermissionOutcome {
-        val grantState = when (state) {
-            AppRuntimePermissions.GRANT -> DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
-            AppRuntimePermissions.DENY -> DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED
-            AppRuntimePermissions.DEFAULT -> DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
-            else -> return AppPermissionOutcome.Failed("invalid state")
+    private fun write(info: PackageInfo, permission: String, state: String): AppPermissionOutcome {
+        val packageName = info.packageName
+        val grantState = androidState(state) ?: return AppPermissionOutcome.Failed("invalid state")
+        val before = hasGrantFlag(info, permission)
+        val masked = before && handle.maskedDenial(packageName, permission, grantState)
+        val legacy = origins.invalidateLegacy(info, permission, state)
+        // A report of Deny can come from an AppOps restriction masking a fixed Grant.
+        val accepted = handle.writes.grantState(packageName, permission, grantState) {
+            when (state) {
+                AppRuntimePermissions.GRANT -> before && !accessBlocked(info, permission)
+                AppRuntimePermissions.DENY -> !before
+                else -> true
+            }
         }
-        check(handle.writes.grantState(packageName, permission, grantState)) {
-            "Android rejected the permission change"
-        }
+        if (!accepted && legacy != null) origins.record(info, permission, legacy, "legacy")
+        check(accepted) { "Android rejected the permission change" }
         check(handle.dpm.getPermissionGrantState(handle.admin, packageName, permission) == grantState) {
             "Android did not confirm this policy"
         }
+        val current = installedPackage(packageName, PackageManager.GET_PERMISSIONS)
+        check(current != null && current.firstInstallTime == info.firstInstallTime) {
+            "Installation changed during the permission update"
+        }
+        val after = hasGrantFlag(current, permission)
+        // A successful callback and the same conflicting preflight cannot distinguish a no-op
+        // from a real denial while Android's privacy controls mask the original grant.
+        check(!masked || !after) { "Policy still ambiguous. Check Android restrictions and scan again." }
+        check(confirmsAccess(current, permission, state, before, after)) { "Android did not confirm permission access" }
+        if (state == AppRuntimePermissions.DEFAULT && info.firstInstallTime > 0) {
+            origins.record(info, permission, state, "manual")
+        }
         return AppPermissionOutcome.Applied
     }
+
+    private fun confirmsAccess(
+        info: PackageInfo, permission: String, state: String, before: Boolean, after: Boolean,
+    ): Boolean = when (state) {
+        AppRuntimePermissions.GRANT -> after && !accessBlocked(info, permission)
+        AppRuntimePermissions.DENY -> !after || accessBlocked(info, permission)
+        else -> after == before
+    }
+
+    private fun hasGrantFlag(info: PackageInfo, permission: String): Boolean {
+        val index = info.requestedPermissions.orEmpty().indexOf(permission)
+        val flag = info.requestedPermissionsFlags?.getOrNull(index)
+        return flag?.let { it and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0 }
+            ?: (pm.checkPermission(permission, info.packageName) == PackageManager.PERMISSION_GRANTED)
+    }
+
+    private fun accessBlocked(info: PackageInfo, permission: String): Boolean =
+        context.permissionAppOp(info.applicationInfo, permission)?.blocked == true ||
+            (permission == ACCESS_BACKGROUND_LOCATION && context.backgroundLocationRestricted(info))
+}
+
+private fun androidState(state: String) = when (state) {
+    AppRuntimePermissions.GRANT -> DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
+    AppRuntimePermissions.DENY -> DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED
+    AppRuntimePermissions.DEFAULT -> DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
+    else -> null
+}
+
+private fun DpmHandle.maskedDenial(pkg: String, permission: String, target: Int) =
+    target == DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED && runCatching {
+        dpm.getPermissionGrantState(admin, pkg, permission) == target
+    }.getOrDefault(true)
+
+/** Some Android builds enforce background access through the foreground operations only. */
+fun Context.backgroundLocationRestricted(info: PackageInfo): Boolean {
+    val modes = listOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)
+        .filter { name ->
+            name in info.requestedPermissions.orEmpty() &&
+                packageManager.checkPermission(name, info.packageName) == PackageManager.PERMISSION_GRANTED
+        }
+        .map { permissionAppOp(info.applicationInfo, it) }
+    return modes.isNotEmpty() && modes.all { it == PermissionAppOp.FOREGROUND || it?.blocked == true }
 }

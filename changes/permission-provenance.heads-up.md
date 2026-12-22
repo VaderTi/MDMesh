@@ -1,0 +1,1 @@
+Permissions and Users distinguish Android restrictions from administrative locks. Update the server, console and agent, then scan again to review unknown locks and return selected permissions to user control. Releasing a lock preserves the current access decision.

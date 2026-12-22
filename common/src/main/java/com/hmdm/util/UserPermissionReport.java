@@ -63,7 +63,8 @@ public final class UserPermissionReport {
             for (JsonNode p : permissions) {
                 if (!validPermission(p, target.path("serialNumber").intValue() == 0)
                         || rows.put(p.get("name").textValue(), p) != null) return null;
-                ((ObjectNode) p).retain("name", "policy", "granted", "configured", "canGrant", "implicit", "appOp", "rule");
+                ((ObjectNode) p).retain("name", "policy", "granted", "configured", "canGrant", "implicit", "appOp", "rule",
+                        "origin", "fixed", "ambiguous", "restriction");
             }
             if (!validResults(target.path("changes"), report.path("results"), rows)) return null;
             return ((ObjectNode) report).retain("serialNumber", "packageName", "versionCode", "firstInstallTime",
@@ -76,7 +77,10 @@ public final class UserPermissionReport {
     private static boolean validPermission(JsonNode p, boolean owner) {
         if (!p.path("name").isTextual() || !p.get("name").textValue().matches("[A-Za-z0-9_.]{1,255}")
                 || !POLICIES.contains(p.path("policy").asText("")) || !p.path("canGrant").isBoolean()) return false;
-        for (String key : new String[]{"granted", "implicit", "configured"}) {
+        if (p.has("origin") && !Set.of("manual", "user", "configuration", "unknown", "unmanaged", "legacy")
+                .contains(p.path("origin").asText(""))) return false;
+        if (p.has("restriction") && !Set.of("android", "location_off").contains(p.path("restriction").asText(""))) return false;
+        for (String key : new String[]{"granted", "implicit", "configured", "fixed", "ambiguous"}) {
             if (p.has(key) && !p.get(key).isBoolean()) return false;
         }
         if (p.has("rule") && (owner || !Set.of("grant", "deny").contains(p.get("rule").asText("")))) return false;
@@ -91,13 +95,29 @@ public final class UserPermissionReport {
         return "grant";
     }
 
-    private static boolean confirmed(JsonNode row, String state, boolean applied) {
+    private static boolean backgroundRestricted(Map<String, JsonNode> rows) {
+        boolean granted = false;
+        for (String name : Set.of("android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION")) {
+            JsonNode row = rows.get(name);
+            if (row == null || !row.path("granted").asBoolean()) continue;
+            granted = true;
+            if (!Set.of("foreground", "ignored", "errored").contains(row.path("appOp").asText(""))) return false;
+        }
+        return granted;
+    }
+
+    private static boolean confirmed(JsonNode row, String state, boolean applied, Map<String, JsonNode> rows) {
         if (row == null) return false;
         if (!applied) return true;
         if (!state.equals(row.path("policy").asText())) return false;
         boolean blocked = Set.of("ignored", "errored").contains(row.path("appOp").asText(""));
         if ("grant".equals(state)) return row.path("granted").booleanValue() && !blocked;
-        if ("deny".equals(state)) return blocked || (row.has("granted") && !row.get("granted").booleanValue());
+        if ("deny".equals(state)) {
+            if (row.has("granted") && !row.get("granted").booleanValue()) return true;
+            if (row.path("ambiguous").asBoolean(false)
+                    && !Set.of("manual", "user").contains(row.path("origin").asText(""))) return false;
+            return blocked || (BACKGROUND.equals(row.path("name").asText()) && backgroundRestricted(rows));
+        }
         return "default".equals(state);
     }
 
@@ -117,12 +137,12 @@ public final class UserPermissionReport {
                     String name = permission.textValue();
                     JsonNode row = rows.get(name);
                     String state = locationState(change, name);
-                    if (!confirmed(row, state, applied)) return false;
+                    if (!confirmed(row, state, applied, rows)) return false;
                     if (!BACKGROUND.equals(name) && "grant".equals(state)
                             && !"foreground".equals(row.path("appOp").asText())) backgroundAllowed = true;
                 }
                 if (applied && "always".equals(change.path("locationMode").asText()) && !backgroundAllowed) return false;
-            } else if (!confirmed(rows.get(key), change.path("state").asText(), applied)) return false;
+            } else if (!confirmed(rows.get(key), change.path("state").asText(), applied, rows)) return false;
             ((ObjectNode) item).retain("permission", "status", "reason");
         }
         return expected.isEmpty();

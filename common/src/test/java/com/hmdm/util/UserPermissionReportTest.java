@@ -44,6 +44,18 @@ public class UserPermissionReportTest {
         assertNull(UserPermissionReport.validated(command, report.toString()));
     }
 
+    @Test public void permissionEvidenceIsOptionalAndSurvivesOnlyWithKnownTypes() {
+        ObjectNode row = (ObjectNode) report.path("permissions").get(0);
+        row.put("fixed", true).put("ambiguous", true).put("origin", "user").put("restriction", "android");
+        assertEquals(report, UserPermissionReport.validated(command, report.toString()));
+        row.put("origin", "unknown").put("granted", true).put("appOp", "ignored");
+        assertNull(UserPermissionReport.validated(command, report.toString()));
+        row.put("origin", "invented");
+        assertNull(UserPermissionReport.validated(command, report.toString()));
+        row.put("origin", "unknown").put("fixed", "false");
+        assertNull(UserPermissionReport.validated(command, report.toString()));
+    }
+
     @Test public void malformedOrExcessiveResultsCannotReplaceReports() {
         assertNull(UserPermissionReport.validated(command, report + " trailing"));
         ObjectNode invalid = report.deepCopy();
@@ -67,6 +79,13 @@ public class UserPermissionReportTest {
         assertEquals(partial, UserPermissionReport.validated(command, partial.toString()));
         partial.put("private", "must be stripped");
         assertFalse(UserPermissionReport.validated(command, partial.toString()).has("private"));
+    }
+
+    @Test public void retainedBackgroundGrantNeedsEvidenceOfForegroundRestriction() {
+        ((ObjectNode) report.path("permissions").get(3)).put("granted", true).put("ambiguous", true).put("origin", "user");
+        assertEquals(report, UserPermissionReport.validated(command, report.toString()));
+        ((ObjectNode) report.path("permissions").get(1)).put("appOp", "allowed");
+        assertNull(UserPermissionReport.validated(command, report.toString()));
     }
 
     @Test public void alwaysLocationNeedsAnEffectiveForegroundPermissionWithoutForegroundOnlyAppOp() throws Exception {

@@ -37,8 +37,20 @@ internal class FakeGuardDevice(
     var onPolicy: (Int) -> Unit = {}
     /** Each app's installer of record; absent: none (adb). */
     val installers = mutableMapOf<String, String>()
+    val firstInstalls = mutableMapOf<String, Long>()
+    val legacyPermissions = mutableMapOf<Triple<String, Long, String>, Int>()
+    fun legacyState(pkg: String, installed: Long, permission: String): Int? =
+        legacyPermissions[Triple(pkg, installed, permission)]
+    var legacyCleanupWritable = true
+    fun clearLegacyState(pkg: String, installed: Long, permission: String, state: Int): Boolean {
+        if (!legacyCleanupWritable) return false
+        val pair = Triple(pkg, installed, permission)
+        if (legacyPermissions[pair] == state) legacyPermissions.remove(pair)
+        return true
+    }
     /** Pairs Android refuses to grant: the call fails and leaves them fixed denied (the worst an OEM does). */
     val refuseGrant = mutableSetOf<String>()
+    val refuseRelease = mutableSetOf<String>()
 
     private fun change(what: String) { beforeChange(what); log += what }
 
@@ -62,21 +74,27 @@ internal class FakeGuardDevice(
     override fun setGrantState(pkg: String, permission: String, state: Int): Boolean {
         val pair = KioskGuard.pair(pkg, permission)
         change("grant:$pair:$state")
-        if (state == PERMISSION_GRANT_STATE_GRANTED && pair in refuseGrant) {
-            fixed[pair] = PERMISSION_GRANT_STATE_DENIED
-            return false
+        return when {
+            state == PERMISSION_GRANT_STATE_DEFAULT && pair in refuseRelease -> false
+            state == PERMISSION_GRANT_STATE_GRANTED && pair in refuseGrant -> {
+                fixed[pair] = PERMISSION_GRANT_STATE_DENIED
+                false
+            }
+            else -> {
+                when (state) {
+                    PERMISSION_GRANT_STATE_DEFAULT -> fixed -= pair // the grant itself stays, as on a device
+                    PERMISSION_GRANT_STATE_GRANTED -> { fixed[pair] = state; granted += pair }
+                    PERMISSION_GRANT_STATE_DENIED -> { fixed[pair] = state; granted -= pair }
+                }
+                true
+            }
         }
-        when (state) {
-            PERMISSION_GRANT_STATE_DEFAULT -> fixed -= pair // the grant itself stays, as on a device
-            PERMISSION_GRANT_STATE_GRANTED -> { fixed[pair] = state; granted += pair }
-            PERMISSION_GRANT_STATE_DENIED -> { fixed[pair] = state; granted -= pair }
-        }
-        return true
     }
     override fun isGranted(pkg: String, permission: String) = KioskGuard.pair(pkg, permission) in granted
     override fun canAdminGrantSensors() = sensorsGrantable
     override fun requestedRuntimePermissions(pkg: String): List<String>? = apps[pkg]
     override fun installerOf(pkg: String): String? = installers[pkg]
+    override fun firstInstallTime(pkg: String): Long? = apps[pkg]?.let { firstInstalls[pkg] ?: 1L }
     /** The apps can't be listed now. */
     var unlistable = false
     /** These pairs' grant states can't be read now. */

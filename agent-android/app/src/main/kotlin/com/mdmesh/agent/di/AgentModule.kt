@@ -113,6 +113,7 @@ import com.mdmesh.policy.AppRuntimePermissions
 import com.mdmesh.policy.DeviceOwnerAppRuntimePermissions
 import com.mdmesh.policy.DpmRestrictionAccess
 import com.mdmesh.policy.PermissionGrantLock
+import com.mdmesh.policy.PermissionOrigins
 import com.mdmesh.policy.RestrictionAccess
 import com.mdmesh.policy.factoryreset.FactoryResetPolicy
 import com.mdmesh.policy.factoryreset.FactoryResetWipeHold
@@ -193,6 +194,7 @@ object AgentModule {
         controller: KioskController,
     ): KioskGuard {
         fun configured() = configStore.delivered ?: configStore.load()
+        val permissionOrigins = PermissionOrigins(context)
         return KioskGuard(
             DpmKioskGuardControl(context, handle.writes), records,
             ownPackage = context.packageName,
@@ -206,6 +208,23 @@ object AgentModule {
             grantLock = grantLock,
             overlays = OverlayAccess(context),
             managed = configStore,
+            legacyPermissionState = { pkg, installed, permission ->
+                when {
+                    permissionOrigins.get(pkg, installed, permission, AppRuntimePermissions.GRANT) == "legacy" ->
+                        DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
+                    permissionOrigins.get(pkg, installed, permission, AppRuntimePermissions.DENY) == "legacy" ->
+                        DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED
+                    else -> null
+                }
+            },
+            clearLegacyPermissionState = { pkg, installed, permission, state ->
+                val originState = if (state == DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED) {
+                    AppRuntimePermissions.GRANT
+                } else {
+                    AppRuntimePermissions.DENY
+                }
+                permissionOrigins.clearLegacy(pkg, installed, permission, originState)
+            },
             isLockTaskActive = { controller.isLocked(context) },
         )
     }
@@ -450,13 +469,15 @@ object AgentModule {
 
     @Provides
     @IntoSet
+    @Suppress("LongParameterList") // Hilt provides the kiosk and permission guards independently.
     fun provideAppPermissionsHandler(
         @ApplicationContext context: Context,
         handle: DpmHandle,
         writer: AppRuntimePermissions,
         lock: PermissionGrantLock,
         store: ConfigStateStore,
-    ): CommandHandler = AppPermissionsHandler(context, handle, writer, lock, store)
+        kiosk: KioskApplier,
+    ): CommandHandler = AppPermissionsHandler(context, handle, writer, lock, store, kiosk)
 
     @Provides
     @IntoSet

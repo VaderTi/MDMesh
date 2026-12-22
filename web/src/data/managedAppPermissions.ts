@@ -1,6 +1,8 @@
 import { defineMessage } from 'react-intl';
 
 const appOps = ['allowed', 'foreground', 'ignored', 'errored', 'default'] as const;
+export const permissionOrigins = ['configuration', 'manual', 'user', 'legacy', 'unknown', 'unmanaged'] as const;
+export type PermissionOrigin = typeof permissionOrigins[number];
 export type Permission = {
   name: string;
   granted?: boolean;
@@ -8,6 +10,11 @@ export type Permission = {
   configured?: boolean;
   appOp?: typeof appOps[number];
   implicit?: boolean;
+  origin?: PermissionOrigin;
+  fixed?: boolean;
+  ambiguous?: boolean;
+  restriction?: 'location_off' | 'android';
+  canGrant?: boolean;
 };
 
 /** Both the device-wide scan and a user-scoped report describe the same Android state. */
@@ -16,6 +23,11 @@ export function validPermission(p: Permission) {
     (p.appOp === undefined || appOps.includes(p.appOp)) &&
     (p.configured === undefined || typeof p.configured === 'boolean') &&
     (p.implicit === undefined || typeof p.implicit === 'boolean') &&
+    (p.origin === undefined || permissionOrigins.includes(p.origin)) &&
+    (p.fixed === undefined || typeof p.fixed === 'boolean') &&
+    (p.ambiguous === undefined || typeof p.ambiguous === 'boolean') &&
+    (p.restriction === undefined || p.restriction === 'location_off' || p.restriction === 'android') &&
+    (p.canGrant === undefined || typeof p.canGrant === 'boolean') &&
     (p.granted === undefined || typeof p.granted === 'boolean');
 }
 

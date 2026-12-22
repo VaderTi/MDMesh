@@ -1,55 +1,61 @@
 /* Copyright (C) 2026 the MDMesh contributors. Licensed under the Apache License, Version 2.0. */
 package com.mdmesh.core.kiosk
 
-import android.Manifest
 import android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
-import android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
 import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.kiosk.KioskGuardControl
-import com.mdmesh.policy.PermissionGrantLock
 
-/** Retire the old install baseline once. DEFAULT unlocks the existing decision without granting or denying. */
+/** DEFAULT unlocks the existing decision without granting or denying. */
 internal class LegacyGrantRelease(
     private val control: KioskGuardControl,
     private val store: ConfigStateStore,
     private val ownPackage: String,
     private val rules: () -> Set<String>,
-    private val lock: PermissionGrantLock,
+    private val legacyState: (String, Long, String) -> Int?,
+    private val clearLegacyState: (String, Long, String, Int) -> Boolean,
 ) {
-    fun release(): Boolean = lock.withLock {
-        val all = store.grantAllManaged ?: return@withLock true
-        val apps = control.runtimePermissionsByApp() ?: return@withLock false
-        val tracked = store.installedByAgent
+    /** Called under the shared permission lock. */
+    fun release(): Boolean {
+        if (store.legacyGrantMigrationVersion >= VERSION) return true
+        return control.runtimePermissionsByApp()?.let { migrate(it) } ?: false
+    }
+
+    private fun migrate(apps: Map<String, List<String>>): Boolean {
         val managed = rules()
-        val excluded = if (control.canAdminGrantSensors()) background else restricted
         var complete = true
-        for ((pkg, permissions) in apps) {
-            if (!wasManaged(pkg, all, tracked)) continue
-            for (name in permissions) {
-                if (name in excluded || KioskGuard.pair(pkg, name) in managed) continue
-                if (!releaseGrant(pkg, name)) complete = false
+        for ((pkg, permissions) in apps.filterKeys { it != ownPackage }) {
+            val candidates = permissions.filter { KioskGuard.pair(pkg, it) !in managed }
+            if (candidates.isNotEmpty() && !releaseApp(pkg, candidates)) complete = false
+        }
+        return complete && store.finishLegacyGrants(VERSION)
+    }
+
+    private fun releaseApp(pkg: String, candidates: List<String>): Boolean {
+        val installed = control.firstInstallTime(pkg) ?: return false
+        var complete = true
+        for (name in candidates) {
+            // Old installer preferences and GuardRecord.denied do not identify an installation.
+            val expected = legacyState(pkg, installed, name)
+            if (expected != null && !releaseGrant(pkg, installed, name, expected)) {
+                complete = false
             }
         }
-        complete && store.finishLegacyGrants()
+        return complete
     }
 
-    private fun releaseGrant(pkg: String, name: String) = when (control.grantState(pkg, name)) {
-        null -> false
-        PERMISSION_GRANT_STATE_GRANTED -> control.setGrantState(pkg, name, PERMISSION_GRANT_STATE_DEFAULT)
-        else -> true
+    private fun releaseGrant(pkg: String, installed: Long, name: String, expected: Int): Boolean {
+        val current = control.grantState(pkg, name)
+        if (control.firstInstallTime(pkg) != installed) return false
+        return when (current) {
+            PERMISSION_GRANT_STATE_DEFAULT -> clearLegacyState(pkg, installed, name, expected)
+            expected -> control.setGrantState(pkg, name, PERMISSION_GRANT_STATE_DEFAULT) &&
+                clearLegacyState(pkg, installed, name, expected)
+            // DPM can read GRANTED as DENIED while sensor privacy restricts access. Retry without changing it.
+            else -> false
+        }
     }
 
-    private fun wasManaged(pkg: String, all: Boolean, tracked: Set<String>): Boolean {
-        val inScope = all || pkg in tracked
-        return inScope && pkg != ownPackage && control.installerOf(pkg) == ownPackage
+    private companion object {
+        const val VERSION = 2
     }
-
-    private val background = setOf(
-        Manifest.permission.ACCESS_BACKGROUND_LOCATION, "android.permission.BODY_SENSORS_BACKGROUND",
-    )
-    private val restricted = background + setOf(
-        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
-        Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.BODY_SENSORS,
-        "android.permission.ACTIVITY_RECOGNITION",
-    )
 }

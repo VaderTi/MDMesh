@@ -1,4 +1,10 @@
 {
+  "releaseExample": {
+    "release": [
+      {"pkg":"org.example.notes","firstInstallTime":1750000000000,"permission":"android.permission.CAMERA","origin":"unknown"},
+      {"pkg":"org.example.notes","firstInstallTime":1750000000000,"permission":"android.permission.ACCESS_COARSE_LOCATION","origin":"legacy"}
+    ]
+  },
   "scan": {
     "serialNumber": 12,
     "packageName": "org.example.notes",

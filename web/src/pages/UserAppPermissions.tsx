@@ -5,6 +5,7 @@ import {
   type UserPermissionChange, type UserPermissionReport,
 } from '../api/androidUsers';
 import type { CommandHistoryItem } from '../api/commands';
+import { getDeviceAppPermissions, type DevicePermissionApp } from '../api/deviceAppPermissions';
 import { validUserPermissionReport } from '../data/androidUserApps';
 import { commandName } from '../data/deviceActivity';
 import { Button, Callout, IconSync, Modal, RelativeTime, SkeletonRows, StatusPill } from '../ui';
@@ -56,6 +57,17 @@ export function UserAppPermissions({ number, serial, name, app, now, command, sa
   }, [number, serial, app, sameInstall, completed, attempt]);
 
   const report = typeof snapshot === 'object' && sameInstall ? snapshot : null;
+  const [ownerPolicy, setOwnerPolicy] = useState<{ report: UserPermissionReport; apps: DevicePermissionApp[] }>();
+  useEffect(() => {
+    if (serial !== 0 || !report?.permissions.some(p => p.configured || p.origin === 'configuration')) return;
+    const request = new AbortController();
+    void getDeviceAppPermissions(number, request.signal).then(result => {
+      if (!request.signal.aborted && Array.isArray(result?.apps)) {
+        setOwnerPolicy({ report, apps: result.apps.filter(a => a.packageName === report.packageName && !a.inactive) });
+      }
+    }).catch(() => undefined);
+    return () => request.abort();
+  }, [number, report, serial]);
   const behind = completed != null && Number(completed) > (report?.commandId ?? 0);
   const failures = report?.results.filter((r) => r.status === 'failed').length ?? 0;
   const stale = invalidated || behind || failures > 0 || !!(report && (now - report.reportedAt >= maxAge ||
@@ -150,7 +162,8 @@ export function UserAppPermissions({ number, serial, name, app, now, command, sa
               <FormattedMessage id="device.users.permissions.stale" defaultMessage="The permission report has changed or expired. Scan again before making changes." />
             </Callout>}
           {report?.readOnlyReason && <Callout tone="warn">{intl.formatMessage(readOnly[report.readOnlyReason] ?? readOnly.protected)}</Callout>}
-          {report && <UserPermissionRows report={report} editable={editable && !changed} disabled={waiting}
+          {report && <UserPermissionRows report={report} ownerPolicy={ownerPolicy?.report === report ? ownerPolicy.apps : undefined}
+            editable={editable && !changed} disabled={waiting}
             changes={changed ? undefined : draft?.changes} edit={edit} />}
         </>}
     </div>

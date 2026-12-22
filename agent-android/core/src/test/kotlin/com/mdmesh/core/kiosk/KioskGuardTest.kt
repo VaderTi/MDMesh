@@ -43,6 +43,8 @@ abstract class GuardTestBase {
         managed: ConfigStateStore = InMemoryConfigStateStore(),
     ) = KioskGuard(
         d, records, AGENT, { factoryReset }, { rules }, { wiping }, managed = managed, overlays = OverlayReads.None,
+        legacyPermissionState = d::legacyState,
+        clearLegacyPermissionState = d::clearLegacyState,
     ) { false }
 
     protected companion object {
@@ -138,6 +140,8 @@ class KioskGuardTest : GuardTestBase() {
         d.fixed[denial] = PERMISSION_GRANT_STATE_DENIED
         d.fixed[rule] = PERMISSION_GRANT_STATE_DENIED
         d.fixed[fixedBefore] = PERMISSION_GRANT_STATE_GRANTED
+        d.legacyPermissions[Triple("com.kiosk", 1L, bgLoc)] = PERMISSION_GRANT_STATE_DENIED
+        d.legacyPermissions[Triple("com.kiosk", 1L, fine)] = PERMISSION_GRANT_STATE_DENIED
         d.requestUnderPolicy("com.kiosk", camera)
         val records = LoggedRecords(d).apply {
             record = GuardRecord(
@@ -149,11 +153,13 @@ class KioskGuardTest : GuardTestBase() {
         d.beforeChange = { if (it.startsWith("grant:") && !lock.isHeldByCurrentThread()) unlocked += it }
         val g = KioskGuard(
             d, records, AGENT, permissionRules = { setOf(rule) }, grantLock = lock, overlays = OverlayReads.None,
+            legacyPermissionState = d::legacyState,
+            clearLegacyPermissionState = d::clearLegacyState,
         ) { true }
         assertEquals(KioskResult.Ok, g.arm(setOf("com.kiosk")))
         assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
         assertNull(d.fixed[denial])
-        assertNull(d.fixed[grant])
+        assertEquals(PERMISSION_GRANT_STATE_GRANTED, d.fixed[grant])
         assertTrue(grant in d.granted)
         assertEquals(PERMISSION_GRANT_STATE_DENIED, d.fixed[rule])
         assertEquals(PERMISSION_GRANT_STATE_GRANTED, d.fixed[fixedBefore])
@@ -171,7 +177,7 @@ class KioskGuardTest : GuardTestBase() {
         assertNull(records.record?.fixedBefore)
     }
 
-    @Test fun `a record an older agent saved with its snapshot still restores by it`() {
+    @Test fun `an older kiosk snapshot does not establish who fixed a permission`() {
         val d = device(PERMISSION_POLICY_AUTO_GRANT)
         val before = KioskGuard.pair("com.other", camera)
         d.fixed[before] = PERMISSION_GRANT_STATE_DENIED
@@ -180,7 +186,7 @@ class KioskGuardTest : GuardTestBase() {
         d.requestUnderPolicy("com.kiosk", camera)
         assertEquals(KioskResult.Ok, guard(d, records).disarm())
         assertEquals("in the snapshot: kept", PERMISSION_GRANT_STATE_DENIED, d.fixed[before])
-        assertNull("fixed in kiosk: released", d.fixed[KioskGuard.pair("com.kiosk", camera)])
+        assertEquals(PERMISSION_GRANT_STATE_GRANTED, d.fixed[KioskGuard.pair("com.kiosk", camera)])
     }
 
     @Test fun `a device that denied goes back to denying`() {

@@ -56,6 +56,8 @@ interface KioskGuardControl {
      */
     fun runtimePermissionsByApp(): Map<String, List<String>>?
 
+    fun firstInstallTime(pkg: String): Long? = null
+
     /** [pkg]'s installer of record; null when there is none (adb, a system app) or it can't be read. */
     fun installerOf(pkg: String): String?
 
@@ -144,6 +146,11 @@ class DpmKioskGuardControl(
     override fun runtimePermissionsByApp(): Map<String, List<String>>? = runCatching {
         @Suppress("DEPRECATION") // as above
         pm.getInstalledPackages(PackageManager.GET_PERMISSIONS).associate { it.packageName to runtimeOf(it) }
+    }.getOrNull()
+
+    override fun firstInstallTime(pkg: String): Long? = runCatching {
+        @Suppress("DEPRECATION")
+        pm.getPackageInfo(pkg, 0).firstInstallTime.takeIf { it > 0 }
     }.getOrNull()
 
     override fun installerOf(pkg: String): String? = runCatching {

@@ -5,25 +5,36 @@ import { appInstallPause, appInstallWait, configResult, waitsForApp, type Config
 import type { DevicePermissionApp } from '../api/deviceAppPermissions';
 import { classifyOutcome } from '../data/configOutcomes';
 import { isAgentPackage } from '../data/deviceApps';
+import { useNow } from '../data/useNow';
 import { useDeviceAppPermissions } from './useDeviceAppPermissions';
 import { PermissionOverride, policyLabel } from './PermissionOverride';
-import { locationNotice, permissionAccess } from './PermissionAccess';
+import {
+  ambiguousPolicy, locationNotice, permissionAccess, permissionEvidence, permissionOrigin, permissionOriginLabel, reportedPolicy,
+} from './PermissionAccess';
 import {
   isLocation, LocationAccess, locationMessages, locationPolicy, locationSummary, type Choice,
 } from './LocationAccess';
-import { managedAppPermissionLabel, validPermission, type Permission } from '../data/managedAppPermissions';
+import { managedAppPermissionLabel, permissionOrigins, validPermission, type Permission, type PermissionOrigin } from '../data/managedAppPermissions';
 import {
-  Button, Callout, Card, CardHeader, Checkbox, IconSync, RelativeTime, SearchInput, Select,
+  Button, Callout, Card, CardHeader, Checkbox, IconSync, Modal, RelativeTime, SearchInput, Select,
   StickySaveBar, Table, useLeaveGuard, type Column,
 } from '../ui';
 
-type App = { pkg: string; label: string; system: boolean; versionCode?: number; permissions: Permission[] };
+type App = { pkg: string; label: string; system: boolean; versionCode?: number; firstInstallTime?: number;
+  releaseProtected?: boolean; permissions: Permission[] };
 type Row = { app: App; permission?: Permission; location?: Permission[]; assignment?: DevicePermissionApp };
 type ManagedRow = Row & { assignment: DevicePermissionApp };
-type Snapshot = { agent: string; locationModes?: boolean; apps: App[] };
+type Snapshot = { agent: string; locationModes?: boolean; releaseVersion?: number; apps: App[] };
+type ReleaseEntry = { pkg: string; firstInstallTime: number; permission: string; origin: 'legacy' | 'unknown' };
+type Source = PermissionOrigin | 'device';
 const type = 'apps.permissions';
 const pageSize = 30;
+const releaseLimit = 100;
+const releaseAge = 15 * 60_000;
 const rowKey = (r: Row) => [r.assignment?.applicationId, r.app.pkg, r.location ? 'location' : r.permission?.name].join('/');
+const members = (r: Row) => r.location ?? (r.permission ? [r.permission] : []);
+const releaseKey = (pkg: string, permission: string) => pkg + '/' + permission;
+const fresh = (scan?: CommandHistoryItem, now = Date.now()) => !!scan?.completedAt && now - scan.completedAt < releaseAge;
 
 // A location override can include protective denials for levels the APK doesn't request.
 // Only the assigned APK's levels belong in the picker.
@@ -98,6 +109,7 @@ type Props = {
 
 export function DevicePermissions({ number, history, canEdit, queue, status, refresh, retry }: Props) {
   const intl = useIntl();
+  const now = useNow();
   const { policy, denied, unavailable, saving, save, count, changes, select, discard, stale, atLimit } =
     useDeviceAppPermissions(number, history, refresh);
   const guard = useLeaveGuard(count > 0, count);
@@ -109,6 +121,10 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
   const missingApp = statusCurrent?.lastCommand?.status === 'done' && statusCurrent.inSync &&
     Object.entries(outcomes).some(([key, value]) => waitsForApp(key, value));
   const [query, setQuery] = useState('');
+  const [origin, setOrigin] = useState<Source | ''>('');
+  const [releaseApp, setReleaseApp] = useState('');
+  const [preview, setPreview] = useState<{ scan: CommandHistoryItem['id']; entries: ReleaseEntry[]; excluded: Set<string> }>();
+  const [queuedRelease, setQueuedRelease] = useState<CommandHistoryItem['id']>();
   const [system, setSystem] = useState(true);
   const [page, setPage] = useState(0);
   const [sending, setSending] = useState(false);
@@ -118,14 +134,25 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
   const scan = history.find(c => c.type === type && c.status === 'done');
   const data = useMemo(() => decodePermissions(scan?.detail), [scan?.detail]);
   const title = intl.formatMessage(locationMessages.title);
-  const rows = useMemo(() => permissionRows(data, query, system, title, policy?.apps), [data, query, system, title, policy]);
+  function source(r: Row, p: Permission): Source {
+    const active = policy?.apps.filter(a => a.packageName === r.app.pkg && !a.inactive);
+    if (active?.some(a => a.overrides[p.name])) return 'device';
+    if (active?.some(a => a.configuration[p.name])) return 'configuration';
+    return permissionOrigin(p);
+  }
+  const configuration = intl.formatMessage({ id: 'device.permissions.configuration', defaultMessage: 'Configuration' });
+  const device = intl.formatMessage({ id: 'device.permissions.device', defaultMessage: 'This device' });
+  const sourceLabel = (value: Source) => value === 'device' ? device : permissionOriginLabel(intl, value);
+  const allRows = useMemo(() => permissionRows(data, query, system, title, policy?.apps), [data, query, system, title, policy]);
+  const rows = origin ? allRows.filter(r => members(r).some(p => source(r, p) === origin)) : allRows;
   const last = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
   const current = Math.min(page, last);
   const visible = rows.slice(current * pageSize, (current + 1) * pageSize);
   const managed = visible.filter((r): r is ManagedRow => !!r.assignment);
   const oneTime = visible.filter(r => !r.assignment);
   const failed = latest && ['failed', 'unsupported', 'expired'].includes(latest.status);
-  const pending = sending || (!!latest && !failed && latest.status !== 'done');
+  const pending = sending || (queuedRelease !== undefined && latest?.id === queuedRelease) ||
+    (!!latest && !failed && latest.status !== 'done');
   // Reapplying the same revision leaves appliedAt unchanged.
   const completedApply = currentResult && statusCurrent?.lastCommand?.status === 'done'
     ? statusCurrent.lastCommand.completedAt : undefined;
@@ -134,12 +161,63 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
   const change = draft && draft.id === scan?.id ? draft : undefined;
   const editable = canEdit && (!!policy || denied);
   const protectedApp = (pkg: string) => isAgentPackage(pkg, data?.agent);
+  const releaseEnabled = canEdit && !!policy && data?.releaseVersion === 1 && scan?.id === latest?.id && fresh(scan, now) && !needsRescan;
+  const releaseEntries = new Map<string, ReleaseEntry>();
+  if (releaseEnabled) {
+    for (const app of data.apps) {
+      if (protectedApp(app.pkg) || app.releaseProtected || !app.firstInstallTime ||
+          !Number.isSafeInteger(app.firstInstallTime) || app.firstInstallTime < 0) continue;
+      const active = policy.apps.filter(a => a.packageName === app.pkg && !a.inactive);
+      const locationManaged = app.permissions.some(p => isLocation(p.name) && (p.configured || p.origin === 'configuration' || p.origin === 'user')) ||
+        active.some(a => [a.effective, a.configuration, a.overrides].some(rules => Object.keys(rules).some(isLocation)));
+      for (const p of app.permissions) {
+        if (p.fixed !== true || p.configured || (p.origin !== 'legacy' && p.origin !== 'unknown') ||
+            (isLocation(p.name) && locationManaged) ||
+            active.some(a => a.conflict || a.effective[p.name] || a.configuration[p.name] || a.overrides[p.name])) continue;
+        releaseEntries.set(releaseKey(app.pkg, p.name), {
+          pkg: app.pkg, firstInstallTime: app.firstInstallTime, permission: p.name, origin: p.origin,
+        });
+      }
+    }
+  }
+  const filteredEntries = [...new Set(rows.flatMap(r => members(r).flatMap(p => {
+    const entry = releaseEntries.get(releaseKey(r.app.pkg, p.name));
+    return entry && (!origin || source(r, p) === origin) ? [entry] : [];
+  })))];
+  const appEntries = [...releaseEntries.values()].filter(e => e.pkg === releaseApp);
+  const selectedEntries = preview?.entries.filter(e => !preview.excluded.has(releaseKey(e.pkg, e.permission))) ?? [];
+  const validPreview = !!preview && preview.scan === scan?.id && releaseEnabled && selectedEntries.every(e => {
+    const current = releaseEntries.get(releaseKey(e.pkg, e.permission));
+    return current?.firstInstallTime === e.firstInstallTime && current.origin === e.origin;
+  });
+  const canRelease = !pending && !saving && !count;
+  function prepareRelease(entries: ReleaseEntry[]) {
+    if (scan && fresh(scan) && entries.length > 0) setPreview({ scan: scan.id, entries, excluded: new Set() });
+  }
 
-  async function send(payload?: string) {
+  async function send(payload?: string, releaseScan?: CommandHistoryItem['id']) {
     setSending(true);
     try {
-      if (await queue(intl.formatMessage({ id: 'device.permissions.title', defaultMessage: 'App permissions' }), () => ({ type, payload }))) setDraft(undefined);
+      const queued = await queue(intl.formatMessage({ id: 'device.permissions.title', defaultMessage: 'App permissions' }), () => ({ type, payload }));
+      if (queued) {
+        if (releaseScan !== undefined) setQueuedRelease(releaseScan);
+        setDraft(undefined);
+        setPreview(undefined);
+      }
     } finally { setSending(false); }
+  }
+
+  function evidence(r: Row, permissions = members(r)) {
+    return permissions.map(p => {
+      const entry = releaseEntries.get(releaseKey(r.app.pkg, p.name));
+      return <div key={p.name}>
+        {permissionEvidence(intl, p, r.location ? managedAppPermissionLabel(p.name) : undefined, sourceLabel(source(r, p)))}
+        {entry && <Button size="sm" disabled={!canRelease} onClick={() => prepareRelease([entry])}>
+          {intl.formatMessage({ id: 'device.permissions.releaseOne', defaultMessage: 'Preview Default for {permission}' },
+            { permission: managedAppPermissionLabel(p.name) })}
+        </Button>}
+      </div>;
+    });
   }
 
   const baseColumns: Column<Row>[] = [
@@ -155,7 +233,7 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
           : intl.formatMessage({ id: 'device.permissions.none', defaultMessage: 'None requested' }) },
   ];
   const access: Column<Row> = { key: 'access', header: intl.formatMessage({ id: 'device.permissions.access', defaultMessage: 'On device' }),
-    cell: ({ permission, location }) => permissionAccess(intl, permission, location) };
+    cell: r => <>{permissionAccess(intl, r.permission, r.location)}{evidence(r)}</> };
   const columns: Column<Row>[] = [
     ...baseColumns, access,
     { key: 'policy', header: intl.formatMessage({ id: 'device.permissions.once', defaultMessage: 'Admin policy · one-time changes' }), cell: ({ app, permission: p, location }) => {
@@ -163,15 +241,22 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
       if (location) {
         const names = location.map(x => x.name);
         const policy = locationPolicy(names, name => location.find(x => x.name === name)!.policy);
-        const summary = locationSummary(intl, policy);
-        if (location.some(x => x.configured)) return summary + intl.formatMessage({ id: 'device.permissions.managed', defaultMessage: ' · Managed' });
-        if (protectedApp(app.pkg)) return summary + intl.formatMessage({ id: 'device.permissions.protected', defaultMessage: ' · Protected' });
+        const ambiguous = location.some(ambiguousPolicy);
+        const summary = locationSummary(intl, locationPolicy(names, name => reportedPolicy(location.find(x => x.name === name)!)));
+        if (location.some(p => p.configured || p.origin === 'configuration' || p.origin === 'user')) {
+          return summary + intl.formatMessage({ id: 'device.permissions.managed', defaultMessage: ' · Managed' });
+        }
+        if (protectedApp(app.pkg) || app.releaseProtected) {
+          return summary + intl.formatMessage({ id: 'device.permissions.protected', defaultMessage: ' · Protected' });
+        }
         if (!editable || policy.mode === 'unknown') return summary;
         if (data?.locationModes !== true) return <>{summary}<div className="v2-device-meta">{intl.formatMessage(locationMessages.update)}</div></>;
         const selected = change?.pkg === app.pkg && 'location' in change ? change.location : undefined;
         return <>
-          <LocationAccess names={names} label={app.pkg} value={selected ?? policy} disabled={pending}
-            onChange={next => setDraft(next.mode === policy.mode && next.precise === policy.precise
+          {ambiguous && <div className="v2-device-meta">{summary}</div>}
+          <LocationAccess names={names} label={app.pkg} value={selected ?? policy} disabled={pending} unchanged={ambiguous && !selected}
+            canGrant={name => location.find(p => p.name === name)?.canGrant !== false}
+            onChange={next => setDraft(!ambiguous && next.mode === policy.mode && next.precise === policy.precise
               ? undefined : { id: scan.id, pkg: app.pkg, location: next })} />
           {selected && <Button size="sm" disabled={pending} onClick={() => void send(JSON.stringify({
             pkg: app.pkg, locationMode: selected.mode, precise: selected.precise, permissions: names,
@@ -179,17 +264,25 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
         </>;
       }
       if (!p) return '—';
-      if (p.configured) return p.policy + intl.formatMessage({ id: 'device.permissions.managed', defaultMessage: ' · Managed' });
-      if (protectedApp(app.pkg)) return p.policy + intl.formatMessage({ id: 'device.permissions.protected', defaultMessage: ' · Protected' });
-      if (!editable || p.policy === 'unknown') return p.policy;
+      const ambiguous = ambiguousPolicy(p);
+      const summary = ambiguous ? intl.formatMessage(locationMessages.unknown) : p.policy;
+      if (p.configured || p.origin === 'configuration' || p.origin === 'user') {
+        return summary + intl.formatMessage({ id: 'device.permissions.managed', defaultMessage: ' · Managed' });
+      }
+      if (protectedApp(app.pkg) || app.releaseProtected) {
+        return summary + intl.formatMessage({ id: 'device.permissions.protected', defaultMessage: ' · Protected' });
+      }
+      if (!editable || p.policy === 'unknown') return summary;
       const selected = change?.pkg === app.pkg && 'permission' in change && change.permission === p.name;
       return <>
+        {ambiguous && <div className="v2-device-meta">{summary}</div>}
         <Select size="sm" aria-label={app.pkg + ' ' + p.name} disabled={pending}
-          value={selected ? change.state : p.policy}
-          onChange={e => setDraft(e.target.value === p.policy ? undefined :
+          value={selected ? change.state : ambiguous ? 'unchanged' : p.policy}
+          onChange={e => setDraft(!ambiguous && e.target.value === p.policy ? undefined :
             { pkg: app.pkg, permission: p.name, state: e.target.value, id: scan.id })}>
+          {ambiguous && !selected && <option value="unchanged" disabled>{intl.formatMessage(locationMessages.unchanged)}</option>}
           <option value="default">{intl.formatMessage({ id: 'device.permissions.standard', defaultMessage: 'Default' })}</option>
-          <option value="grant">{intl.formatMessage({ id: 'device.permissions.grant', defaultMessage: 'Grant' })}</option>
+          <option value="grant" disabled={p.canGrant === false}>{intl.formatMessage({ id: 'device.permissions.grant', defaultMessage: 'Grant' })}</option>
           <option value="deny">{intl.formatMessage({ id: 'device.permissions.deny', defaultMessage: 'Deny' })}</option>
         </Select>
         {selected && <Button size="sm" disabled={pending} onClick={() => void send(JSON.stringify({
@@ -199,8 +292,6 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
     } },
   ];
 
-  const configuration = intl.formatMessage({ id: 'device.permissions.configuration', defaultMessage: 'Configuration' });
-  const device = intl.formatMessage({ id: 'device.permissions.device', defaultMessage: 'This device' });
   const [appColumn, permissionColumn] = baseColumns;
   const rules: Column<ManagedRow>[] = [
     { ...permissionColumn, className: 'v2-device-permission-name', cell: row => <>
@@ -243,13 +334,16 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
       const seen = app.permissions.filter(p => location ? isLocation(p.name) : p.name === permission?.name);
       if (!seen.length) return '—';
       const names = seen.map(p => p.name);
-      const reported = location ? locationSummary(intl, locationPolicy(names, name => seen.find(p => p.name === name)!.policy)) : seen[0].policy;
-      const release = canEdit && !protectedApp(app.pkg) && !assignment.inactive && !assignment.conflict &&
+      const reported = location
+        ? locationSummary(intl, locationPolicy(names, name => reportedPolicy(seen.find(p => p.name === name)!)))
+        : ambiguousPolicy(seen[0]) ? intl.formatMessage(locationMessages.unknown) : seen[0].policy;
+      const release = data?.releaseVersion !== 1 && canEdit && !protectedApp(app.pkg) && !assignment.inactive && !assignment.conflict &&
         (!location || data?.locationModes === true) && seen.some(p => p.policy === 'grant' || p.policy === 'deny') &&
         !seen.some(p => p.configured || p.policy === 'unknown') &&
         !(location ? Object.keys(assignment.effective).some(isLocation) : assignment.effective[names[0]]);
       return <>
-        {access.cell(location ? { app, location: seen } : r)}
+        {permissionAccess(intl, seen[0], location ? seen : undefined)}
+        {evidence(r, seen)}
         <div className="v2-device-meta">{intl.formatMessage({ id: 'device.permissions.reported', defaultMessage: 'Admin policy · {policy}' }, { policy: reported })}</div>
         {location && locationNotice(intl, assignment, seen, app.versionCode)}
         {release && <Button size="sm" disabled={pending || saving || changes?.has(rowKey(r))} onClick={() => void send(JSON.stringify(location ?
@@ -307,12 +401,35 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
           <SearchInput className="v2-device-apps__search" aria-label={intl.formatMessage({ id: 'device.permissions.search', defaultMessage: 'Search permissions' })}
             placeholder={intl.formatMessage({ id: 'device.permissions.hint', defaultMessage: 'App, package or permission' })} value={query} onChange={q => { setQuery(q); setPage(0); }} />
           <Checkbox label={intl.formatMessage({ id: 'device.permissions.show', defaultMessage: 'Show system apps' })} checked={system} onChange={e => { setSystem(e.target.checked); setPage(0); }} />
+          {data?.releaseVersion === 1 && <Select size="sm" aria-label={intl.formatMessage({ id: 'device.permissions.origin', defaultMessage: 'Rule source' })}
+            value={origin} onChange={e => { setOrigin(e.target.value as Source | ''); setPage(0); }}>
+            <option value="">{intl.formatMessage({ id: 'device.permissions.allOrigins', defaultMessage: 'All rule sources' })}</option>
+            {(['device', ...permissionOrigins] as const).map(value => <option key={value} value={value}>{sourceLabel(value)}</option>)}
+          </Select>}
           {last > 0 && <>
             <Button size="sm" disabled={!current} onClick={() => setPage(current - 1)}>{intl.formatMessage({ id: 'device.permissions.previous', defaultMessage: 'Previous' })}</Button>
             {current + 1} / {last + 1}
             <Button size="sm" disabled={current === last} onClick={() => setPage(current + 1)}>{intl.formatMessage({ id: 'device.permissions.next', defaultMessage: 'Next' })}</Button>
           </>}
         </div>
+        {releaseEntries.size > 0 && <div className="v2-device-apps__tools">
+          <Select size="sm" value={releaseApp} onChange={e => setReleaseApp(e.target.value)}
+            aria-label={intl.formatMessage({ id: 'device.permissions.releaseApp', defaultMessage: 'App to release' })}>
+            <option value="">{intl.formatMessage({ id: 'device.permissions.chooseApp', defaultMessage: 'Choose app' })}</option>
+            {[...new Set([...releaseEntries.values()].map(e => e.pkg))].map(pkg => <option key={pkg} value={pkg}>{pkg}</option>)}
+          </Select>
+          <Button size="sm" disabled={!canRelease || !appEntries.length}
+            onClick={() => prepareRelease(appEntries)}>
+            {intl.formatMessage({ id: 'device.permissions.releaseAppPreview', defaultMessage: 'Preview Default for app' })}
+          </Button>
+          <Button size="sm" disabled={!canRelease || !filteredEntries.length}
+            onClick={() => prepareRelease(filteredEntries)}>
+            {intl.formatMessage({ id: 'device.permissions.releaseGroup', defaultMessage: 'Preview Default for matching locks' })}
+          </Button>
+        </div>}
+        {canEdit && data?.releaseVersion === 1 && (failed || !fresh(scan, now)) && <Callout tone="warn">
+          {intl.formatMessage({ id: 'device.permissions.releaseRescan', defaultMessage: 'Run a new scan before releasing locks. A previous release may have changed some permissions.' })}
+        </Callout>}
       </>}
     </div>
     {managed.length > 0 && <Table aria-label={intl.formatMessage({ id: 'device.permissions.rules', defaultMessage: 'App permission rules' })}
@@ -321,6 +438,35 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
       columns={columns} minWidth={620} rows={oneTime} rowKey={rowKey} />}
     {(data || hasPolicy) && !rows.length && <div className="v2-device-apps__body">{empty}</div>}
   </Card>
+    <Modal open={!!preview} onClose={() => { if (!sending) setPreview(undefined); }} role="alertdialog"
+      title={intl.formatMessage({ id: 'device.permissions.releaseTitle', defaultMessage: 'Release permission locks' })}
+      description={intl.formatMessage({ id: 'device.permissions.releaseDescription', defaultMessage: 'This sets the listed permissions to Default. Access may stay the same.' })}
+      footer={<>
+        <Button size="sm" disabled={sending} onClick={() => setPreview(undefined)}>{intl.formatMessage({ id: 'device.permissions.releaseCancel', defaultMessage: 'Cancel' })}</Button>
+        <Button size="sm" variant="primary" pending={sending} disabled={!validPreview || !canRelease || !selectedEntries.length || selectedEntries.length > releaseLimit}
+          onClick={() => {
+          if (preview && validPreview && canRelease && fresh(scan)) void send(JSON.stringify({ release: selectedEntries }), preview.scan);
+        }}>{intl.formatMessage({ id: 'device.permissions.releaseConfirm', defaultMessage: 'Confirm Default' })}</Button>
+      </>}>
+      {!validPreview && <Callout tone="warn">
+        {intl.formatMessage({ id: 'device.permissions.releaseChanged', defaultMessage: 'The scan or rule list changed. Close this preview and review the current report.' })}
+      </Callout>}
+      {selectedEntries.length > releaseLimit && <Callout tone="warn">
+        {intl.formatMessage({ id: 'device.permissions.releaseLimit', defaultMessage: 'Select at most {count} locks.' }, { count: releaseLimit })}
+      </Callout>}
+      <ul>{preview?.entries.map(e => {
+        const key = releaseKey(e.pkg, e.permission);
+        const label = [e.pkg, managedAppPermissionLabel(e.permission), permissionOriginLabel(intl, e.origin)].join(' · ');
+        return <li key={key}>{preview.entries.length === 1 ? label :
+          <Checkbox label={label} checked={!preview.excluded.has(key)} disabled={sending} onChange={event => {
+            const excluded = new Set(preview.excluded);
+            if (event.target.checked) excluded.delete(key);
+            else excluded.add(key);
+            setPreview({ ...preview, excluded });
+          }} />}
+        </li>;
+      })}</ul>
+    </Modal>
     <StickySaveBar count={count} busy={saving} saveDisabled={!!saveBlocked} saveDisabledReason={saveBlocked}
       message={saveBlocked ?? intl.formatMessage({ id: 'device.permissions.batch', defaultMessage: 'Includes changes on other pages and in filtered apps.' })}
       saveLabel={intl.formatMessage({ id: 'device.permissions.save', defaultMessage: 'Save changes' })}

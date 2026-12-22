@@ -1,8 +1,5 @@
 package com.mdmesh.core.kiosk
 
-import android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
-import android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED
-import android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
 import android.app.admin.DevicePolicyManager.PERMISSION_POLICY_AUTO_DENY
 import android.app.admin.DevicePolicyManager.PERMISSION_POLICY_AUTO_GRANT
 import android.app.admin.DevicePolicyManager.PERMISSION_POLICY_PROMPT
@@ -54,6 +51,8 @@ class KioskGuard(
     /** The kiosk apps' overlay access ([com.mdmesh.kiosk.OverlayAccess]). No default: without it no app could draw. */
     private val overlays: OverlayReads,
     managed: ConfigStateStore = InMemoryConfigStateStore(),
+    legacyPermissionState: (String, Long, String) -> Int? = { _, _, _ -> null },
+    clearLegacyPermissionState: (String, Long, String, Int) -> Boolean = { _, _, _, _ -> true },
     /**
      * Whether lock task is active now. A record marked releasing whose re-arm couldn't be saved still holds Factory
      * reset while the device is locked: the next process reads the older record, not what the arm set. No default:
@@ -102,7 +101,9 @@ class KioskGuard(
      */
     private val accessRead: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    private val legacy = LegacyGrantRelease(control, managed, ownPackage, permissionRules, grantLock)
+    private val legacy = LegacyGrantRelease(
+        control, managed, ownPackage, permissionRules, legacyPermissionState, clearLegacyPermissionState,
+    )
 
     /**
      * True while the guard holds Factory reset: Block ([FactoryResetKioskHold]): armed, and not past a disarm's Factory
@@ -271,35 +272,8 @@ class KioskGuard(
     private fun migrateKioskPermissions(rec: GuardRecord, failures: MutableList<String>) {
         stopAutoGrant(rec, failures)
         if (failures.isNotEmpty() || rec.permissionsReleased) return
-        val apps = control.runtimePermissionsByApp()?.filterKeys { it != ownPackage }
-        if (apps == null) {
-            failures += APPS_NOT_LISTED
-            return
-        }
-        apps.forEach { (pkg, perms) ->
-            grantLock.withLock {
-                val rules = permissionRules()
-                perms.forEach { perm ->
-                    val pair = pair(pkg, perm)
-                    if (pair !in rules && !releaseLegacyKioskPair(rec, pkg, perm)) {
-                        failures += "$pair could not be released"
-                    }
-                }
-            }
-        }
-        if (failures.isEmpty() && !save(rec.copy(permissionsReleased = true), cacheOnFailure = false)) {
+        if (!save(rec.copy(permissionsReleased = true), cacheOnFailure = false)) {
             failures += RECORD_NOT_SAVED
-        }
-    }
-
-    private fun releaseLegacyKioskPair(rec: GuardRecord, pkg: String, perm: String): Boolean {
-        val pair = pair(pkg, perm)
-        if (pair in rec.fixedBefore.orEmpty() && pair !in rec.denied) return true
-        val legacyState = if (pair in rec.denied) PERMISSION_GRANT_STATE_DENIED else PERMISSION_GRANT_STATE_GRANTED
-        return when (control.grantState(pkg, perm)) {
-            null -> false
-            legacyState -> control.setGrantState(pkg, perm, PERMISSION_GRANT_STATE_DEFAULT)
-            else -> true
         }
     }
 
@@ -311,7 +285,9 @@ class KioskGuard(
             }
             null -> failures += "the permission policy could not be read"
         }
-        if (failures.isEmpty() && !legacy.release()) failures += "legacy app permission grants could not be released"
+        if (failures.isEmpty() && !grantLock.withLock { legacy.release() }) {
+            failures += "legacy app permission grants could not be released"
+        }
     }
 
     /** What Factory reset goes back to: the configuration's setting, else what it was; null: leave it as it is. */

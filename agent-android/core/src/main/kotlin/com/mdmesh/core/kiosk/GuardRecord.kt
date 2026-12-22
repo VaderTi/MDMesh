@@ -19,9 +19,10 @@ import java.io.IOException
  *
  * @property priorPolicy the runtime-permission policy the device had before the guard's first arm. Written once.
  * @property packages the kiosk apps the guard protects now.
- * @property fixedBefore the pairs that were fixed by policy before the first arm, which older agents took when
- *   [priorPolicy] was PROMPT: only pairs fixed since are released when kiosk ends. This agent saves null.
- * @property denied the pairs the guard itself denied (devices where the admin can't grant sensor permissions).
+ * @property fixedBefore the pairs that were fixed by policy before the first arm on older agents. New records
+ *   store null.
+ * @property denied the pairs older guards denied on devices where the admin could not grant sensor permissions.
+ *   The pairs carry no installation identity.
  * @property factoryResetBefore whether this admin blocked factory reset before the first arm.
  * @property releasing a disarm has put factory reset back and stopped holding it; the record stays only for steps a
  *   later run still has to finish.
@@ -59,8 +60,8 @@ class InMemoryGuardRecordStore(@Volatile var record: GuardRecord? = null) : Guar
  * [GuardRecordStore] on the agent's mirrored store ([com.mdmesh.core.store.AgentDataStores.guard]), so storage damage
  * restores it from its mirror like the kiosk's own state. Each call waits for the store: callers run it off the main
  * thread ([KioskApplier] runs the guard on its IO dispatcher). A field that can't be read comes back as the cautious
- * value: the auto-grant policy as the prior one (after kiosk, every grant it fixed is released), factory reset as
- * blocked before, and no snapshot of fixed grants. A read or write that fails throws [IOException], which
+ * value: the auto-grant policy as the prior one, factory reset as blocked before, and no snapshot of fixed
+ * grants. A read or write that fails throws [IOException], which
  * [KioskGuard] takes as "unknown".
  */
 class DataStoreGuardRecordStore(private val store: DataStore<Preferences>) : GuardRecordStore {

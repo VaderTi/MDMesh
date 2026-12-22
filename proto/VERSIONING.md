@@ -60,3 +60,4 @@ version; one cut from `main` would take the open row with it, and the next featu
 | 1.25 | next | Optional `device.androidUserAppPermissions` for `users.apps.permissions.scan` and `users.apps.permissions.set`. A report and its revision cover one installation in one Android user. |
 | 1.26 | next | Optional `userResults` check-in response flag and authenticated `POST /command-results` for reporting individual Users command results as they finish. Older agents continue to report results on ordinary check-ins. |
 | 1.27 | next | Optional `state.locationServicesEnabled` and `state.locationReportingMode` report the Android switch and the agent's reporting mode. |
+| 1.28 | next | Optional permission provenance, restriction and fixation fields in both scans. Owner scans advertise `releaseVersion: 1` for installation-bound `apps.permissions` releases. |

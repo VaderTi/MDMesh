@@ -435,8 +435,14 @@
   "device.permissions.agent": {
     "defaultMessage": "Protected"
   },
+  "device.permissions.allOrigins": {
+    "defaultMessage": "All rule sources"
+  },
   "device.permissions.allowed": {
     "defaultMessage": "Allowed"
+  },
+  "device.permissions.ambiguous": {
+    "defaultMessage": "Policy evidence is ambiguous"
   },
   "device.permissions.app": {
     "defaultMessage": "App"
@@ -455,6 +461,9 @@
   },
   "device.permissions.blocked": {
     "defaultMessage": "Blocked by Android"
+  },
+  "device.permissions.chooseApp": {
+    "defaultMessage": "Choose app"
   },
   "device.permissions.configuration": {
     "defaultMessage": "Configuration"
@@ -495,6 +504,9 @@
   "device.permissions.failed": {
     "defaultMessage": "The configuration did not fully apply. Check the permission results below."
   },
+  "device.permissions.fixed": {
+    "defaultMessage": "Fixed"
+  },
   "device.permissions.foreground": {
     "defaultMessage": "Foreground only"
   },
@@ -502,7 +514,7 @@
     "defaultMessage": "Grant"
   },
   "device.permissions.grantConflict": {
-    "defaultMessage": "Android reports a grant despite the admin denial."
+    "defaultMessage": "The grant flag is set while DPM reports Deny."
   },
   "device.permissions.grantFlag": {
     "defaultMessage": "The permission flag is still granted."
@@ -534,6 +546,9 @@
   "device.permissions.limit": {
     "defaultMessage": "Save or discard these 256 changes before editing more permissions."
   },
+  "device.permissions.locationOff": {
+    "defaultMessage": "Device location is off"
+  },
   "device.permissions.managed": {
     "defaultMessage": "· Managed"
   },
@@ -549,8 +564,26 @@
   "device.permissions.none": {
     "defaultMessage": "None requested"
   },
+  "device.permissions.notFixed": {
+    "defaultMessage": "Not fixed"
+  },
   "device.permissions.once": {
     "defaultMessage": "Admin policy · one-time changes"
+  },
+  "device.permissions.operationBlocked": {
+    "defaultMessage": "Blocked by AppOps"
+  },
+  "device.permissions.origin": {
+    "defaultMessage": "Rule source"
+  },
+  "device.permissions.origin.legacy": {
+    "defaultMessage": "Legacy lock"
+  },
+  "device.permissions.origin.unknown": {
+    "defaultMessage": "Unknown source"
+  },
+  "device.permissions.origin.unmanaged": {
+    "defaultMessage": "Unmanaged"
   },
   "device.permissions.paused": {
     "defaultMessage": "Saving is paused until the current rules are available for editing."
@@ -578,6 +611,39 @@
   },
   "device.permissions.release": {
     "defaultMessage": "Use Default once"
+  },
+  "device.permissions.releaseApp": {
+    "defaultMessage": "App to release"
+  },
+  "device.permissions.releaseAppPreview": {
+    "defaultMessage": "Preview Default for app"
+  },
+  "device.permissions.releaseCancel": {
+    "defaultMessage": "Cancel"
+  },
+  "device.permissions.releaseChanged": {
+    "defaultMessage": "The scan or rule list changed. Close this preview and review the current report."
+  },
+  "device.permissions.releaseConfirm": {
+    "defaultMessage": "Confirm Default"
+  },
+  "device.permissions.releaseDescription": {
+    "defaultMessage": "This sets the listed permissions to Default. Access may stay the same."
+  },
+  "device.permissions.releaseGroup": {
+    "defaultMessage": "Preview Default for matching locks"
+  },
+  "device.permissions.releaseLimit": {
+    "defaultMessage": "Select at most {count} locks."
+  },
+  "device.permissions.releaseOne": {
+    "defaultMessage": "Preview Default for {permission}"
+  },
+  "device.permissions.releaseRescan": {
+    "defaultMessage": "Run a new scan before releasing locks. A previous release may have changed some permissions."
+  },
+  "device.permissions.releaseTitle": {
+    "defaultMessage": "Release permission locks"
   },
   "device.permissions.reported": {
     "defaultMessage": "Admin policy · {policy}"
@@ -644,6 +710,9 @@
   },
   "device.permissions.unknown": {
     "defaultMessage": "Unknown"
+  },
+  "device.permissions.unknownFixed": {
+    "defaultMessage": "Fixation unknown"
   },
   "device.permissions.unsaved": {
     "defaultMessage": "Unsaved"
@@ -1045,9 +1114,6 @@
   },
   "device.users.permissions.stale": {
     "defaultMessage": "The permission report has changed or expired. Scan again before making changes."
-  },
-  "device.users.permissions.system": {
-    "defaultMessage": "Android default"
   },
   "device.users.permissions.unavailable": {
     "defaultMessage": "Read only. Scans and changes require device editing rights, an updated agent and a running, unlocked user."

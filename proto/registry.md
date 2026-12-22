@@ -137,6 +137,17 @@ can arrive first or alone. Agents must not rely on the order: each command stand
 | `remote.startSession` | `remote.view` or `remote.control` | `{ sessionId, signaling: {...}, mode: "view"\|"control" }`. Planned: no agent handler yet. |
 | `remote.stopSession` | — | `{ sessionId }`. Planned: no agent handler yet. |
 
+Since 1.28, both permission reports can include `origin` (configuration, manual, user, legacy, unknown,
+unmanaged), `fixed` (omitted for an unreadable DPM state), `ambiguous` and `restriction` (android or
+location_off). The DPM reading in `policy` can reflect a device restriction. An ambiguous reading
+alone cannot confirm an admin denial. The console resolves device overrides from the device policy.
+Owner scans can include `canGrant` per permission, `firstInstallTime` in milliseconds and
+`releaseProtected` per package. Only send the optional [release form](vectors/user-app-permissions.json)
+after a fresh Owner report with `releaseVersion: 1`. The sole payload key `release` holds 1–100 unique
+package/permission pairs with their first install time and origin (unknown or legacy). Never fan out a
+release to multiple devices. Recheck the live policy and installation before setting DEFAULT.
+Success returns the usual scan. On failure, scan again because earlier entries may have completed.
+
 In `apps.permissions` reports since 1.20, `versionCode` identifies the installed version. Android 14+ can
 report `implicit: true` for permissions added by Android. On Android 10+ the agent may report a raw `appOp`
 mode (`allowed`, `foreground`, `ignored`, `errored`, `default`) to explain restrictions or inconsistent readings.
