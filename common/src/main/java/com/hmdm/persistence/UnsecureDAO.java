@@ -372,6 +372,14 @@ public class UnsecureDAO {
         return this.configurationMapper.getManagedAppPermissions(configurationId);
     }
 
+    public List<DeviceLocationPolicy> getDeviceLocationPolicies(Integer[] ids) {
+        return ids.length == 0 ? Collections.emptyList() : deviceMapper.getDeviceLocationPolicies(ids);
+    }
+
+    public DeviceLocationPolicy getDeviceLocationPolicy(Integer id) {
+        return id == null ? null : getDeviceLocationPolicies(new Integer[]{id}).stream().findFirst().orElse(null);
+    }
+
     public List<DeviceAppPermission> getDeviceAppPermissions(Integer deviceId) {
         return getDeviceAppPermissionsForDevices(new Integer[]{deviceId});
     }

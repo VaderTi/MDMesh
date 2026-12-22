@@ -13,6 +13,8 @@ public class AgentDeviceState {
     private Long lastBootAt;
     private String agentVersion;
     private String powerMode;
+    private Boolean locationServicesEnabled;
+    private String locationReportingMode;
     private String appliedConfigRevision;
 
     public Integer getBattery() { return battery; }
@@ -31,6 +33,10 @@ public class AgentDeviceState {
     public void setAgentVersion(String v) { this.agentVersion = v; }
     public String getPowerMode() { return powerMode; }
     public void setPowerMode(String v) { this.powerMode = v; }
+    public Boolean getLocationServicesEnabled() { return locationServicesEnabled; }
+    public void setLocationServicesEnabled(Boolean v) { this.locationServicesEnabled = v; }
+    public String getLocationReportingMode() { return locationReportingMode; }
+    public void setLocationReportingMode(String v) { this.locationReportingMode = v; }
     public String getAppliedConfigRevision() { return appliedConfigRevision; }
     public void setAppliedConfigRevision(String v) { this.appliedConfigRevision = v; }
 }

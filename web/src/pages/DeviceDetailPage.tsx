@@ -25,7 +25,7 @@ import {
   type QueueCommandRequest,
 } from '../api/commands';
 import { getEvents, type DeviceEvent } from '../api/events';
-import { listLocations, type LocationFix } from '../api/deviceLocations';
+import { getDeviceLocationPolicy, listLocations, type DeviceLocationPolicy, type LocationFix } from '../api/deviceLocations';
 import { getConfiguration, getConfigurationApps, type ConfigApp, type Configuration } from '../api/configurations';
 import { listApplications, type Application } from '../api/applications';
 import { isUnreachable } from '../api/client';
@@ -74,6 +74,7 @@ import { DeviceKioskBackground } from './configurations/KioskBackground';
 import { ActivityTab, LocationTab, TelemetryTab } from './DeviceDetailTabs';
 import { activeUserCommand, DeviceUsers, userPollDelay } from './DeviceUsers';
 import { DevicePermissions } from './DevicePermissions';
+import { DeviceLocationPolicyCard } from './DeviceLocationPolicyCard';
 import { AppsTab, useAppScan } from './DeviceDetailApps';
 import { ConfiguredKioskDialog, DeviceKioskDialog } from './DeviceKioskDialog';
 import { CORE_ACTION_ACCESS } from '../ext/core/access';
@@ -304,6 +305,7 @@ export function DeviceDetailPage() {
   const [events, setEvents] = useState<DeviceEvent[]>([]);
   const [eventsLoaded, setEventsLoaded] = useState(false);
   const [fixes, setFixes] = useState<LocationFix[] | null>(null);
+  const [deviceLocationPolicy, setDeviceLocationPolicy] = useState<DeviceLocationPolicy | null>(null);
   const [fixesError, setFixesError] = useState<string | null>(null);
   const [fixesLoading, setFixesLoading] = useState(false);
   // The Location tab's time range, in hours (0: All). The rail shows the newest fix any load found, so a range with
@@ -359,7 +361,6 @@ export function DeviceDetailPage() {
   const [kioskSeq, setKioskSeq] = useState(0);
   const shownDialog = useStickyValue(dialog);
   const [powerRequested, setPowerRequested] = useState<string | null>(null);
-  const [locationRequested, setLocationRequested] = useState<string | null>(null);
 
   /* ---- device lookup ---- */
   // The route param is the device number (every link in the console uses it) or, from old links, the database id.
@@ -434,6 +435,15 @@ export function DeviceDetailPage() {
   }, [load]);
 
   const number = device?.number;
+  useEffect(() => {
+    setDeviceLocationPolicy(null);
+    if (!number) return;
+    let active = true;
+    void getDeviceLocationPolicy(number).then((value) => {
+      if (active && value) setDeviceLocationPolicy(value);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [number]);
 
   const fixesSeq = useRef(0);
   // A different device: forget the previous one's data (and drop its answers still in flight).
@@ -456,7 +466,7 @@ export function DeviceDetailPage() {
     setFixesRange(0);
     setLatestFix(null);
     setPowerRequested(null);
-    setLocationRequested(null);
+    setDeviceLocationPolicy(null);
     setDialog(null);
     setKioskOpen(false);
     setReturnOpen(false);
@@ -687,7 +697,7 @@ export function DeviceDetailPage() {
   }, [configurationId, kioskConfigured, cfgAppsAttempt]);
 
   // Same rule as useDoNotTrack: unset counts as Do not track; null while unknown.
-  const doNotTrack: boolean | null =
+  const configDoNotTrack: boolean | null =
     configurationId == null || !configuration
       ? null
       : ((configuration.requestUpdates as string | undefined) ?? 'DONOTTRACK') === 'DONOTTRACK';
@@ -838,9 +848,6 @@ export function DeviceDetailPage() {
           if (t.key === 'power-always' || t.key === 'power-adaptive') {
             setPowerRequested(t.key === 'power-always' ? 'alwaysOn' : 'adaptive');
           }
-          if (t.key === 'location-active' || t.key === 'location-passive') {
-            setLocationRequested(t.key === 'location-active' ? 'active' : 'passive');
-          }
           setDialog(null);
         },
       );
@@ -918,12 +925,9 @@ export function DeviceDetailPage() {
     return events.filter((e) => e.ts >= since).length + history.filter((c) => (c.createdAt ?? 0) >= since).length;
   }, [events, history, now]);
 
-  // Location mode: the agent doesn't report it. The configuration sets it on config.apply, so it is known
-  // only while no device-level change was ever sent; a change sent from this page is shown as requested.
-  const hasLocationCommand = history.some((c) => c.type === 'device.locationMode');
-  const requestUpdates = configuration?.requestUpdates as string | undefined;
-  const configLocationMode = requestUpdates === 'GPS' ? 'active' : requestUpdates === 'WIFI' ? 'passive' : undefined;
-  const locationMode = locationRequested ?? (hasLocationCommand ? undefined : configLocationMode);
+  const doNotTrack: boolean | null = deviceLocationPolicy
+    ? deviceLocationPolicy.effectiveReporting === 'off'
+    : configDoNotTrack;
   const powerShown = powerRequested ?? ds?.powerMode ?? undefined;
   // The configuration's Connectivity is applied again at every config.apply, restart and agent update.
   const connectivityMode = configuration?.connectivityMode as string | undefined;
@@ -1213,14 +1217,11 @@ export function DeviceDetailPage() {
                 powerMode={powerShown}
                 powerPending={!!powerRequested && ds?.powerMode !== powerRequested}
                 configPowerMode={configPowerMode}
-                locationMode={locationMode}
-                locationPending={!!locationRequested}
-                locationUnknown={!locationRequested && hasLocationCommand}
-                doNotTrack={doNotTrack}
                 agentVersion={ds?.agentVersion}
                 settling={firstRound}
               />
             ) : null}
+            <DeviceLocationPolicyCard key={device.number} number={device.number} reportAt={reportAt} canEdit={canEdit && !busy && !wiped} onPolicy={setDeviceLocationPolicy} />
             {oneColumn ? null : allActivity}
           </>
         ),

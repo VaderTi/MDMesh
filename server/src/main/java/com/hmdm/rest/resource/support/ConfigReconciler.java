@@ -8,6 +8,7 @@ import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.Configuration;
 import com.hmdm.persistence.domain.Device;
 import com.hmdm.persistence.domain.DeviceAppPermission;
+import com.hmdm.persistence.domain.DeviceLocationPolicy;
 import com.hmdm.rest.json.agent.DesiredAppPermissions;
 import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.util.AgentCapabilityTokens;
@@ -76,14 +77,15 @@ public class ConfigReconciler {
             Device current = device == null || device.getId() == null ? device : unsecureDAO.getDeviceById(device.getId());
             return snapshot(current);
         });
-        return s == null ? null : prepare(s).forDevice(s.overrides);
+        return s == null ? null : prepare(s).forDevice(s.overrides, s.location);
     }
 
     private Snapshot snapshot(Device current) {
         if (current == null || current.getConfigurationId() == null) return null;
         List<DeviceAppPermission> overrides = current.getId() == null ? Collections.emptyList()
                 : unsecureDAO.getDeviceAppPermissions(current.getId());
-        return read(current.getConfigurationId(), overrides);
+        DeviceLocationPolicy location = unsecureDAO.getDeviceLocationPolicy(current.getId());
+        return read(current.getConfigurationId(), overrides, location);
     }
 
     /** Read after any concurrent edit commits and hold the registration lock through the pending command update. */
@@ -104,7 +106,7 @@ public class ConfigReconciler {
             }
             if (current.getConfigurationId() == null) return action.apply(current, null, Collections.emptyList());
             Snapshot s = snapshot(current);
-            return s == null ? null : action.apply(current, prepare(s).forDevice(s.overrides), s.apps);
+            return s == null ? null : action.apply(current, prepare(s).forDevice(s.overrides, s.location), s.apps);
         });
     }
 
@@ -115,7 +117,7 @@ public class ConfigReconciler {
     /** Once per configuration, within the summary's snapshot. Overrides are loaded in bulk by the caller. */
     public DesiredConfigBuilder summaryBase(Integer configurationId) {
         try {
-            Snapshot s = read(configurationId, Collections.emptyList());
+            Snapshot s = read(configurationId, Collections.emptyList(), null);
             return s == null ? null : prepare(s);
         } catch (IllegalStateException e) {
             logBuildFailed(configurationId, e);
@@ -128,7 +130,10 @@ public class ConfigReconciler {
         final List<Application> apps;
         final List<DeviceAppPermission> overrides;
 
-        Snapshot(Configuration cfg, List<Application> apps, List<DeviceAppPermission> overrides) {
+        final DeviceLocationPolicy location;
+
+        Snapshot(Configuration cfg, List<Application> apps, List<DeviceAppPermission> overrides, DeviceLocationPolicy location) {
+            this.location = location;
             this.cfg = cfg;
             this.apps = apps;
             this.overrides = overrides;
@@ -136,7 +141,7 @@ public class ConfigReconciler {
     }
 
     /** Always called in one snapshot so concurrent saves are visible to all reads or none. */
-    private Snapshot read(Integer configurationId, List<DeviceAppPermission> overrides) {
+    private Snapshot read(Integer configurationId, List<DeviceAppPermission> overrides, DeviceLocationPolicy location) {
         if (configurationId == null) return null;
         Configuration cfg = unsecureDAO.getConfigurationById(configurationId);
         if (cfg == null) return null;
@@ -145,7 +150,7 @@ public class ConfigReconciler {
         if (backgroundImageUrls != null) cfg.setBackgroundImageUrl(backgroundImageUrls.current(cfg));
         // Empty explicitly releases previous rules. A missing section leaves the agent's rules alone.
         cfg.setManagedAppPermissions(unsecureDAO.getManagedAppPermissions(cfg.getId()));
-        return new Snapshot(cfg, unsecureDAO.getPlainConfigurationAppsOptimized(cfg.getId()), overrides);
+        return new Snapshot(cfg, unsecureDAO.getPlainConfigurationAppsOptimized(cfg.getId()), overrides, location);
     }
 
     /**
@@ -154,7 +159,7 @@ public class ConfigReconciler {
      */
     public String configuredKiosk(Device device) throws ConfiguredKioskUnavailable {
         Snapshot s = device == null ? null
-                : unsecureDAO.inOneSnapshot(() -> read(device.getConfigurationId(), Collections.emptyList()));
+                : unsecureDAO.inOneSnapshot(() -> read(device.getConfigurationId(), Collections.emptyList(), null));
         if (s == null) throw new ConfiguredKioskUnavailable(NO_CONFIGURATION);
         if (!s.cfg.isKioskMode()) throw new ConfiguredKioskUnavailable(NO_CONFIGURED_KIOSK);
         return DesiredConfigBuilder.toPayloadJson(DesiredConfigBuilder.kiosk(s.cfg, s.apps));

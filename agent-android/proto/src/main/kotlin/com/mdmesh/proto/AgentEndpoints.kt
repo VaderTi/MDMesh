@@ -89,6 +89,10 @@ data class AgentDeviceStateDto(
     val agentVersion: String? = null,
     /** Current connectivity power mode ("adaptive" | "alwaysOn"). */
     val powerMode: String? = null,
+    /** Actual device-wide Android location switch state, when the platform exposes it. */
+    val locationServicesEnabled: Boolean? = null,
+    /** Agent location reporting mode from its persisted setting: off, passive, or active. */
+    val locationReportingMode: String? = null,
     /** Revision of the last desired-state document the agent fully applied; null until the first successful config.apply. */
     val appliedConfigRevision: String? = null,
 )

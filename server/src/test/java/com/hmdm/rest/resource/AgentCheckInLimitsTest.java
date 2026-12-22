@@ -55,6 +55,9 @@ public class AgentCheckInLimitsTest {
     static final String DEVICE = "dev-1";
 
     static final class FakeUnsecureDAO extends UnsecureDAO {
+        @Override public com.hmdm.persistence.domain.DeviceLocationPolicy getDeviceLocationPolicy(Integer id) {
+            return null;
+        }
         FakeUnsecureDAO() {
             super(null, null, null, null, null, null, null, null, null, null, null, null, null, null, "unused", 0, null);
         }
@@ -621,6 +624,23 @@ public class AgentCheckInLimitsTest {
         s.setAgentVersion(agentVersion);
         s.setPowerMode(powerMode);
         return s;
+    }
+
+    @Test
+    public void locationObservationsAreOptionalAndUnknownModesAreIgnored() {
+        AgentCheckInRequest req = new AgentCheckInRequest();
+        AgentDeviceState state = state("16", "test", "adaptive");
+        state.setLocationServicesEnabled(false);
+        state.setLocationReportingMode("passive");
+        req.setState(state);
+        checkin(req);
+        assertEquals(Boolean.FALSE, commands.state.getLocationServicesEnabled());
+        assertEquals("passive", commands.state.getLocationReportingMode());
+        state.setLocationServicesEnabled(null);
+        state.setLocationReportingMode("unknown-mode");
+        checkin(req);
+        assertNull(commands.state.getLocationServicesEnabled());
+        assertNull(commands.state.getLocationReportingMode());
     }
 
     @Test

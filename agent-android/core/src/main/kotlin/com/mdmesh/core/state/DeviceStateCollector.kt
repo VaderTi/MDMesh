@@ -3,10 +3,13 @@ package com.mdmesh.core.state
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.location.LocationManager
+import android.provider.Settings
 import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
 import com.mdmesh.core.power.PowerModeStore
+import com.mdmesh.core.location.LocationModeStore
 import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.core.store.reportedRevision
 import com.mdmesh.kiosk.LockTask
@@ -21,6 +24,7 @@ class DeviceStateCollector @Inject constructor(
     @ApplicationContext private val context: Context,
     private val powerModeStore: PowerModeStore,
     private val configStateStore: ConfigStateStore,
+    private val locationModeStore: LocationModeStore,
 ) : DeviceStateSource {
     override fun snapshot(): AgentDeviceStateDto {
         val batt = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -39,6 +43,8 @@ class DeviceStateCollector @Inject constructor(
             lastBootAt = System.currentTimeMillis() - SystemClock.elapsedRealtime(),
             agentVersion = installedVersionName(),
             powerMode = powerModeStore.get(),
+            locationServicesEnabled = locationServicesEnabled(context),
+            locationReportingMode = locationModeStore.get(),
             appliedConfigRevision = configStateStore.reportedRevision(),
         )
     }
@@ -49,6 +55,16 @@ class DeviceStateCollector @Inject constructor(
     }.getOrNull()
 
     companion object {
+        /** Reads the real system switch, with the pre-API-28 secure setting fallback. */
+        fun locationServicesEnabled(context: Context): Boolean? = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                context.getSystemService(LocationManager::class.java).isLocationEnabled
+            } else {
+                Settings.Secure.getInt(context.contentResolver, Settings.Secure.LOCATION_MODE) !=
+                    Settings.Secure.LOCATION_MODE_OFF
+            }
+        }.getOrNull()
+
         /** Pure: percent from raw level/scale, or -1 when scale is unknown. */
         fun batteryPercent(level: Int, scale: Int): Int =
             if (scale <= 0 || level < 0) -1 else (level * 100 / scale)

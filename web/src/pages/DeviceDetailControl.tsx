@@ -9,7 +9,6 @@ import {
 } from '../api/commands';
 import { DEVICE_RESET_LABEL, SOME_DEFERRED_LABEL, staleCause, summarizeStatus, type ConfigStatus } from '../api/configSync';
 import type { DeviceEvent } from '../api/events';
-import { DO_NOT_TRACK_HINT } from '../api/locationTracking';
 import { paths } from '../routes';
 import {
   Button,
@@ -538,10 +537,6 @@ export function RemoteActions({
   powerMode,
   powerPending,
   configPowerMode,
-  locationMode,
-  locationPending,
-  locationUnknown,
-  doNotTrack,
   agentVersion,
   settling = false,
 }: {
@@ -556,12 +551,6 @@ export function RemoteActions({
   powerPending: boolean;
   /** The connection mode the configuration sets ('alwaysOn' | 'adaptive'), or undefined when it doesn't manage it. */
   configPowerMode: string | undefined;
-  /** Selected location mode ('active' | 'passive'), when known. */
-  locationMode: string | undefined;
-  locationPending: boolean;
-  /** The current location mode can't be told (a device-level change was sent before; the agent doesn't report it). */
-  locationUnknown: boolean;
-  doNotTrack: boolean | null;
   /** The device's agent version, when reported: Clear PIN lockout needs CLEAR_PIN_LOCKOUT_AGENT. */
   agentVersion?: string | null;
   /** The device's first state report is still on its way: the actions that depend on it show placeholders. */
@@ -665,32 +654,6 @@ export function RemoteActions({
               This device’s configuration sets Connectivity: {configPowerMode === 'alwaysOn' ? 'Always-on' : 'Battery-saver'}. A
               change here lasts until the configuration changes, the device restarts or the agent updates; to keep a mode,
               set it in the configuration.
-            </p>
-          ) : null}
-          <span className="v2-device-actions__seglabel" id={`${titleId}-loc`}>
-            Location
-          </span>
-          <span className="v2-device-actions__segctl">
-            <Segmented<string>
-              aria-labelledby={`${titleId}-loc`}
-              aria-describedby={doNotTrack || locationUnknown ? `${titleId}-lochint` : undefined}
-              value={doNotTrack ? undefined : locationMode}
-              disabled={busy || doNotTrack === true}
-              onChange={(v) => send(v === 'active' ? 'location-active' : 'location-passive')}
-              options={[
-                { value: 'active', label: 'Accurate' },
-                { value: 'passive', label: 'Battery-saver' },
-              ]}
-            />
-            {locationPending && !doNotTrack ? <span className="v2-device-actions__pending">Sent</span> : null}
-          </span>
-          {doNotTrack ? (
-            <p id={`${titleId}-lochint`} className="v2-device-actions__hint v2-device-actions__seghint">
-              {DO_NOT_TRACK_HINT}
-            </p>
-          ) : locationUnknown ? (
-            <p id={`${titleId}-lochint`} className="v2-device-actions__hint v2-device-actions__seghint">
-              The device doesn’t report its location mode; the last change was sent from this console.
             </p>
           ) : null}
         </div>

@@ -38,6 +38,7 @@ function deviceApi(path: string, init?: RequestInit): unknown {
   if (p === `${agent}/events`) return [{ id: 1, type: 'boot', ts: HOUR_AGO }];
   if (p === `${agent}/commands`) return post ? { id: 42 } : [];
   if (p === `${agent}/locations`) return [];
+  if (p === `${agent}/location-policy`) return { services: 'inherit', reporting: 'inherit', profileServices: 'on', profileReporting: 'passive', effectiveServices: 'on', effectiveReporting: 'passive', actualServices: true, actualReporting: 'passive' };
   return null;
 }
 
@@ -594,7 +595,7 @@ describe('useDevice()', () => {
     await settled();
   });
 
-  it('sendCommand() leaves the page’s own pending connection and location modes alone', async () => {
+  it('sendCommand() leaves the page’s own pending connection mode alone and uses the location policy card', async () => {
     // A `key` is how the page marks its own commands; an extension's command carrying one must not pass for them.
     const posing: (DeviceCommand & { key: string })[] = [
       { key: 'power-always', label: 'Posing power', request: { type: 'agent.setPowerMode', payload: '{"mode":"alwaysOn"}' } },
@@ -611,10 +612,10 @@ describe('useDevice()', () => {
     await within(panel()).findByRole('button', { name: 'View all activity' });
     expect(within(panel()).queryByText('Waiting for the device')).toBeNull();
     expect(within(panel()).queryByText('Sent')).toBeNull();
-    // The page's own location command does mark it, on the same configuration.
-    await waitFor(() => expect(within(panel()).getByRole('radio', { name: 'Accurate' }).hasAttribute('disabled')).toBe(false));
-    fireEvent.click(within(panel()).getByRole('radio', { name: 'Accurate' }));
-    expect(await within(panel()).findByText('Sent')).toBeTruthy();
+    expect(await within(panel()).findByRole('heading', { name: 'Location' })).toBeTruthy();
+    await settled();
+    expect(screen.getByRole('combobox', { name: 'Location reporting' })).toBeTruthy();
+    expect(within(panel()).queryByRole('radio', { name: 'Accurate' })).toBeNull();
     await settled();
   });
 

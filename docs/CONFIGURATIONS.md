@@ -90,6 +90,22 @@ device connects only while its screen is on or it's charging. The rest of the ti
 its next check-in, usually within 10 minutes, and Sync now says so. Set Always-on here for devices that must take
 commands at once.
 
+### Location on one device
+
+Open the device's **Control** tab and find **Location**. Each setting starts at **Use profile**.
+
+* **Location services** controls the Android switch. On and Off require Device Owner on Android 11 or
+  later. **User controlled** releases management without changing the current switch position.
+* **Location reporting** controls what the agent sends. **Off** stops reporting, **Last known** can
+  return an older position, and **GPS** requests a fresh fix. Reporting alone cannot enable Android
+  location services or grant permissions. Confirm the exception when enabling reporting over **Do not track**.
+
+Apply saves only this device's choices. Explicit settings survive profile edits and reassignment.
+Choose **Use profile** for one setting or **Reset** for both. Compare the profile and effective values
+with the last state reported by the phone. A disconnected phone applies changes after reconnecting.
+Once reporting is off on the server, subsequent check-ins cannot add coordinates, even from an older
+agent. Existing history is retained. Changes appear in the device event log.
+
 ### Enrollment
 
 **Setup Wi-Fi name (SSID)**, **Setup Wi-Fi password** and **Setup Wi-Fi security** are not sent to devices. The

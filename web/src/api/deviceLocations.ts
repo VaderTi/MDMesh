@@ -17,6 +17,37 @@ export interface LocationFix {
   recordedAt?: number;
 }
 
+export type LocationServicesPolicy = 'inherit' | 'on' | 'off' | 'user';
+export type LocationReportingPolicy = 'inherit' | 'off' | 'passive' | 'active';
+export type EffectiveLocationServicesPolicy = Exclude<LocationServicesPolicy, 'inherit'>;
+export type EffectiveLocationReportingPolicy = Exclude<LocationReportingPolicy, 'inherit'>;
+
+export interface DeviceLocationPolicy {
+  services: LocationServicesPolicy;
+  reporting: LocationReportingPolicy;
+  profileServices: 'on' | 'off' | 'user';
+  profileReporting: 'off' | 'passive' | 'active';
+  effectiveServices: EffectiveLocationServicesPolicy;
+  effectiveReporting: EffectiveLocationReportingPolicy;
+  actualServices?: boolean;
+  actualReporting?: string;
+}
+
+export type DeviceLocationPolicyUpdate = Pick<DeviceLocationPolicy, 'services' | 'reporting'> & { confirmTracking?: true };
+
+const locationPolicyPath = (number: number | string) => `/private/agent/v1/devices/${number}/location-policy`;
+
+export async function getDeviceLocationPolicy(number: number | string): Promise<DeviceLocationPolicy> {
+  return apiClient.get<DeviceLocationPolicy>(locationPolicyPath(number));
+}
+
+export async function updateDeviceLocationPolicy(
+  number: number | string,
+  update: DeviceLocationPolicyUpdate,
+): Promise<DeviceLocationPolicy> {
+  return apiClient.put<DeviceLocationPolicy>(locationPolicyPath(number), update);
+}
+
 export async function listLocations(
   deviceId: number | string,
   since = 0,

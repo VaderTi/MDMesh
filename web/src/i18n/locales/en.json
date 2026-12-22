@@ -333,6 +333,66 @@
   "device.locationAccess.update": {
     "defaultMessage": "Update the agent and scan again"
   },
+  "device.locationPolicy.active": {
+    "defaultMessage": "GPS (fresh fix)"
+  },
+  "device.locationPolicy.actual": {
+    "defaultMessage": "On device: services {services}; reporting {reporting}."
+  },
+  "device.locationPolicy.apply": {
+    "defaultMessage": "Apply"
+  },
+  "device.locationPolicy.confirmTracking": {
+    "defaultMessage": "This will allow MDMesh to collect location. Apply this reporting policy?"
+  },
+  "device.locationPolicy.doNotTrackEffective": {
+    "defaultMessage": "Do not track is effective. The server discards location reports from older agents."
+  },
+  "device.locationPolicy.effective": {
+    "defaultMessage": "Effective: services {services}; reporting {reporting}."
+  },
+  "device.locationPolicy.historyStopped": {
+    "defaultMessage": "Location reporting is effectively off for this device. Existing points may have been reported before this policy took effect."
+  },
+  "device.locationPolicy.inherit": {
+    "defaultMessage": "Use profile"
+  },
+  "device.locationPolicy.loading": {
+    "defaultMessage": "Loading location policy…"
+  },
+  "device.locationPolicy.off": {
+    "defaultMessage": "Off"
+  },
+  "device.locationPolicy.on": {
+    "defaultMessage": "On"
+  },
+  "device.locationPolicy.passive": {
+    "defaultMessage": "Last known (passive)"
+  },
+  "device.locationPolicy.profile": {
+    "defaultMessage": "Profile: services {services}; reporting {reporting}."
+  },
+  "device.locationPolicy.refresh": {
+    "defaultMessage": "Refresh actual state"
+  },
+  "device.locationPolicy.reporting": {
+    "defaultMessage": "Location reporting"
+  },
+  "device.locationPolicy.reset": {
+    "defaultMessage": "Reset"
+  },
+  "device.locationPolicy.saved": {
+    "defaultMessage": "Location policy saved"
+  },
+  "device.locationPolicy.services": {
+    "defaultMessage": "Location services"
+  },
+  "device.locationPolicy.title": {
+    "defaultMessage": "Location"
+  },
+  "device.locationPolicy.user": {
+    "defaultMessage": "User controlled"
+  },
   "device.permissions.access": {
     "defaultMessage": "On device"
   },

@@ -158,6 +158,9 @@ public interface DeviceMapper {
             "WHERE deviceId = ANY(" + IDS + ") ORDER BY deviceId, applicationId, permission")
     List<DeviceAppPermission> getDeviceAppPermissions(@Param("ids") Integer[] ids);
 
+    @Select("SELECT deviceId, services, reporting FROM device_location_policy WHERE deviceId = ANY(" + IDS + ")")
+    List<DeviceLocationPolicy> getDeviceLocationPolicies(@Param("ids") Integer[] ids);
+
     @Delete("DELETE FROM deviceAppPermissions WHERE deviceId = #{deviceId} AND applicationId = #{applicationId} " +
             "AND packageName = #{packageName} AND permission = #{permission}")
     int deleteDeviceAppPermission(DeviceAppPermission rule);

@@ -509,6 +509,10 @@ The first report is available after **Devices → Permissions → Scan now**.
 
 ### Unreleased
 
+Upgrade the server and console together for per-device location controls. The database migration
+runs on startup. Existing devices inherit both settings without any action. Update the Android agent
+to protocol 1.27 to see the last reported switch position and reporting mode after check-in.
+
 <details>
 <summary>The next release's notes. Open them when you update to it or to one of its release candidates.</summary>
 

@@ -124,6 +124,9 @@ public class AgentKioskEnterImageUrlTest {
                 return c;
             }
             @Override public List<ManagedAppPermission> getManagedAppPermissions(Integer id) { return null; }
+            @Override public List<com.hmdm.persistence.domain.DeviceLocationPolicy> getDeviceLocationPolicies(Integer[] ids) {
+                return Collections.emptyList();
+            }
             @Override public List<DeviceAppPermission> getDeviceAppPermissions(Integer id) { return Collections.emptyList(); }
             @Override public List<Application> getPlainConfigurationAppsOptimized(Integer id) { return new ArrayList<>(); }
         };

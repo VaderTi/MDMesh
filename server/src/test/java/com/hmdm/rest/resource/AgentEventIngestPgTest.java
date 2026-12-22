@@ -286,7 +286,7 @@ public class AgentEventIngestPgTest {
 
     /** The device-sent state strings AgentResource has a storage rule for (storable, validRevision). */
     private static final Set<String> STATE_STRINGS_WITH_A_RULE = new HashSet<>(
-            Arrays.asList("androidRelease", "agentVersion", "powerMode", "appliedConfigRevision"));
+            Arrays.asList("androidRelease", "agentVersion", "powerMode", "appliedConfigRevision", "locationReportingMode"));
 
     /** The device_state column's length, as the changelog left it. */
     private static int columnLength(String column) throws Exception {
@@ -417,7 +417,7 @@ public class AgentEventIngestPgTest {
                     STATE_STRINGS_WITH_A_RULE.contains(f.getName()));
             int max = columnLength(f.getName());
             // 'a' is a hex digit, so a full-length value is a well-formed revision too.
-            String longest = new String(new char[max]).replace('\0', 'a');
+            String longest = "locationReportingMode".equals(f.getName()) ? "passive" : new String(new char[max]).replace('\0', 'a');
             assertEquals(f.getName() + " fits its column", longest, storedState(f, longest));
             assertNull(f.getName() + " one too long", storedState(f, longest + "a"));
             assertNull(f.getName() + " with a NUL", storedState(f, "a\0a"));

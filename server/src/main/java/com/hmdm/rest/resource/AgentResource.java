@@ -505,6 +505,11 @@ public class AgentResource {
             row.setLastBootAt(s.getLastBootAt());
             row.setAgentVersion(agentVersion);
             row.setPowerMode(storable("Device " + deviceNumber, "powerMode", s.getPowerMode(), MAX_POWER_MODE_CHARS));
+            row.setLocationServicesEnabled(s.getLocationServicesEnabled());
+            String reporting = s.getLocationReportingMode();
+            if ("off".equals(reporting) || "passive".equals(reporting) || "active".equals(reporting)) {
+                row.setLocationReportingMode(reporting);
+            }
             row.setAppliedConfigRevision(appliedRevision);
             row.setAppliedConfigAt(null);
             // The server (not the device) knows the public IP — inject it into the census JSON.
@@ -669,6 +674,13 @@ public class AgentResource {
         }
         List<com.hmdm.rest.json.agent.AgentCommand> commands = new ArrayList<>();
         for (AgentCommand stored : pending) {
+            if ("device.locationMode".equals(stored.getType())) {
+                com.hmdm.persistence.domain.DeviceLocationPolicy policy = unsecureDAO.getDeviceLocationPolicy(device.getId());
+                if (policy != null && !"inherit".equals(policy.getReporting())) {
+                    refuse(deviceNumber, stored, "Location reporting is managed by the device policy", now);
+                    continue;
+                }
+            }
             if (UserAppOperations.misdirected(stored.getType(), stored.getPayload(), stored.getRequiresCapability())) {
                 refuse(deviceNumber, stored, "A user-targeted change requires the Users action", now);
                 continue;
@@ -1085,13 +1097,16 @@ public class AgentResource {
      * telemetry before it is stored (and so never reaches the breadcrumb trail). Looked up only when a fix is present.
      */
     private void dropLocationWhenNotTracked(Device device, JsonNode tel) {
-        if (tel == null || !tel.path("dynamic").isObject() || !tel.path("dynamic").has("location")
-                || device.getConfigurationId() == null) {
+        if (tel == null || !tel.path("dynamic").isObject() || !tel.path("dynamic").has("location")) {
             return;
         }
         try {
-            Configuration cfg = unsecureDAO.getConfigurationById(device.getConfigurationId());
-            if (DesiredConfigBuilder.isDoNotTrack(cfg)) {
+            Configuration cfg = device.getConfigurationId() == null ? null
+                    : unsecureDAO.getConfigurationById(device.getConfigurationId());
+            com.hmdm.persistence.domain.DeviceLocationPolicy override = unsecureDAO.getDeviceLocationPolicy(device.getId());
+            // Preserve legacy devices without a profile unless reporting was explicitly disabled.
+            if (cfg == null ? override != null && "off".equals(override.getReporting())
+                    : "off".equals(DesiredConfigBuilder.effectiveReporting(cfg, override))) {
                 ((com.fasterxml.jackson.databind.node.ObjectNode) tel.path("dynamic")).remove("location");
             }
         } catch (Exception e) {

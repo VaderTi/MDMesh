@@ -15,6 +15,8 @@ public class DeviceState implements Serializable {
     private Long updatedAt;
     private String agentVersion;
     private String powerMode;
+    private Boolean locationServicesEnabled;
+    private String locationReportingMode;
     private String telemetry;
     /** Last complete inventory, its receipt time and local console names. Read via the scoped Android users route. */
     @com.fasterxml.jackson.annotation.JsonIgnore @lombok.Getter @lombok.Setter
@@ -73,6 +75,10 @@ public class DeviceState implements Serializable {
     public void setAgentVersion(String v) { this.agentVersion = v; }
     public String getPowerMode() { return powerMode; }
     public void setPowerMode(String v) { this.powerMode = v; }
+    public Boolean getLocationServicesEnabled() { return locationServicesEnabled; }
+    public void setLocationServicesEnabled(Boolean v) { this.locationServicesEnabled = v; }
+    public String getLocationReportingMode() { return locationReportingMode; }
+    public void setLocationReportingMode(String v) { this.locationReportingMode = v; }
     public String getTelemetry() { return telemetry; }
     public Long getTelemetryAt() { return telemetryAt; }
     public void setTelemetryAt(Long v) { this.telemetryAt = v; }

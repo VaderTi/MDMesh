@@ -6,6 +6,7 @@ import com.hmdm.extension.DesiredConfigContributor;
 import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.Configuration;
 import com.hmdm.persistence.domain.DeviceAppPermission;
+import com.hmdm.persistence.domain.DeviceLocationPolicy;
 import com.hmdm.persistence.domain.IconSize;
 import com.hmdm.persistence.domain.ManagedAppPermission;
 import com.hmdm.persistence.domain.RequestUpdatesType;
@@ -28,6 +29,40 @@ import java.util.Set;
 import static org.junit.Assert.*;
 
 public class DesiredConfigBuilderTest {
+
+    @Test public void location_choices_are_independent_and_do_not_mutate_shared_policy() {
+        Configuration cfg = kioskConfig();
+        cfg.setLocationServices(false);
+        cfg.setRequestUpdates(RequestUpdatesType.DONOTTRACK);
+        DesiredConfigBuilder builder = DesiredConfigBuilder.prepare(cfg, null, null);
+        DesiredConfig original = builder.forDevice(Collections.emptyList());
+        DeviceLocationPolicy pin = new DeviceLocationPolicy();
+        for (String service : Arrays.asList("on", "off", "user", "inherit")) {
+            for (String mode : Arrays.asList("active", "passive", "off", "inherit")) {
+                pin.setServices(service);
+                pin.setReporting(mode);
+                DesiredConfig doc = builder.forDevice(Collections.emptyList(), pin);
+                String resolved = "inherit".equals(mode) ? "off" : mode;
+                assertEquals(resolved, doc.getLocation().getMode());
+                assertEquals(resolved, DesiredConfigBuilder.effectiveReporting(cfg, pin));
+                Boolean expected = "user".equals(service) ? null : Boolean.valueOf("on".equals(service));
+                assertEquals(expected, doc.getPolicies().get("locationServices"));
+                assertEquals(!"user".equals(service), doc.getPolicies().containsKey("locationServices"));
+                assertEquals(DesiredConfigBuilder.revision(doc), doc.getRevision());
+                assertEquals(Boolean.FALSE.equals(expected) && "off".equals(resolved),
+                        original.getRevision().equals(doc.getRevision()));
+            }
+        }
+        assertEquals("off", original.getLocation().getMode());
+        assertEquals(Boolean.FALSE, original.getPolicies().get("locationServices"));
+        cfg.setLocationServices(true);
+        cfg.setRequestUpdates(RequestUpdatesType.GPS);
+        assertEquals("active", DesiredConfigBuilder.effectiveReporting(cfg, pin));
+        assertEquals("on", DesiredConfigBuilder.effectiveServices(cfg, pin));
+        pin.setReporting("off");
+        assertEquals("off", DesiredConfigBuilder.effectiveReporting(cfg, pin));
+        assertEquals("active", DesiredConfigBuilder.profileReporting(cfg));
+    }
 
     @Test public void uninstall_requires_new_explicit_action() {
         DesiredConfig d = build(kioskConfig(), Arrays.asList(

@@ -6,6 +6,7 @@ import com.hmdm.extension.DesiredConfigContributor;
 import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.Configuration;
 import com.hmdm.persistence.domain.DeviceAppPermission;
+import com.hmdm.persistence.domain.DeviceLocationPolicy;
 import com.hmdm.persistence.domain.RequestUpdatesType;
 import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.rest.json.agent.DesiredConnectivity;
@@ -112,11 +113,49 @@ public final class DesiredConfigBuilder {
 
     /** The shared document is read-only. A device's rules must never change another device's revision. */
     public DesiredConfig forDevice(List<DeviceAppPermission> overrides) {
-        if (overrides.isEmpty()) return base;
+        return forDevice(overrides, null);
+    }
+
+    public DesiredConfig forDevice(List<DeviceAppPermission> overrides, DeviceLocationPolicy location) {
+        if (overrides.isEmpty() && location == null) return base;
         DesiredConfig doc = PLAIN.convertValue(base, DesiredConfig.class);
-        doc.setAppPermissions(overlay(base.getAppPermissions(), installed, overrides));
+        if (!overrides.isEmpty()) doc.setAppPermissions(overlay(base.getAppPermissions(), installed, overrides));
+        if (location != null) {
+            String services = resolveServices(base.getPolicies().get("locationServices"), location);
+            if ("user".equals(services)) doc.getPolicies().remove("locationServices");
+            else doc.getPolicies().put("locationServices", "on".equals(services));
+            doc.getLocation().setMode(resolveReporting(base.getLocation().getMode(), location));
+        }
         doc.setRevision(revision(doc));
         return doc;
+    }
+
+    public static String profileServices(Configuration cfg) {
+        return effectiveServices(cfg, null);
+    }
+
+    public static String effectiveServices(Configuration cfg, DeviceLocationPolicy policy) {
+        return resolveServices(cfg == null ? null : cfg.getLocationServices(), policy);
+    }
+
+    private static String resolveServices(Boolean configured, DeviceLocationPolicy policy) {
+        String choice = policy == null ? null : policy.getServices();
+        if ("on".equals(choice) || "off".equals(choice) || "user".equals(choice)) return choice;
+        return configured == null ? "user" : configured ? "on" : "off";
+    }
+
+    public static String profileReporting(Configuration cfg) {
+        return cfg == null ? "off" : locationMode(cfg.getRequestUpdates());
+    }
+
+    public static String effectiveReporting(Configuration cfg, DeviceLocationPolicy policy) {
+        return resolveReporting(profileReporting(cfg), policy);
+    }
+
+    private static String resolveReporting(String configured, DeviceLocationPolicy policy) {
+        String choice = policy == null ? null : policy.getReporting();
+        if (choice == null || "inherit".equals(choice)) return configured;
+        return "active".equals(choice) || "passive".equals(choice) ? choice : "off";
     }
 
     /** Capability filtering must leave the full document available to status and permission checks. */

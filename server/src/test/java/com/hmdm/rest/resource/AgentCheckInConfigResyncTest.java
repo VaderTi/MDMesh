@@ -69,6 +69,10 @@ public class AgentCheckInConfigResyncTest {
             assertEquals(true, inSnapshot);
             return device.getId().equals(id) ? device : null;
         }
+        com.hmdm.persistence.domain.DeviceLocationPolicy location;
+        @Override public List<com.hmdm.persistence.domain.DeviceLocationPolicy> getDeviceLocationPolicies(Integer[] ids) {
+            return location == null ? Collections.emptyList() : Collections.singletonList(location);
+        }
         @Override public List<DeviceAppPermission> getDeviceAppPermissions(Integer id) {
             assertEquals(true, inSnapshot);
             assertEquals(device.getId(), id);
@@ -1083,6 +1087,24 @@ public class AgentCheckInConfigResyncTest {
         String telemetry = commandDAO.getState(NUMBER).getTelemetry();
         assertEquals("the rest of the telemetry is kept", true, telemetry.contains("\"batteryPct\":50"));
         assertEquals("no location in the stored telemetry", false, telemetry.contains("\"location\""));
+    }
+
+    @Test
+    public void location_override_controls_both_telemetry_and_history_until_reset() throws Exception {
+        unsecureDAO.configuration.setRequestUpdates(com.hmdm.persistence.domain.RequestUpdatesType.DONOTTRACK);
+        unsecureDAO.location = new com.hmdm.persistence.domain.DeviceLocationPolicy();
+        unsecureDAO.location.setReporting("passive");
+        checkInWithLocation(CAPS);
+        assertEquals(1, commandDAO.locations.size());
+        assertEquals(true, commandDAO.getState(NUMBER).getTelemetry().contains("\"location\""));
+        unsecureDAO.configuration.setRequestUpdates(com.hmdm.persistence.domain.RequestUpdatesType.GPS);
+        unsecureDAO.location.setReporting("off");
+        checkInWithLocation(CAPS);
+        assertEquals(1, commandDAO.locations.size());
+        assertEquals(false, commandDAO.getState(NUMBER).getTelemetry().contains("\"location\""));
+        unsecureDAO.location = null;
+        checkInWithLocation(CAPS);
+        assertEquals(2, commandDAO.locations.size());
     }
 
     @Test

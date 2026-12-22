@@ -111,7 +111,9 @@ agents use both colours as sent.
 - **1.4 (v0.3.4):**
   - **Do not track** (`requestUpdates = DONOTTRACK`, the column default) is sent as location mode `off`, and the
     agent reads no location. Older agents treat `off` as passive, so the server also drops location from check-ins
-    of devices on a Do-not-track configuration.
+    when the effective reporting mode is off. The server resolves each device's services and reporting
+    overrides independently before computing the desired revision and uses the same reporting rule
+    for telemetry and location history.
   - **`wifiRadio`** switches the radio; `wifi` still only locks the Wi-Fi settings. See below.
   - **`kioskLockVolume`** blocks volume in kiosk (`DISALLOW_ADJUST_VOLUME`). Android mutes the device along with it,
     so it's a separate opt-in. `kioskLockButtons` blocks only the power menu.

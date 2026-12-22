@@ -3607,4 +3607,22 @@
         </rollback>
     </changeSet>
 
+    <changeSet id="26.12.22-device-location-policy" author="mdmesh" context="common">
+        <comment>Per-device location policy overrides.</comment>
+        <sql>CREATE TABLE device_location_policy (
+            deviceId INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+            services VARCHAR(16) NOT NULL CHECK (services IN ('inherit','on','off','user')),
+            reporting VARCHAR(16) NOT NULL CHECK (reporting IN ('inherit','off','passive','active')),
+            updatedAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );</sql>
+        <rollback>DROP TABLE device_location_policy;</rollback>
+    </changeSet>
+
+    <changeSet id="26.12.22-device-location-observations" author="mdmesh" context="common">
+        <comment>Device-reported location settings. Missing observations remain unknown.</comment>
+        <sql>ALTER TABLE device_state ADD COLUMN locationServicesEnabled BOOLEAN,
+            ADD COLUMN locationReportingMode VARCHAR(7);</sql>
+        <rollback>ALTER TABLE device_state DROP COLUMN locationServicesEnabled, DROP COLUMN locationReportingMode;</rollback>
+    </changeSet>
+
 </databaseChangeLog>

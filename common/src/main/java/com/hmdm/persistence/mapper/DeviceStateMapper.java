@@ -15,10 +15,12 @@ public interface DeviceStateMapper {
 
     @Insert({"INSERT INTO device_state " +
             "(deviceNumber, battery, charging, locked, kioskActive, androidRelease, lastBootAt, updatedAt, agentVersion, powerMode, telemetry, telemetryAt, " +
+            "locationServicesEnabled, locationReportingMode, " +
             "androidUsers, androidUsersAt, androidUsersComplete, reportedImeis, appliedConfigRevision, appliedConfigAt) " +
             "VALUES (#{deviceNumber}, #{battery}, #{charging}, #{locked}, #{kioskActive}, " +
             "#{androidRelease}, #{lastBootAt}, #{updatedAt}, #{agentVersion}, #{powerMode}, #{telemetry}, " +
             "CASE WHEN CAST(#{telemetry} AS TEXT) IS NULL THEN NULL ELSE CAST(#{updatedAt} AS BIGINT) END, " +
+            "#{locationServicesEnabled}, #{locationReportingMode}, " +
             "CAST(#{androidUsers} AS jsonb), #{androidUsersAt}, #{androidUsersComplete}, " +
             "#{reportedImeis,jdbcType=ARRAY,typeHandler=org.apache.ibatis.type.ArrayTypeHandler}, #{appliedConfigRevision}, #{appliedConfigAt}) " +
             "ON CONFLICT (deviceNumber) DO UPDATE SET " +
@@ -26,6 +28,7 @@ public interface DeviceStateMapper {
             "kioskActive = EXCLUDED.kioskActive, androidRelease = EXCLUDED.androidRelease, " +
             "lastBootAt = EXCLUDED.lastBootAt, updatedAt = EXCLUDED.updatedAt, " +
             "agentVersion = EXCLUDED.agentVersion, powerMode = EXCLUDED.powerMode, " +
+            "locationServicesEnabled = EXCLUDED.locationServicesEnabled, locationReportingMode = EXCLUDED.locationReportingMode, " +
             // No telemetry (the agent's snapshot failed, or it was too big to store) says nothing new: keep the last
             // one and when it was reported. A row an older server wrote has telemetry but no telemetryAt; its telemetry
             // came with its last check-in. IMEIs are kept only when the check-in brought neither telemetry nor IMEIs.
@@ -113,7 +116,8 @@ public interface DeviceStateMapper {
     void discardUserPermissions(@Param("number") String number, @Param("serial") int serial, @Param("pkg") String pkg,
                                 @Param("id") int id);
 
-    @Select({"SELECT deviceNumber, battery, charging, locked, kioskActive, androidRelease, lastBootAt, updatedAt, agentVersion, powerMode, telemetry, telemetryAt, appliedConfigRevision, appliedConfigAt, configAgentVersion, appsRevision, kioskGeneration, kioskReturnGeneration, " +
+    @Select({"SELECT locationServicesEnabled, locationReportingMode, " +
+            "deviceNumber, battery, charging, locked, kioskActive, androidRelease, lastBootAt, updatedAt, agentVersion, powerMode, telemetry, telemetryAt, appliedConfigRevision, appliedConfigAt, configAgentVersion, appsRevision, kioskGeneration, kioskReturnGeneration, " +
             "androidUsers::text AS androidUsers, androidUsersAt, androidUsersComplete, androidUserAliases::text AS androidUserAliases " +
             "FROM device_state WHERE deviceNumber = #{deviceNumber}"})
     DeviceState findByDeviceNumber(@Param("deviceNumber") String deviceNumber);

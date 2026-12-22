@@ -73,6 +73,8 @@ public class AgentDeviceAccessTest {
 
     private final Map<String, Device> devices = new HashMap<>();
     private final List<String> sideEffects = new ArrayList<>();
+    private final Map<String, com.hmdm.persistence.domain.DeviceLocationPolicy> locationOverrides = new HashMap<>();
+    private final List<String> locationSaves = new ArrayList<>();
     private boolean allDevices;
     private boolean active;
     private boolean activeCanary;
@@ -166,6 +168,9 @@ public class AgentDeviceAccessTest {
                 return Collections.emptyList();
             }
             @Override public List<Application> getPlainConfigurationAppsOptimized(Integer id) { return new ArrayList<>(apps); }
+            @Override public List<com.hmdm.persistence.domain.DeviceLocationPolicy> getDeviceLocationPolicies(Integer[] ids) {
+                return Collections.emptyList();
+            }
             @Override public List<DeviceAppPermission> getDeviceAppPermissionsForDevices(Integer[] ids) {
                 List<Integer> requested = Arrays.asList(ids);
                 overrideReads.add(requested);
@@ -347,6 +352,16 @@ public class AgentDeviceAccessTest {
         deps.put(InstallHashes.class, new InstallHashes(null, unsecureDAO));
         deps.put(String.class, "https://mdm.example.com");
         resource = construct(AgentAdminResource.class, deps);
+        java.lang.reflect.Field lp = AgentAdminResource.class.getDeclaredField("locationPolicyDAO");
+        lp.setAccessible(true);
+        lp.set(resource, new com.hmdm.persistence.DeviceLocationPolicyDAO(null) {
+            @Override public com.hmdm.persistence.domain.DeviceLocationPolicy get(String number) { return locationOverrides.get(number); }
+            @Override public void save(String number, String services, String reporting, String actor) {
+                locationSaves.add(number + ":" + services + ":" + reporting + ":" + actor);
+                com.hmdm.persistence.domain.DeviceLocationPolicy p = new com.hmdm.persistence.domain.DeviceLocationPolicy();
+                p.setServices(services); p.setReporting(reporting); locationOverrides.put(number, p);
+            }
+        });
         rollouts = construct(RolloutResource.class, deps);
 
         login(false);
@@ -476,6 +491,26 @@ public class AgentDeviceAccessTest {
         routes.put("forceSync", () -> resource.forceSync(number));
         routes.put("retryConfig", () -> resource.retryConfig(number));
         return routes;
+    }
+
+    @Test
+    public void locationPolicyRequiresConfirmationAndCanBeChangedOnlyForAccessibleDevices() {
+        AgentAdminResource.LocationPolicyRequest req = new AgentAdminResource.LocationPolicyRequest();
+        req.services = "inherit"; req.reporting = "active";
+        assertNotEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(HIDDEN, req).getStatus());
+        assertTrue(locationSaves.isEmpty());
+        assertNotEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(VISIBLE, req).getStatus());
+        assertTrue(locationSaves.isEmpty());
+        req.confirmTracking = true;
+        assertEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(VISIBLE, req).getStatus());
+        assertEquals(1, locationSaves.size());
+        assertTrue(locationSaves.get(0).contains(":inherit:active:"));
+        assertTrue(sideEffects.contains("wake " + VISIBLE));
+
+        AgentCommand legacy = new AgentCommand();
+        legacy.setType("device.locationMode");
+        assertNotEquals(Response.ResponseStatus.OK, resource.queueCommand(VISIBLE, legacy).getStatus());
+        assertEquals("legacy location command did not enqueue", 0, inserted.size());
     }
 
     @Test

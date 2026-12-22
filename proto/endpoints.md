@@ -91,6 +91,12 @@ trying:
 
 ## POST /checkin
 
+From 1.27, optional `state.locationServicesEnabled` (boolean) and `state.locationReportingMode`
+(`off`, `passive`, `active`) describe the last observed Android switch and agent mode. Missing or null
+values mean unknown. These observations never authorize storing coordinates. The server combines the
+assigned configuration and device choices before generating `config.apply`. The existing
+`policies.locationServices` and `location.mode` fields carry the result.
+
 Authenticated by `Authorization: Bearer <deviceSecret>` (the secret from `/enroll`); the
 server verifies it against the stored hash for `deviceId` **before any state change** and
 rejects mismatches with `error.agent.unauthorized` (a body without `deviceId` gets `error.agent.device.unknown`). Posts the current capability matrix +
@@ -276,6 +282,18 @@ The Android agent sends at most 512 changed outcomes per check-in and keeps the 
 Retry if the check-in fails or `permissionOutcomesAccepted` is false (a command result or concurrent update
 is pending). A true or missing flag consumes the update. Stale and invalid readings are discarded. Older
 servers can keep displaying the original result until the next configuration delivery.
+
+### Device location policy (console)
+
+`GET /private/agent/v1/devices/{number}/location-policy` requires access to the device. It returns the saved
+`services` and `reporting` choices, `profileServices`, `profileReporting`, `effectiveServices` and
+`effectiveReporting`. Optional `actualServices` (boolean) and `actualReporting` come from the last state report.
+Missing values mean unknown.
+
+`PUT` on the same path requires device editing rights. Send both `services` (inherit, on, off, user)
+and `reporting` (inherit, off, passive, active). Setting passive or active over a profile with reporting
+off requires `confirmTracking: true`. The response has the same shape as GET. Saving both as inherit
+restores the profile. The agent receives the resolved values through the existing `config.apply` command.
 
 ## POST /config-progress
 

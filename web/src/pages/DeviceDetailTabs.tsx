@@ -4,7 +4,6 @@ import type { CommandHistoryItem } from '../api/commands';
 import type { DeviceEvent } from '../api/events';
 import type { LocationFix } from '../api/deviceLocations';
 import type { TelemetrySnapshot } from '../api/telemetry';
-import { DO_NOT_TRACK_HINT } from '../api/locationTracking';
 import { fmtDateTime } from '../ui/format';
 import {
   ActivityList,
@@ -488,8 +487,10 @@ export function LocationTab({
       {error ? <ErrorState thing="the location history" detail={error} onRetry={onRefresh} retrying={refreshing} /> : null}
       {doNotTrack ? (
         <Callout tone="info" icon={<IconInfo />}>
-          {DO_NOT_TRACK_HINT}
-          {fixes && fixes.length > 0 ? ' The fixes below were reported before tracking was turned off.' : ''}
+          <FormattedMessage
+            id="device.locationPolicy.historyStopped"
+            defaultMessage="Location reporting is effectively off for this device. Existing points may have been reported before this policy took effect."
+          />
         </Callout>
       ) : null}
       {!fixes && !error ? (

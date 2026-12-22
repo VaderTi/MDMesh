@@ -29,7 +29,14 @@
         }
       }
     },
-    "state": { "type": "object", "additionalProperties": true, "description": "Compact device-state snapshot (AgentDeviceStateDto): battery, charging, locked, kioskActive, androidRelease, lastBootAt, and optional fields such as agentVersion and powerMode." },
+    "state": {
+      "type": "object", "additionalProperties": true,
+      "description": "Compact device-state snapshot (AgentDeviceStateDto). Location observations are optional since 1.27.",
+      "properties": {
+        "locationServicesEnabled": { "type": ["boolean", "null"] },
+        "locationReportingMode": { "enum": ["off", "passive", "active", null] }
+      }
+    },
     "telemetry": {
       "type": "object", "additionalProperties": true,
       "description": "Full device census (TelemetrySnapshot); supersedes state.",

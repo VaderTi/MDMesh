@@ -18,10 +18,13 @@ import com.hmdm.persistence.DeviceGoneException;
 import com.hmdm.persistence.AgentCommandDAO;
 import com.hmdm.persistence.AgentEnrollmentTokenDAO;
 import com.hmdm.persistence.DeviceDAO;
+import com.hmdm.persistence.DeviceLocationPolicyDAO;
 import com.hmdm.persistence.SqlErrors;
 import com.hmdm.persistence.UnsecureDAO;
 import com.hmdm.persistence.domain.AgentCommand;
 import com.hmdm.persistence.domain.AgentEnrollmentToken;
+import com.hmdm.persistence.domain.Configuration;
+import com.hmdm.persistence.domain.DeviceLocationPolicy;
 import com.hmdm.persistence.domain.Device;
 import com.hmdm.persistence.domain.DeviceAppPermission;
 import com.hmdm.rest.json.agent.EnrolledDeviceView;
@@ -56,6 +59,7 @@ import javax.inject.Singleton;
 import javax.ws.rs.Consumes;
 import javax.ws.rs.GET;
 import javax.ws.rs.POST;
+import javax.ws.rs.PUT;
 import javax.ws.rs.Path;
 import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
@@ -102,6 +106,7 @@ public class AgentAdminResource {
     private ConfigReconciler configReconciler;
     private InstallHashes installHashes;
     private KioskCommandImages kioskImages;
+    @Inject private DeviceLocationPolicyDAO locationPolicyDAO;
     @Inject private ApplicationDAO applicationDAO;
 
     /**
@@ -184,7 +189,7 @@ public class AgentAdminResource {
         // device into another customer's configuration.
         Integer configurationId = body == null ? null : body.getConfigurationId();
         if (configurationId != null) {
-            com.hmdm.persistence.domain.Configuration cfg = unsecureDAO.getConfigurationById(configurationId);
+            Configuration cfg = unsecureDAO.getConfigurationById(configurationId);
             if (cfg == null || cfg.getCustomerId() != customerId.get()) {
                 return Response.ERROR("error.configuration.not.found");
             }
@@ -357,6 +362,7 @@ public class AgentAdminResource {
             return deviceGone(deviceId, "queue command");
         }
         if (command == null) {
+            if ("device.locationMode".equals(type)) return Response.ERROR("error.locationPolicy.usePolicyEndpoint");
             if ("app.uninstall".equals(type) || "apps.permissions".equals(type)) return Response.ERROR(AndroidUsers.BUSY);
             logger.info("Agent command {} for device {} not queued: another install of the app (a check-in, a rollout or "
                     + "another console install) was queued at the same moment", type, deviceId);
@@ -436,7 +442,7 @@ public class AgentAdminResource {
             return (String) kiosk;
         }
         if (!com.hmdm.util.KioskExitPin.wantsConfiguredPin(type, payload)) return payload;
-        com.hmdm.persistence.domain.Configuration cfg = device.getConfigurationId() == null ? null
+        Configuration cfg = device.getConfigurationId() == null ? null
                 : unsecureDAO.getConfigurationById(device.getConfigurationId());
         if (cfg == null) throw new ConfiguredKioskUnavailable("error.agent.command.noConfiguration");
         return com.hmdm.util.KioskExitPin.withConfiguredPin(payload, cfg.getPassword());
@@ -455,6 +461,10 @@ public class AgentAdminResource {
      *  @throws DeviceGoneException the device was deleted meanwhile */
     private AgentCommand enqueue(Device device, String type, String payload, String requiresCapability,
                                  boolean configured, boolean androidUserApproved) {
+        if ("device.locationMode".equals(type)) {
+            DeviceLocationPolicy policy = locationPolicyDAO.get(device.getNumber());
+            if (policy != null && !"inherit".equals(policy.getReporting())) return null;
+        }
         AgentCommand command = new AgentCommand();
         command.setAndroidUserApproved(androidUserApproved);
         command.setDeviceNumber(device.getNumber());
@@ -680,6 +690,8 @@ public class AgentAdminResource {
         Map<Integer, List<DeviceAppPermission>> overrides = ids.length == 0 ? Collections.emptyMap()
                 : unsecureDAO.getDeviceAppPermissionsForDevices(ids).stream()
                         .collect(Collectors.groupingBy(DeviceAppPermission::getDeviceId));
+        Map<Integer, DeviceLocationPolicy> locations = unsecureDAO.getDeviceLocationPolicies(ids)
+                .stream().collect(Collectors.toMap(p -> p.getDeviceId(), p -> p));
         for (DeviceSyncRow row : rows) {
             Integer cfgId = row.getConfigurationId();
             ConfigSyncSummary s = out.computeIfAbsent(cfgId, id -> { ConfigSyncSummary x = new ConfigSyncSummary(); x.setConfigurationId(id); return x; });
@@ -694,7 +706,8 @@ public class AgentAdminResource {
                 baseByConfig.put(cfgId, configReconciler.summaryBase(cfgId));
             }
             DesiredConfigBuilder base = baseByConfig.get(cfgId);
-            DesiredConfig doc = base == null ? null : base.forDevice(overrides.getOrDefault(row.getDeviceId(), Collections.emptyList()));
+            DesiredConfig doc = base == null ? null : base.forDevice(
+                    overrides.getOrDefault(row.getDeviceId(), Collections.emptyList()), locations.get(row.getDeviceId()));
             Set<String> tokens = AgentCapabilityTokens.flatten(row.getCapabilitiesJson());
             // Per device: an agent without app permission support is compared with what it can apply.
             String current = ConfigReconciler.statusRevision(doc, tokens);
@@ -981,6 +994,80 @@ public class AgentAdminResource {
         }
         long sinceMillis = since == null ? 0L : since;
         return Response.OK(commandDAO.listLocations(deviceId, sinceMillis, 500));
+    }
+
+    @GET
+    @Path("/devices/{deviceId}/location-policy")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getLocationPolicy(@PathParam("deviceId") String deviceId) {
+        Device device = accessibleDevice(deviceId);
+        if (device == null) return Response.ERROR("error.agent.device.unknown");
+        DeviceLocationPolicy override = locationPolicyDAO.get(deviceId);
+        Configuration cfg = unsecureDAO.getConfigurationById(device.getConfigurationId());
+        return Response.OK(locationPolicyView(cfg, override, deviceId));
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = false)
+    public static class LocationPolicyRequest {
+        public String services;
+        public String reporting;
+        public Boolean confirmTracking;
+    }
+
+    @PUT
+    @Path("/devices/{deviceId}/location-policy")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response putLocationPolicy(@PathParam("deviceId") String deviceId, LocationPolicyRequest request) {
+        if (!canEditDevices("update location policy")) return Response.PERMISSION_DENIED();
+        Device device = accessibleDevice(deviceId);
+        if (device == null) return Response.ERROR("error.agent.device.unknown");
+        if (request == null || !java.util.Arrays.asList("inherit", "on", "off", "user").contains(request.services)
+                || !java.util.Arrays.asList("inherit", "off", "passive", "active").contains(request.reporting)) {
+            return Response.ERROR("error.locationPolicy.invalid");
+        }
+        Response saved = unsecureDAO.withLockedPolicy(deviceId, current -> {
+            if (current == null || !current.getId().equals(device.getId())
+                    || !java.util.Objects.equals(current.getCustomerId(), device.getCustomerId())) return Response.PERMISSION_DENIED();
+            if (AdminCommandPolicy.refusalFor(current) != null) return Response.ERROR(AdminCommandPolicy.WIPED);
+            Configuration cfg = unsecureDAO.getConfigurationById(current.getConfigurationId());
+            if (cfg == null) return Response.ERROR("error.notfound.object");
+            if (("active".equals(request.reporting) || "passive".equals(request.reporting))
+                    && DesiredConfigBuilder.isDoNotTrack(cfg) && !Boolean.TRUE.equals(request.confirmTracking)) {
+                return Response.ERROR("error.locationPolicy.confirmTracking");
+            }
+            Actor actor = Actor.current();
+            locationPolicyDAO.save(deviceId, request.services, request.reporting, actor.getOrigin() + "/" + actor.getUserId());
+            return Response.OK(locationPolicyView(cfg, locationPolicyDAO.get(deviceId), deviceId));
+        });
+        if (saved.getStatus() == Response.ResponseStatus.OK) {
+            configReconciler.retryNow(device, System.currentTimeMillis());
+            wakeHub.wake(deviceId, "commands");
+        }
+        return saved;
+    }
+
+    private Device accessibleDevice(String number) {
+        if (!SecurityContext.get().getCurrentCustomerId().isPresent()) return null;
+        Device d = unsecureDAO.getDeviceByNumber(number);
+        return d != null && deviceDAO.isAccessibleToUser(d) ? d : null;
+    }
+
+    private Map<String, Object> locationPolicyView(Configuration cfg,
+            DeviceLocationPolicy p, String number) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        String s = p == null ? "inherit" : p.getServices(), r = p == null ? "inherit" : p.getReporting();
+        m.put("services", s); m.put("reporting", r);
+        m.put("profileServices", DesiredConfigBuilder.profileServices(cfg));
+        m.put("profileReporting", DesiredConfigBuilder.profileReporting(cfg));
+        m.put("effectiveServices", DesiredConfigBuilder.effectiveServices(cfg, p));
+        m.put("effectiveReporting", DesiredConfigBuilder.effectiveReporting(cfg, p));
+        DeviceState state = commandDAO.getState(number);
+        if (state != null) {
+            if (state.getLocationServicesEnabled() != null) m.put("actualServices", state.getLocationServicesEnabled());
+            if (state.getLocationReportingMode() != null) m.put("actualReporting", state.getLocationReportingMode());
+        }
+        return m;
     }
 
     // =================================================================================================================

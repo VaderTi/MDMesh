@@ -41,6 +41,7 @@ function api(path: string, init?: RequestInit): unknown {
   if (p.startsWith('/private/fdroid/search')) return [];
   if (p.endsWith('/syncSummary')) return [{ configurationId: 3, total: 2, inSync: 2, outOfSync: 0, unsupported: 0, neverSeen: 0, deferred: 0 }];
   if (p.endsWith('/configStatus')) return { configurationId: 3, currentRevision: 'a', appliedRevision: 'a', inSync: true, supported: true };
+  if (/^\/private\/agent\/v1\/devices\/[^/]+\/location-policy$/.test(p)) return { services: 'inherit', reporting: 'inherit', profileServices: 'on', profileReporting: 'passive', effectiveServices: 'on', effectiveReporting: 'passive', actualServices: true, actualReporting: 'passive' };
   if (p.endsWith('/telemetry')) return { dynamic: { batteryLevel: 84, charging: true }, hardware: { model: 'TC52' }, identity: { serial: 'S1' } };
   if (p.endsWith('/state')) return { screenOn: true, locked: false, kioskActive: false };
   if (p.endsWith('/locations')) return LOCATIONS;

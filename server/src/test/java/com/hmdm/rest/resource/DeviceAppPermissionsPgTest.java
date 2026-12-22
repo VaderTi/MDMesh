@@ -155,8 +155,47 @@ public class DeviceAppPermissionsPgTest {
     }
 
     private AgentAdminResource admin() {
-        return new AgentAdminResource(null, DB.get(AgentCommandDAO.class), DB.get(UnsecureDAO.class),
-                DB.get(DeviceDAO.class), null, null, reconciler, null, null);
+        AgentAdminResource resource = new AgentAdminResource(null, DB.get(AgentCommandDAO.class), DB.get(UnsecureDAO.class),
+                DB.get(DeviceDAO.class), new AgentWakeHub(DB.get(AgentCommandDAO.class)) {
+                    @Override public void wake(String number, String kind) { }
+                }, null, reconciler, null, null);
+        try {
+            java.lang.reflect.Field field = AgentAdminResource.class.getDeclaredField("locationPolicyDAO");
+            field.setAccessible(true);
+            field.set(resource, DB.get(com.hmdm.persistence.DeviceLocationPolicyDAO.class));
+        } catch (Exception e) { throw new AssertionError(e); }
+        return resource;
+    }
+
+    @Test public void deviceLocationPolicyPersistsAuditsReconcilesAndStaysScoped() {
+        AgentAdminResource resource = admin();
+        assertEquals("off", document(a).getLocation().getMode()); // profile is Do Not Track
+        AgentAdminResource.LocationPolicyRequest enabled = new AgentAdminResource.LocationPolicyRequest();
+        enabled.services = "on";
+        enabled.reporting = "active";
+        assertNotEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(a, enabled).getStatus());
+        enabled.confirmTracking = true;
+        assertEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(a, enabled).getStatus());
+
+        com.hmdm.persistence.domain.DeviceLocationPolicy saved = DB.get(UnsecureDAO.class).getDeviceLocationPolicy(
+                DB.get(DeviceDAO.class).getAccessibleDeviceByNumber(a).getId());
+        assertNotNull(saved);
+        assertEquals("on", saved.getServices());
+        assertEquals("active", saved.getReporting());
+        assertEquals("active", document(a).getLocation().getMode());
+        assertEquals("off", document(b).getLocation().getMode());
+        assertTrue(DB.get(AgentCommandDAO.class).listEvents(a, 0, 100).stream()
+                .anyMatch(event -> "locationPolicyChanged".equals(event.getType())));
+
+        AgentAdminResource.LocationPolicyRequest inherited = new AgentAdminResource.LocationPolicyRequest();
+        inherited.services = "inherit";
+        inherited.reporting = "inherit";
+        assertEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(a, inherited).getStatus());
+        saved = DB.get(UnsecureDAO.class).getDeviceLocationPolicy(DB.get(DeviceDAO.class).getAccessibleDeviceByNumber(a).getId());
+        assertEquals("inherit", saved.getServices());
+        assertEquals("inherit", saved.getReporting());
+        assertEquals("off", document(a).getLocation().getMode());
+        assertEquals("off", document(b).getLocation().getMode());
     }
 
     private ConfigSyncSummary summary() {
