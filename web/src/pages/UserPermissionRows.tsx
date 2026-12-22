@@ -81,7 +81,7 @@ export function UserPermissionRows({ report, ownerPolicy, changes, editable, dis
             : outcome ? <Callout tone="alert">{intl.formatMessage(reasons[outcome.reason ?? ''] ?? reasons.failed)}</Callout> : null}
         </>;
       } },
-    { key: 'access', header: intl.formatMessage({ id: 'device.permissions.access', defaultMessage: 'On device' }),
+    { key: 'access', header: intl.formatMessage({ id: 'device.permissions.access', defaultMessage: 'Current access' }),
       className: 'v2-device-apps__name', cell: ({ members, location }) => <>
         {permissionAccess(intl, members[0], location ? members : undefined)}
         {members.map((p) => <div key={p.name} className="v2-device-meta">

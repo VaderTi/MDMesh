@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { defineMessages, useIntl, type NoMessageValues } from 'react-intl';
+import { defineMessages, FormattedMessage, useIntl, type NoMessageValues } from 'react-intl';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import {
   getDeviceByNumber,
@@ -33,6 +33,7 @@ import { fmtDateTime } from '../ui/format';
 import { paths } from '../routes';
 import {
   Breadcrumb,
+  CopyText,
   Button,
   Callout,
   Card,
@@ -1141,8 +1142,7 @@ export function DeviceDetailPage() {
     ...(tele || firstRound
       ? []
       : [{ key: 'storage', label: 'Storage', value: fmtStorage(teleNum(hw.totalStorageBytes), teleNum(dyn.freeStorageBytes)) }]),
-    { key: 'serial', label: 'Serial', value: teleStr(idn.serial) ?? device.serial ?? DASH, mono: true },
-    { key: 'imei', label: 'IMEI', value: teleStr(idn.imei) ?? device.imei ?? DASH, mono: true },
+
   ];
   // With telemetry, the Telemetry tab shows the IPs; a public IP only the server knows (none in the report) stays here.
   // Until the first report has come (or failed), whether there is telemetry isn't known: no row yet.
@@ -1239,6 +1239,7 @@ export function DeviceDetailPage() {
           />
         ),
         users: <DeviceUsers key={device.number} number={device.number} history={history} loaded={historyLoaded}
+          deviceName={device.description || device.number} configurationId={device.configurationId ?? undefined}
           canEdit={canEdit && !wiped} refresh={refresh} now={now} />,
         activity: (
           <ActivityTab events={events} eventsLoaded={eventsLoaded} commands={history} commandsLoaded={historyLoaded} now={now} />
@@ -1268,7 +1269,7 @@ export function DeviceDetailPage() {
 
   return (
     <DeviceProvider value={deviceValue}>
-      <Breadcrumb items={[{ label: 'Devices', to: paths.devices }, { label: device.number, mono: true }]} />
+      <Breadcrumb items={[{ label: 'Devices', to: paths.devices }, { label: docName }]} />
 
       {device.wipedAt != null ? (
         <Callout tone="info">
@@ -1310,16 +1311,7 @@ export function DeviceDetailPage() {
               canRename={canRename}
               onSaved={(desc) => setDevice((d) => (d ? { ...d, description: desc } : d))}
             />
-            <span className="v2-device-id__sub">
-              {/* The number is always here: the name above replaces it once the device has one. */}
-              {device.description ? (
-                <>
-                  <span className="v2-device-id__num">{device.number}</span>
-                  {subline ? <span aria-hidden="true"> · </span> : null}
-                </>
-              ) : null}
-              {subline}
-            </span>
+            <span className="v2-device-id__sub">{subline}</span>
           </div>
           {canEdit ? (
             <div ref={quickActionsRef} role="toolbar" aria-label="Quick actions" className="v2-device-id__actions">
@@ -1385,6 +1377,21 @@ export function DeviceDetailPage() {
         </div>
         <aside aria-label="Device" className="v2-card v2-card--pad-default v2-device-rail">
           <DeviceRailGroups />
+          <details className="v2-device-identifiers">
+            <summary><FormattedMessage id="device.identifiers.title" defaultMessage="Device identifiers" /></summary>
+            <dl>
+              {([
+                ['Device ID', device.number],
+                ['Serial', teleStr(idn.serial) ?? device.serial],
+                ['IMEI', teleStr(idn.imei) ?? device.imei],
+              ] as const).map(([label, value]) => value ? (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd><CopyText aria-label={label} value={value} /></dd>
+                </div>
+              ) : null)}
+            </dl>
+          </details>
           {loc ? (
             <a
               className="v2-device-maps"

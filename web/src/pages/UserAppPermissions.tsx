@@ -39,7 +39,7 @@ export function UserAppPermissions({ number, serial, name, app, now, command, sa
   });
   const inFlight = command && ['pending', 'accepted', 'delivered'].includes(command.status);
   const failed = command && ['unsupported', 'failed', 'expired'].includes(command.status);
-  const status = command && commandStatus(command.status);
+  const status = command && commandStatus(command.status, intl);
   const completed = command && !inFlight ? command.id : undefined;
 
   // Scans and permission updates do not advance the installed-app inventory timestamp.

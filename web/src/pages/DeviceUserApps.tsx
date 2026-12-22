@@ -15,10 +15,10 @@ import { UserAppPolicyDialog } from './UserAppPolicy';
 import { UserAppPermissions } from './UserAppPermissions';
 
 type Props = {
-  number: string; user: Report; name: string; saved: boolean;
-  now: number; permissionCommands: CommandHistoryItem[];
+  number: string; deviceName?: string; configurationId?: number; user: Report; name: string; saved: boolean;
+  now: number; otherUsers: { serialNumber: number; name: string }[]; last?: CommandHistoryItem; permissionCommands: CommandHistoryItem[];
   management?: {
-    sources: Source[]; pending: boolean; last?: CommandHistoryItem; saved: (command?: CommandHistoryItem) => void;
+    sources: Source[]; pending: boolean; saved: (command?: CommandHistoryItem) => void;
   };
 };
 
@@ -28,20 +28,36 @@ export function UserApps(props: Props) {
   const [open, setOpen] = useState(false);
   return <>
     <Button size="sm" icon={<IconApps />} aria-haspopup="dialog" onClick={() => setOpen(true)}
-      aria-label={intl.formatMessage({ id: 'device.users.apps.view',
-        defaultMessage: 'View {count, plural, one {# app} other {# apps}} for {user}, serial {serial}' },
+      aria-label={intl.formatMessage({ id: 'device.users.apps.buttonForUser',
+        defaultMessage: 'Apps ({count, number}) for {user}, serial {serial}' },
         { count: user.appCount, user: name, serial: String(user.serialNumber) })}>
-      {intl.formatNumber(user.appCount)}
+      <FormattedMessage id="device.users.apps.button" defaultMessage="Apps ({count, number})" values={{ count: user.appCount }} />
     </Button>
     <div className="v2-device-meta">
       {saved ? <FormattedMessage id="device.users.apps.saved" defaultMessage="Saved {when}"
         values={{ when: <RelativeTime value={user.appsCollectedAt} /> }} /> : <RelativeTime value={user.appsCollectedAt} />}
     </div>
+    {props.last && <UserOperation command={props.last} waiting={waitingForApps(props.last, user.appsCollectedAt)} live />}
     {open && <AppList {...props} close={() => setOpen(false)} />}
   </>;
 }
 
-function AppList({ number, user, name, saved, close, management, permissionCommands, now }: Props & { close: () => void }) {
+export function waitingForApps(command: CommandHistoryItem | undefined, collected?: number) {
+  return command?.status === 'done' && (command.deliveredAt ?? command.createdAt ?? 0) > (collected ?? 0);
+}
+
+export function UserOperation({ command, waiting, live }: { command: CommandHistoryItem; waiting?: boolean; live?: boolean }) {
+  const intl = useIntl();
+  const status = commandStatus(command.status, intl);
+  const detail = commandDetail({ ...command, serialNumber: undefined }, intl);
+  return <div className="v2-device-meta" role={live ? "status" : undefined}>
+    <StatusPill status={status.kind} label={status.label} dot={false} />{' '}
+    {commandName(command.type, intl)}{detail && <> · <bdi>{detail}</bdi></>}
+    {waiting && <div><FormattedMessage id="device.users.apps.awaitingReport" defaultMessage="Waiting for a new app report." /></div>}
+  </div>;
+}
+
+function AppList({ number, deviceName, configurationId, otherUsers, last, user, name, saved, close, management, permissionCommands, now }: Props & { close: () => void }) {
   const intl = useIntl();
   const { serialNumber, appsCollectedAt, appCount } = user;
   const [policyOpen, setPolicyOpen] = useState(false);
@@ -70,10 +86,8 @@ function AppList({ number, user, name, saved, close, management, permissionComma
   const needle = query.trim().toLowerCase();
   const matches = inventory?.apps.filter((app) => matchesApp(app, needle));
   const target = management?.sources.find((u) => u.serialNumber === serialNumber);
-  const last = management?.last;
-  const status = last && commandStatus(last.status);
   // The result and the new inventory can arrive in one check-in. Completion on the server follows the scan.
-  const waiting = last?.status === 'done' && (last.deliveredAt ?? last.createdAt ?? 0) > appsCollectedAt;
+  const waiting = waitingForApps(last, appsCollectedAt);
   const current = !saved && inventory?.collectedAt === appsCollectedAt && inventory.apps.length === appCount;
   const available = !!target?.available && current;
   const busy = management?.pending || waiting;
@@ -95,7 +109,7 @@ function AppList({ number, user, name, saved, close, management, permissionComma
 
   return <Modal open onClose={close} size="lg" title={title} className="v2-user-app-list"
     description={intl.formatMessage({ id: 'device.users.target', defaultMessage: '{device} · {user} · Serial {serial}' },
-      { device: number, user: name, serial: String(serialNumber) })}>
+      { device: deviceName || number, user: name, serial: String(serialNumber) })}>
     {management && <Button size="sm" icon={<IconShield />} aria-haspopup="dialog" onClick={() => setPolicyOpen(true)}>
       <FormattedMessage id="device.users.policy.title" defaultMessage="App policy exceptions" />
     </Button>}
@@ -118,13 +132,9 @@ function AppList({ number, user, name, saved, close, management, permissionComma
             <FormattedMessage id="device.users.apps.install" defaultMessage="Install app" />
           </Button>}
         </div>
-        {last && status && <div className="v2-device-apps__tools" role="status">
-          <StatusPill status={status.kind} label={status.label} dot={false} />
-          <span>{commandName(last.type, intl)} · {commandDetail(last, intl)}</span>
-        </div>}
-        {management && (!available || busy) && <Callout role="status">
-          {waiting ? <FormattedMessage id="device.users.apps.awaiting" defaultMessage="Command completed. Waiting for a new app report." />
-            : busy ? <FormattedMessage id="device.users.wait" defaultMessage="Wait for the current user command to finish." />
+        {last && <UserOperation command={last} waiting={waiting} live />}
+        {management && !waiting && (!available || busy) && <Callout role="status">
+          {busy ? <FormattedMessage id="device.users.wait" defaultMessage="Wait for the current user command to finish." />
             : <FormattedMessage id="device.users.apps.readOnly" defaultMessage="App changes require a current report from a supported agent in a running, unlocked user session." />}
         </Callout>}
         {inventory.apps.length ? <>
@@ -143,7 +153,8 @@ function AppList({ number, user, name, saved, close, management, permissionComma
         </> : <EmptyState bare icon={<IconApps />} title={intl.formatMessage({
           id: 'device.users.apps.empty', defaultMessage: 'No non-system apps were found in this scan.',
         })} />}
-        {dialog && management && <UserAppDialog number={number} {...dialog} sources={management.sources}
+        {dialog && management && <UserAppDialog number={number} deviceName={deviceName} configurationId={configurationId}
+          otherUsers={otherUsers} {...dialog} sources={management.sources}
           inventory={inventory} close={() => setDialog(undefined)} saved={management.saved}
           allowed={available && !busy && target?.name === dialog.target.name && dialog.target.appsCollectedAt === appsCollectedAt} />}
         {permissions && <UserAppPermissions number={number} serial={serialNumber} {...permissions} now={now}

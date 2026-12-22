@@ -74,7 +74,7 @@ import { ChangeConfigurationModal, DeleteDevicesModal, RunActionModal } from '..
 import { ISSUE_ORDER, ISSUE_REASON, issueKind, type IssueKind, type Presence } from '../data/fleetHealth';
 import { notConnected } from '../data/presence';
 import { useFleetSync } from '../data/useFleetSync';
-import { ISSUE_CHIP, syncKind, syncLabel } from './devicesStatus';
+import { ISSUE_CHIP, syncKind, syncLabel, waitsForCheckIn } from './devicesStatus';
 import './DevicesPage.css';
 import { apiErrorText, asSentence } from '../api/errorText';
 
@@ -632,6 +632,26 @@ export function DevicesPage() {
   const configCell = (d: DeviceView, layout: 'stack' | 'row') => {
     const s = syncOf(d);
     const name = configName(d);
+    if (s && waitsForCheckIn(s, presence(d))) {
+      return (
+        <div>
+          <ConfigSync
+            layout={layout}
+            name={name}
+            sync="offline"
+            syncLabel={intl.formatMessage({ id: 'devices.config.waitingForCheckIn', defaultMessage: 'Waiting for next check-in' })}
+          />
+          <small className="v2-devices-config-confirmed">
+            {s.appliedAt == null
+              ? intl.formatMessage({ id: 'devices.config.noConfirmation', defaultMessage: 'No configuration confirmation yet' })
+              : intl.formatMessage(
+                  { id: 'devices.config.lastConfirmed', defaultMessage: 'Last configuration confirmation {time}' },
+                  { time: <RelativeTime value={s.appliedAt} /> },
+                )}
+          </small>
+        </div>
+      );
+    }
     if (s) return <ConfigSync layout={layout} name={name} sync={syncKind(s)} syncLabel={syncLabel(s)} />;
     // Sync state unknown (summary unavailable, or the per-device check failed): the name alone.
     return layout === 'row' ? (

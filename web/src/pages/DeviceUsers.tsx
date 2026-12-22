@@ -9,9 +9,8 @@ import {
   Button, Callout, Card, CardHeader, Field, IconPencil, IconPlus, IconTrash, Input, Modal,
   RelativeTime, SkeletonRows, StatusPill, Table, type Column,
 } from '../ui';
-import { CommandsCard } from './DeviceDetailControl';
 import { hasAppReport } from '../data/androidUserApps';
-import { UserApps } from './DeviceUserApps';
+import { UserApps, UserOperation, waitingForApps } from './DeviceUserApps';
 import { useUserChange } from './useUserChange';
 
 const session = defineMessages({
@@ -123,8 +122,8 @@ function UserTiming({ command: { createdAt, deliveredAt, completedAt } }: { comm
   </div>;
 }
 
-export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: {
-  number: string; canEdit: boolean; history: CommandHistoryItem[]; loaded: boolean; refresh: () => void; now: number;
+export function DeviceUsers({ number, deviceName, configurationId, canEdit, history, loaded, refresh, now }: {
+  number: string; deviceName?: string; configurationId?: number; canEdit: boolean; history: CommandHistoryItem[]; loaded: boolean; refresh: () => void; now: number;
 }) {
   const intl = useIntl();
   const titleId = useId();
@@ -170,17 +169,39 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
     available: fresh && u.canManageApps === true && u.sessionState !== 'stopped' &&
       now - u.appsCollectedAt < maxAge,
   }));
+  const namedUsers = users.map((user) => ({ serialNumber: user.serialNumber, name: displayName(intl, user) }));
+  const lastFor = (user: AndroidUser, apps: boolean) => commands.find((c) => c.serialNumber === user.serialNumber &&
+    c.type.startsWith('users.apps.') === apps && !c.type.startsWith('users.apps.permissions.'));
+  const historyEntry = (command: CommandHistoryItem) => {
+    const user = namedUsers.find((u) => u.serialNumber === command.serialNumber)?.name ??
+      (command.serialNumber == null ? undefined : intl.formatMessage(
+        { id: 'device.users.fallback', defaultMessage: 'User #{serial}' }, { serial: String(command.serialNumber) }));
+    return <li key={command.id}>
+      {(user || command.createdAt) && <div className="v2-device-meta">
+        {user && <bdi>{user}</bdi>}{user && command.createdAt ? ' · ' : null}
+        {command.createdAt ? <RelativeTime value={command.createdAt} /> : null}
+      </div>}
+      <UserOperation command={command} />
+      {command.deliveredAt != null && command.createdAt != null && command.deliveredAt >= command.createdAt &&
+        <details><summary><FormattedMessage id="device.users.timing" defaultMessage="Timing details" /></summary>
+          <UserTiming command={command} /></details>}
+    </li>;
+  };
   const columns: Column<AndroidUser>[] = [
     { key: 'name', header: intl.formatMessage({ id: 'device.users.name', defaultMessage: 'User' }),
-      className: 'v2-device-users__name', cell: (user) => <>
-        <bdi>{displayName(intl, user)}</bdi>
-        {user.type === 'owner' && user.alias ? <div className="v2-device-meta">
-          <FormattedMessage id="device.users.owner" defaultMessage="Owner" />
-        </div> : null}
-        {user.createdName && user.alias && user.alias !== user.createdName ? <div className="v2-device-meta">
-          <FormattedMessage id="device.users.original" defaultMessage="Created as {name}" values={{ name: <bdi>{user.createdName}</bdi> }} />
-        </div> : null}
-      </> },
+      className: 'v2-device-users__name', cell: (user) => {
+        const last = lastFor(user, false);
+        return <>
+          <bdi>{displayName(intl, user)}</bdi>
+          {user.type === 'owner' && user.alias ? <div className="v2-device-meta">
+            <FormattedMessage id="device.users.owner" defaultMessage="Owner" />
+          </div> : null}
+          {user.createdName && user.alias && user.alias !== user.createdName ? <div className="v2-device-meta">
+            <FormattedMessage id="device.users.original" defaultMessage="Created as {name}" values={{ name: <bdi>{user.createdName}</bdi> }} />
+          </div> : null}
+          {last && <UserOperation command={last} live />}
+        </>;
+      } },
     { key: 'serial', header: intl.formatMessage({ id: 'device.users.serial', defaultMessage: 'Serial' }),
       mono: true, cell: (user) => user.serialNumber },
     { key: 'session', header: intl.formatMessage({ id: 'device.users.session', defaultMessage: 'Session' }),
@@ -189,17 +210,21 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
     { key: 'last', header: intl.formatMessage({ id: 'device.users.lastActivity', defaultMessage: 'Last activity' }),
       cell: (user) => <RelativeTime value={user.lastActivityAt} /> },
     { key: 'apps', header: intl.formatMessage({ id: 'device.users.apps', defaultMessage: 'Non-system apps' }),
-      cell: (user) => hasAppReport(user) ? <UserApps number={number} user={user} name={displayName(intl, user)}
+      cell: (user) => {
+        const last = lastFor(user, true);
+        return hasAppReport(user) ? <UserApps number={number} deviceName={deviceName} configurationId={configurationId}
+        otherUsers={namedUsers.filter((u) => u.serialNumber !== user.serialNumber)} user={user}
+        last={last} name={displayName(intl, user)}
         now={now} permissionCommands={commands.filter((c) => c.serialNumber === user.serialNumber &&
           c.type.startsWith('users.apps.permissions.'))}
-        management={canEdit ? { sources, pending: pending || !loaded, saved,
-          last: commands.find((c) => c.serialNumber === user.serialNumber && c.type.startsWith('users.apps.') &&
-            !c.type.startsWith('users.apps.permissions.')) } : undefined}
+        management={canEdit ? { sources, pending: pending || !loaded, saved } : undefined}
         saved={!fresh || user.sessionState === 'stopped' ||
           (user.sessionState === 'unknown' && !user.canManageApps && !user.canManageAppPermissions) ||
-          now - user.appsCollectedAt >= maxAge} /> : <span className="v2-device-meta">
+          now - user.appsCollectedAt >= maxAge} /> : <div className="v2-device-meta">
           <FormattedMessage id="device.users.apps.missing" defaultMessage="No report" />
-        </span> },
+          {last && <UserOperation command={last} waiting={waitingForApps(last)} live />}
+        </div>;
+      } },
   ];
   if (canEdit) columns.push({
     key: 'actions', header: intl.formatMessage({ id: 'device.users.actions', defaultMessage: 'Actions' }),
@@ -243,8 +268,8 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
         <span><FormattedMessage id="device.users.current" defaultMessage="Current user {user}"
           values={{ user: <bdi>{current ? displayName(intl, current) : intl.formatMessage(session.unknown)}</bdi> }} /></span>
         {!failed && typeof data.wakeConnected === 'boolean' && <span>{data.wakeConnected
-          ? <FormattedMessage id="device.users.wakeConnected" defaultMessage="WebSocket connected" />
-          : <FormattedMessage id="device.users.wakeDisconnected" defaultMessage="WebSocket disconnected. Commands wait for the next check-in." />
+          ? <FormattedMessage id="device.users.deliveryReady" defaultMessage="Device connected for immediate delivery" />
+          : <FormattedMessage id="device.users.deliveryOnCheckIn" defaultMessage="Commands will be sent the next time the device checks in." />
         }</span>}
       </div> : null}
       {!!users.length && <Table aria-label={title} rows={users} rowKey={(user) => String(user.serialNumber)} columns={columns} />}
@@ -254,14 +279,20 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
       </div>}
     </Card>
     {awaiting && <Callout role="status">{reason}</Callout>}
-    {!!commands.length && <CommandsCard title={intl.formatMessage({ id: 'device.users.history', defaultMessage: 'User commands' })}
-      items={commands} now={now} loaded={loaded} timing={(command) => <UserTiming command={command} />} />}
-    {change && <UserDialog number={number} change={change} allowed={allowed} close={() => setChange(undefined)} saved={saved} />}
+    {!!commands.length && <Card>
+      <CardHeader title={intl.formatMessage({ id: 'device.users.history', defaultMessage: 'User commands' })} />
+      <ul className="v2-device-users__stack">{commands.slice(0, 3).map(historyEntry)}</ul>
+      {commands.length > 3 && <details>
+        <summary><FormattedMessage id="device.users.history.more" defaultMessage="Show earlier commands" /></summary>
+        <ul className="v2-device-users__stack">{commands.slice(3).map(historyEntry)}</ul>
+      </details>}
+    </Card>}
+    {change && <UserDialog number={number} deviceName={deviceName} change={change} allowed={allowed} close={() => setChange(undefined)} saved={saved} />}
   </>;
 }
 
-function UserDialog({ change, number, allowed, close, saved }: {
-  change: Change; number: string; allowed: boolean; close: () => void; saved: (command?: CommandHistoryItem) => void;
+function UserDialog({ change, number, deviceName, allowed, close, saved }: {
+  change: Change; number: string; deviceName?: string; allowed: boolean; close: () => void; saved: (command?: CommandHistoryItem) => void;
 }) {
   const intl = useIntl();
   const { busy, error, submit } = useUserChange(number, close, saved);
@@ -282,9 +313,9 @@ function UserDialog({ change, number, allowed, close, saved }: {
     }, editing);
   };
   return <Modal open onClose={() => { if (!busy) close(); }} title={intl.formatMessage(actions[change.kind])}
-    role={deleting ? 'alertdialog' : 'dialog'} description={change.kind === 'create' ? number :
+    role={deleting ? 'alertdialog' : 'dialog'} description={change.kind === 'create' ? deviceName || number :
       intl.formatMessage({ id: 'device.users.target', defaultMessage: '{device} · {user} · Serial {serial}' },
-        { device: number, user: displayName(intl, change.user), serial: String(change.user.serialNumber) })}
+        { device: deviceName || number, user: displayName(intl, change.user), serial: String(change.user.serialNumber) })}
     footer={<>
       <Button size="lg" variant="ghost" disabled={busy} onClick={close}><FormattedMessage id="device.users.cancel" defaultMessage="Cancel" /></Button>
       <Button size="lg" variant={deleting ? 'danger-primary' : 'primary'} type="submit" form={formId}

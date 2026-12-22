@@ -1,7 +1,8 @@
 // Devices-list wording for the shared fleet health rules (web/src/data/fleetHealth.ts, useFleetSync.ts): the sync
 // line's status kind and label, and the attention strip's filter chips. No per-device battery / network / agent
 // version here: those are not in the list API.
-import type { IssueKind, SyncVerdict } from '../data/fleetHealth';
+import { APPLYING_LABEL } from '../api/configSync';
+import type { IssueKind, Presence, SyncVerdict } from '../data/fleetHealth';
 import type { StatusKind } from '../ui';
 
 /** Attention-strip filter chips: "1 configuration failed", "2 out of sync"… */
@@ -30,4 +31,8 @@ export function syncKind(s: SyncVerdict): StatusKind {
 /** Sync-line wording: the board's "Not reported" for summarizeStatus's "Not reported yet". */
 export function syncLabel(s: SyncVerdict): string {
   return s.label === 'Not reported yet' ? 'Not reported' : s.label;
+}
+
+export function waitsForCheckIn(s: SyncVerdict, presence: Presence): boolean {
+  return presence === 'offline' && s.label === APPLYING_LABEL;
 }

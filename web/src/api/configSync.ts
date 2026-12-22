@@ -140,12 +140,14 @@ export function configResult(s: ConfigStatus | null): ConfigOutcomes | null {
   return values.length && values.every(v => typeof v === 'string') ? result : null;
 }
 
+export const APPLYING_LABEL = 'Applying…';
+
 /** One-line verdict for badges. Pure, so it can be unit-tested. */
 export function summarizeStatus(s: ConfigStatus | null): { tone: 'ok' | 'warn' | 'alert' | 'idle'; label: string } {
   if (!s || s.configurationId == null) return { tone: 'idle', label: 'No configuration' };
   if (!s.supported) return { tone: 'warn', label: 'Agent too old' };
   const result = configResult(s);
-  const applying = { tone: 'warn', label: 'Applying…' } as const;
+  const applying = { tone: 'warn', label: APPLYING_LABEL } as const;
   if (s.lastCommand?.status === 'delivered' && result) return applying;
   if (s.appUninstallUnsupported) return { tone: 'warn', label: outOfSync };
   if (s.inSync) {

@@ -184,7 +184,7 @@ describe('wiped devices on the Overview', () => {
     open('/');
     const list = within(await main().findByRole('table', { name: 'Devices that need attention' }, LOAD));
     await list.findByText(/Front desk/, undefined, LOAD);
-    expect(list.getByText(/Back office/)).toBeTruthy();
+    expect(list.queryByText(/Back office/)).toBeNull();
     expect(list.queryByText(/Old scanner/)).toBeNull();
     const offline = main().getByRole('link', { name: /^Offline/ });
     expect(offline.querySelector('.v2-fleet__count')?.textContent).toBe('1');

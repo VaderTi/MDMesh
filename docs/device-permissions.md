@@ -101,10 +101,11 @@ identifies who set or manages a rule. It does not prove that the app can current
 Older agents did not keep per-installation evidence for automatic grants. Their locks can appear as
 **Unknown source** even when MDMesh installed the app.
 
-1. Review the package and permission names. Include system apps if needed.
-2. Preview one lock, choose an app or use **Preview Default for matching locks**. The latter covers all
-   matching pages. Uncheck any entries to keep. Select up to 100 per request.
-3. Choose **Confirm Default** to return control to Android. The existing grant or denial can remain.
+1. Review the app summaries and expand an app to see each permission. Compare **Current access** with the reported
+   admin policy. Include system apps if needed.
+2. Choose **Release lock** for a permission, **Release app locks** for an app or **Release matching locks** for all
+   matching pages. Review the preview and uncheck any entries to keep. Select up to 100 per request.
+3. Confirm the release to return control to Android. The existing grant or denial can remain.
    Run another scan after a failure. A batch can stop after some entries have already changed.
 
 This action requires a recent Owner scan (15 minutes). It excludes current configuration and device

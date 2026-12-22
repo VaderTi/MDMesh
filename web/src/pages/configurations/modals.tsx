@@ -15,10 +15,11 @@ import { CORE_ACTION_ACCESS } from '../../ext/core/access';
 import { usePermission } from '../../ext/permissions';
 import { paths } from '../../routes';
 import { appCategory, type AppCategory, type Application } from '../../api/applications';
-import { CONFIG_FIELDS } from '../../data/configFields';
+import { CONFIG_FIELDS, configFieldLabel } from '../../data/configFields';
 import {
   AppTile,
   Button,
+  Callout,
   Checkbox,
   EmptyState,
   Field,
@@ -539,28 +540,36 @@ const FIELD_LABEL: Record<string, string> = Object.fromEntries(CONFIG_FIELDS.map
 FIELD_LABEL.applications = 'Apps';
 FIELD_LABEL.backgroundImageFileId = 'Background image';
 
-/** Kiosk-change confirmation (classic KioskChangeConfirm). `count` null = unknown: still confirm, without a number. */
-export function KioskConfirmModal({
-  keys,
+export function ApplyConfigModal({
+  review,
+  configurationId,
   count,
   saveDisabled = false,
   saveDisabledReason,
   onCancel,
   onConfirm,
 }: {
-  keys: string[] | null;
+  review: { fields: string[]; uninstall: string[]; kiosk: boolean } | null;
+  configurationId?: number;
   count: number | null;
   saveDisabled?: boolean;
   saveDisabledReason?: ReactNode;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const shown = useStickyValue(keys);
+  const intl = useIntl();
+  const shown = useStickyValue(review);
+  const fields = (shown?.fields ?? []).map((key) => {
+    const field = CONFIG_FIELDS.find((entry) => entry.key === key);
+    if (field) return configFieldLabel(field, intl);
+    if (key === 'managedAppPermissions') return intl.formatMessage({ id: 'configuration.review.permissions', defaultMessage: 'App permissions' });
+    return FIELD_LABEL[key] ?? key;
+  });
   return (
     <Modal
-      open={keys != null}
+      open={review != null}
       onClose={onCancel}
-      title={count == null ? 'Change kiosk on its devices?' : `Change kiosk on ${plural(count, 'device')}?`}
+      title={intl.formatMessage({ id: 'configuration.review.title', defaultMessage: 'Review configuration changes' })}
       footer={
         <>
           <Button size="lg" onClick={onCancel}>
@@ -573,10 +582,34 @@ export function KioskConfirmModal({
       }
     >
       <p className="v2-configs-modalnote">
-        This edit changes kiosk settings ({(shown ?? []).map((k) => FIELD_LABEL[k] ?? k).join(', ')}). Every device
-        assigned to this configuration will re-apply kiosk at its next check-in, usually within seconds. Turning kiosk
-        off lifts it only on devices that entered kiosk through this configuration.
+        {count == null ? (
+          <FormattedMessage id="configuration.review.unknownDevices" defaultMessage="The device count is unavailable. Devices with a supported agent can apply changes at their next check-in." />
+        ) : count === 0 ? (
+          <FormattedMessage id="configuration.review.noDevices" defaultMessage="No devices currently use this configuration." />
+        ) : (
+          <FormattedMessage id="configuration.review.devices" defaultMessage="{count, plural, one {# device uses} other {# devices use}} this configuration. Supported agents apply changes at their next check-in." values={{ count }} />
+        )}
       </p>
+      {configurationId != null && count !== 0 ? (
+        <Link to={`${paths.devices}?config=${configurationId}`} target="_blank" rel="noopener">
+          <FormattedMessage id="configuration.review.viewDevices" defaultMessage="View affected devices (opens in a new tab)" />
+        </Link>
+      ) : null}
+      {fields.length > 0 && (
+        <ul aria-label={intl.formatMessage({ id: 'configuration.review.fields', defaultMessage: 'Changed settings' })}>
+          {fields.map((label, index) => <li key={shown?.fields[index]}>{label}</li>)}
+        </ul>
+      )}
+      {shown?.kiosk && count !== 0 && (
+        <Callout tone="info">
+          <FormattedMessage id="configuration.review.kiosk" defaultMessage="Turning off kiosk lifts it on devices that entered kiosk through this configuration." />
+        </Callout>
+      )}
+      {!!shown?.uninstall.length && (
+        <Callout tone="warn">
+          <FormattedMessage id="configuration.apps.uninstall.confirm" defaultMessage="Uninstall {apps}? These apps and their data will be removed from every device using this configuration." values={{ apps: intl.formatList(shown.uninstall) }} />
+        </Callout>
+      )}
     </Modal>
   );
 }

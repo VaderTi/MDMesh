@@ -60,7 +60,7 @@ async function open({
   }
   renderInConsole(<Page />);
   await settled();
-  fireEvent.click(screen.getByRole('button', { name: /View 1 app for/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Apps \(1\) for/ }));
   await settled();
   expect(fetch.mock.calls.some(([url]) => url === endpoint)).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Permissions' }));

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { FormattedMessage } from 'react-intl';
 import { getConfigurationApps, getConfigurations, type ConfigApp, type Configuration } from '../api/configurations';
 import { listApplications, type Application } from '../api/applications';
 import { getSyncSummary, type ConfigSyncSummary } from '../api/configSync';
@@ -552,6 +553,11 @@ function ConfigCard({
         <ButtonLink to={to} size="sm" icon={locked ? undefined : <IconPencil />}>
           {locked ? 'View' : 'Edit'}
         </ButtonLink>
+        {c.id != null && (sync?.total ?? 0) > 0 && (
+          <ButtonLink to={`${paths.devices}?config=${c.id}`} size="sm">
+            <FormattedMessage id="configuration.sync.viewDevices" defaultMessage="Device status" />
+          </ButtonLink>
+        )}
         {onCopy ? (
           <Button size="sm" icon={<IconCopy />} onClick={onCopy}>
             {locked ? 'Duplicate to edit' : 'Duplicate'}

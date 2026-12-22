@@ -26,9 +26,25 @@
 .v2 .v2-device-id__sub {
   color: var(--secondary);
 }
-.v2 .v2-device-id__num {
-  font-family: var(--font-mono);
-  font-size: var(--text-meta);
+.v2 .v2-device-identifiers {
+  margin-block-start: var(--space-3);
+}
+.v2 .v2-device-identifiers summary,
+.v2 .v2-device-actions__danger summary {
+  cursor: pointer;
+}
+.v2 .v2-device-actions__danger {
+  margin-block-start: var(--space-3);
+}
+.v2 .v2-device-actions__danger[open] summary {
+  margin-block-end: var(--space-2);
+}
+.v2 .v2-device-identifiers dl {
+  margin-block-end: 0;
+}
+.v2 .v2-device-identifiers dd {
+  margin-inline-start: 0;
+  margin-block-end: var(--space-2);
 }
 /* Sync now fills the row. When the labels don't fit beside it, Lock and the menu move to a second row together,
    and a label too long for the card wraps inside its button instead of running out of the card. */
@@ -498,6 +514,13 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: 0 var(--card-pad) var(--space-3);
+}
+.v2 .v2-device-permission-group {
+  padding: var(--space-3) var(--card-pad);
+  cursor: pointer;
+}
+.v2 .v2-device-permission-group > span {
+  display: block;
 }
 .v2 .v2-device-apps__tools {
   display: flex;

@@ -10,6 +10,7 @@ import { isOnline } from './presence';
 export interface SyncVerdict {
   tone: 'ok' | 'warn' | 'alert' | 'idle';
   label: string;
+  appliedAt?: number;
 }
 
 export type Presence = 'online' | 'attention' | 'offline' | 'wiped';

@@ -177,6 +177,33 @@
   "configuration.notSaved": {
     "defaultMessage": "This configuration is not saved yet."
   },
+  "configuration.review.devices": {
+    "defaultMessage": "{count, plural, one {# device uses} other {# devices use}} this configuration. Supported agents apply changes at their next check-in."
+  },
+  "configuration.review.fields": {
+    "defaultMessage": "Changed settings"
+  },
+  "configuration.review.kiosk": {
+    "defaultMessage": "Turning off kiosk lifts it on devices that entered kiosk through this configuration."
+  },
+  "configuration.review.noDevices": {
+    "defaultMessage": "No devices currently use this configuration."
+  },
+  "configuration.review.permissions": {
+    "defaultMessage": "App permissions"
+  },
+  "configuration.review.title": {
+    "defaultMessage": "Review configuration changes"
+  },
+  "configuration.review.unknownDevices": {
+    "defaultMessage": "The device count is unavailable. Devices with a supported agent can apply changes at their next check-in."
+  },
+  "configuration.review.viewDevices": {
+    "defaultMessage": "View affected devices (opens in a new tab)"
+  },
+  "configuration.sync.viewDevices": {
+    "defaultMessage": "Device status"
+  },
   "configurations.delete.codes": {
     "defaultMessage": "{codes, plural, one {# enrollment code} other {# enrollment codes}} for this configuration still {codes, plural, one {works} other {work}}, until {until}."
   },
@@ -228,6 +255,9 @@
   "connection.down.since": {
     "defaultMessage": "It last answered {when}."
   },
+  "device.actions.destructive": {
+    "defaultMessage": "Destructive actions"
+  },
   "device.apps.name": {
     "defaultMessage": "App"
   },
@@ -236,6 +266,15 @@
   },
   "device.apps.version": {
     "defaultMessage": "Version"
+  },
+  "device.command.delivered": {
+    "defaultMessage": "Delivered"
+  },
+  "device.command.queued": {
+    "defaultMessage": "Queued"
+  },
+  "device.command.running": {
+    "defaultMessage": "Running"
   },
   "device.command.someWaitForCapability": {
     "defaultMessage": "{count, plural, one {# device’s agent doesn’t report that it} other {# devices’ agents don’t report that they}} can do this yet. The command waits up to an hour for them."
@@ -323,6 +362,9 @@
   },
   "device.connection.syncsNextBatterySaver": {
     "defaultMessage": "Its connection is set to Battery-saver: it connects only while its screen is on or it’s charging. It syncs at its next check-in, usually within 10 minutes. Always-on keeps it reachable."
+  },
+  "device.identifiers.title": {
+    "defaultMessage": "Device identifiers"
   },
   "device.kiosk.blocked.themeLoading": {
     "defaultMessage": "The configuration’s kiosk look is still loading."
@@ -430,7 +472,10 @@
     "defaultMessage": "User controlled"
   },
   "device.permissions.access": {
-    "defaultMessage": "On device"
+    "defaultMessage": "Current access"
+  },
+  "device.permissions.admin": {
+    "defaultMessage": "Reported admin policy"
   },
   "device.permissions.agent": {
     "defaultMessage": "Protected"
@@ -443,9 +488,6 @@
   },
   "device.permissions.ambiguous": {
     "defaultMessage": "Policy evidence is ambiguous"
-  },
-  "device.permissions.app": {
-    "defaultMessage": "App"
   },
   "device.permissions.apply": {
     "defaultMessage": "Apply"
@@ -471,9 +513,6 @@
   "device.permissions.conflict": {
     "defaultMessage": "Resolve the conflicting app assignments first."
   },
-  "device.permissions.count": {
-    "defaultMessage": "{apps} apps · {rows} rows"
-  },
   "device.permissions.denied": {
     "defaultMessage": "Denied"
   },
@@ -495,6 +534,9 @@
   "device.permissions.empty": {
     "defaultMessage": "No permission scan yet."
   },
+  "device.permissions.evidenceCounts": {
+    "defaultMessage": "{permissions, plural, one {# permission} other {# permissions}} · {fixed} fixed · {conflicts, plural, one {# conflict} other {# conflicts}} · {unknown} unknown"
+  },
   "device.permissions.expired": {
     "defaultMessage": "The rules changed. Discard your unsaved changes and edit the latest rules."
   },
@@ -503,6 +545,9 @@
   },
   "device.permissions.failed": {
     "defaultMessage": "The configuration did not fully apply. Check the permission results below."
+  },
+  "device.permissions.filteredSummary": {
+    "defaultMessage": "{apps, plural, one {# app} other {# apps}} · {counts}"
   },
   "device.permissions.fixed": {
     "defaultMessage": "Fixed"
@@ -568,7 +613,7 @@
     "defaultMessage": "Not fixed"
   },
   "device.permissions.once": {
-    "defaultMessage": "Admin policy · one-time changes"
+    "defaultMessage": "One-time change"
   },
   "device.permissions.operationBlocked": {
     "defaultMessage": "Blocked by AppOps"
@@ -584,6 +629,9 @@
   },
   "device.permissions.origin.unmanaged": {
     "defaultMessage": "Unmanaged"
+  },
+  "device.permissions.ownerScope": {
+    "defaultMessage": "Applies to the Android Owner. Open Users to inspect other users and profiles."
   },
   "device.permissions.paused": {
     "defaultMessage": "Saving is paused until the current rules are available for editing."
@@ -616,7 +664,7 @@
     "defaultMessage": "App to release"
   },
   "device.permissions.releaseAppPreview": {
-    "defaultMessage": "Preview Default for app"
+    "defaultMessage": "Release app locks"
   },
   "device.permissions.releaseCancel": {
     "defaultMessage": "Cancel"
@@ -625,28 +673,25 @@
     "defaultMessage": "The scan or rule list changed. Close this preview and review the current report."
   },
   "device.permissions.releaseConfirm": {
-    "defaultMessage": "Confirm Default"
+    "defaultMessage": "{count, plural, one {Release lock} other {Release locks}}"
   },
   "device.permissions.releaseDescription": {
     "defaultMessage": "This sets the listed permissions to Default. Access may stay the same."
   },
   "device.permissions.releaseGroup": {
-    "defaultMessage": "Preview Default for matching locks"
+    "defaultMessage": "Release matching locks"
   },
   "device.permissions.releaseLimit": {
     "defaultMessage": "Select at most {count} locks."
   },
   "device.permissions.releaseOne": {
-    "defaultMessage": "Preview Default for {permission}"
+    "defaultMessage": "Release lock for {permission}"
   },
   "device.permissions.releaseRescan": {
     "defaultMessage": "Run a new scan before releasing locks. A previous release may have changed some permissions."
   },
   "device.permissions.releaseTitle": {
     "defaultMessage": "Release permission locks"
-  },
-  "device.permissions.reported": {
-    "defaultMessage": "Admin policy · {policy}"
   },
   "device.permissions.restricted": {
     "defaultMessage": "The shared configuration is restricted. Only scan results are shown."
@@ -772,11 +817,17 @@
   "device.users.apps.affected": {
     "defaultMessage": "Also reported by {users}"
   },
-  "device.users.apps.awaiting": {
-    "defaultMessage": "Command completed. Waiting for a new app report."
+  "device.users.apps.awaitingReport": {
+    "defaultMessage": "Waiting for a new app report."
   },
   "device.users.apps.back": {
     "defaultMessage": "Back"
+  },
+  "device.users.apps.button": {
+    "defaultMessage": "Apps ({count, number})"
+  },
+  "device.users.apps.buttonForUser": {
+    "defaultMessage": "Apps ({count, number}) for {user}, serial {serial}"
   },
   "device.users.apps.changed": {
     "defaultMessage": "The app or its installation has changed. Check the latest app reports and try again."
@@ -890,11 +941,11 @@
     "defaultMessage": "Uninstall app for user",
     "description": "DESTRUCTIVE: Removes the selected app and its local data for one Android user."
   },
+  "device.users.apps.unknownUsers": {
+    "defaultMessage": "No current app report for {users}."
+  },
   "device.users.apps.versionsFailed": {
     "defaultMessage": "No installable versions could be loaded for this app."
-  },
-  "device.users.apps.view": {
-    "defaultMessage": "View {count, plural, one {# app} other {# apps}} for {user}, serial {serial}"
   },
   "device.users.awaiting": {
     "defaultMessage": "Command completed. Waiting for the next user list from the device."
@@ -929,6 +980,12 @@
   "device.users.current": {
     "defaultMessage": "Current user {user}"
   },
+  "device.users.deliveryOnCheckIn": {
+    "defaultMessage": "Commands will be sent the next time the device checks in."
+  },
+  "device.users.deliveryReady": {
+    "defaultMessage": "Device connected for immediate delivery"
+  },
   "device.users.deliveryTime": {
     "defaultMessage": "Delivery {seconds, number} s"
   },
@@ -946,6 +1003,9 @@
   },
   "device.users.history": {
     "defaultMessage": "User commands"
+  },
+  "device.users.history.more": {
+    "defaultMessage": "Show earlier commands"
   },
   "device.users.incomplete": {
     "defaultMessage": "The latest report was incomplete. This is the last known list."
@@ -1151,6 +1211,9 @@
   "device.users.policy.notAllowed": {
     "defaultMessage": "The app is blocked by the application allowlist."
   },
+  "device.users.policy.openConfiguration": {
+    "defaultMessage": "Open configuration app rules (opens in a new tab)"
+  },
   "device.users.policy.overrideInstall": {
     "defaultMessage": "This user has an exception requiring the app to be installed."
   },
@@ -1249,6 +1312,9 @@
   "device.users.target": {
     "defaultMessage": "{device} · {user} · Serial {serial}"
   },
+  "device.users.timing": {
+    "defaultMessage": "Timing details"
+  },
   "device.users.title": {
     "defaultMessage": "Android users"
   },
@@ -1266,12 +1332,6 @@
   },
   "device.users.wait": {
     "defaultMessage": "Wait for the current user command to finish."
-  },
-  "device.users.wakeConnected": {
-    "defaultMessage": "WebSocket connected"
-  },
-  "device.users.wakeDisconnected": {
-    "defaultMessage": "WebSocket disconnected. Commands wait for the next check-in."
   },
   "device.users.warning": {
     "defaultMessage": "This permanently deletes all apps and data for this Android user and any profiles inside it. This cannot be undone.",
@@ -1320,6 +1380,15 @@
   },
   "devices.bulk.returnKiosk": {
     "defaultMessage": "Return to configured kiosk"
+  },
+  "devices.config.lastConfirmed": {
+    "defaultMessage": "Last configuration confirmation {time}"
+  },
+  "devices.config.noConfirmation": {
+    "defaultMessage": "No configuration confirmation yet"
+  },
+  "devices.config.waitingForCheckIn": {
+    "defaultMessage": "Waiting for next check-in"
   },
   "devices.configuration.uninstall.confirm": {
     "defaultMessage": "This configuration uninstalls {apps} and removes their data from {devices}. Continue?"
@@ -1444,6 +1513,18 @@
   },
   "kiosk.custom.blocked.pin": {
     "defaultMessage": "Fix the exit PIN."
+  },
+  "overview.attention.emptyFleet": {
+    "defaultMessage": "Devices with configuration issues show up here."
+  },
+  "overview.attention.noIssues": {
+    "defaultMessage": "No configuration issues on online devices"
+  },
+  "overview.attention.noKnownIssues": {
+    "defaultMessage": "No known configuration issues on online devices"
+  },
+  "overview.attention.offlineCount": {
+    "defaultMessage": "{count, plural, one {# device is offline} other {# devices are offline}}"
   },
   "settings.nav.updates.rollingBack": {
     "defaultMessage": "Rolling back"

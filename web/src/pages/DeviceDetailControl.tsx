@@ -1,6 +1,6 @@
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { defineMessages, useIntl, type IntlShape, type MessageTag, type NoMessageValues } from 'react-intl';
+import { defineMessages, FormattedMessage, useIntl, type IntlShape, type MessageTag, type NoMessageValues } from 'react-intl';
 import {
   ACTION_TEMPLATES,
   CLEAR_PIN_LOCKOUT_AGENT,
@@ -658,9 +658,8 @@ export function RemoteActions({
           ) : null}
         </div>
       </div>
-      {/* C4: a plain row under a hairline, red-text buttons; each opens a confirmation. */}
-      <div className="v2-device-actions__row is-danger" role="group" aria-labelledby={`${titleId}-dz`}>
-        <ActionHead id={`${titleId}-dz`} title="Destructive" sub="Asks you to confirm" />
+      <details className="v2-device-actions__danger">
+        <summary><FormattedMessage id="device.actions.destructive" defaultMessage="Destructive actions" /></summary>
         <div className="v2-device-actions__tiles">
           <Tooltip content={TEMPLATE['passcode-reset'].description}>
             <Button variant="danger" icon={<IconKey />} pending={busy} onClick={() => send('passcode-reset')}>
@@ -673,7 +672,7 @@ export function RemoteActions({
             </Button>
           </Tooltip>
         </div>
-      </div>
+      </details>
     </Card>
   );
 }
@@ -897,7 +896,7 @@ export function CommandsCard({
       header: 'Status',
       shrink: true,
       cell: (c) => {
-        const st = commandStatus(c.status);
+        const st = commandStatus(c.status, intl);
         return <StatusPill status={st.kind} label={st.label} dot={false} />;
       },
     },

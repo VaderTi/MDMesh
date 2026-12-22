@@ -238,6 +238,8 @@ describe('configuration sections: changes', () => {
     const accounts = await screen.findByRole('radiogroup', { name: 'Accounts' });
     fireEvent.click(within(accounts).getByRole('radio', { name: pick }));
     await save();
+    const review = await screen.findByRole('dialog', { name: 'Review configuration changes' });
+    fireEvent.click(within(review).getByRole('button', { name: 'Save and apply' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0]).toHaveProperty('modifyAccounts', saved);
   });
@@ -257,7 +259,7 @@ describe('configuration sections: changes', () => {
     fireEvent.change(await demoLabel(), { target: { value: 'Back' } });
     await save();
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(screen.queryByRole('dialog', { name: /Change kiosk/ })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Review configuration changes' })).toBeNull();
   });
 
   it('asks before a kiosk change, with a section’s change in the same save', async () => {
@@ -266,7 +268,7 @@ describe('configuration sections: changes', () => {
     fireEvent.change(await demoLabel(), { target: { value: 'Back' } });
     fireEvent.click(screen.getByRole('switch', { name: 'Kiosk mode' }));
     await save();
-    const confirm = await screen.findByRole('dialog', { name: 'Change kiosk on 2 devices?' });
+    const confirm = await screen.findByRole('dialog', { name: 'Review configuration changes' });
     expect(puts).toHaveLength(0);
     fireEvent.click(within(confirm).getByRole('button', { name: 'Save and apply' }));
     await waitFor(() => expect(puts).toHaveLength(1));
@@ -287,7 +289,7 @@ describe('configuration sections: problems', () => {
     const card = document.getElementById('x-demo-demo')!;
     expect(within(card).getByRole('alert').textContent).toBe('Give the demo a label before turning it on.');
     expect(navEntry('Demo').textContent).toContain('1 problem');
-    expect(screen.queryByRole('dialog', { name: /Change kiosk/ })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Review configuration changes' })).toBeNull();
     expect(puts).toHaveLength(0);
     // The cursor is put in the section's first field.
     expect(document.activeElement).toBe(screen.getByLabelText('Demo label'));
@@ -296,7 +298,7 @@ describe('configuration sections: problems', () => {
     fireEvent.change(screen.getByLabelText('Demo label'), { target: { value: 'Front' } });
     expect(within(card).queryByRole('alert')).toBeNull();
     await save();
-    fireEvent.click(within(await screen.findByRole('dialog', { name: /Change kiosk/ })).getByRole('button', { name: 'Save and apply' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Review configuration changes' })).getByRole('button', { name: 'Save and apply' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].extensions).toEqual({ demo: { label: 'Front', on: true } });
   });
@@ -842,7 +844,7 @@ describe('configuration editor: the exit PIN', () => {
     expect(navEntry('Kiosk').textContent).toContain('Check PIN');
     await save();
     await waitFor(() => expect(toastText()).toContain('Check the exit PIN'));
-    expect(screen.queryByRole('dialog', { name: /Change kiosk/ })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Review configuration changes' })).toBeNull();
     expect(puts).toHaveLength(0);
     expect(document.activeElement).toBe(field);
 
@@ -850,7 +852,7 @@ describe('configuration editor: the exit PIN', () => {
     fireEvent.change(field, { target: { value: '905172' } });
     expect(within(kioskCard()).queryByText(/The exit PIN must be/)).toBeNull();
     await save();
-    const confirm = await screen.findByRole('dialog', { name: /Change kiosk/ });
+    const confirm = await screen.findByRole('dialog', { name: 'Review configuration changes' });
     fireEvent.click(within(confirm).getByRole('button', { name: 'Save and apply' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].password).toBe('905172');
@@ -877,7 +879,7 @@ describe('configuration editor: the exit PIN', () => {
     fireEvent.change(field, { target: { value: '' } });
     expect(within(kioskCard()).queryByText(/The exit PIN must be/)).toBeNull();
     await save();
-    fireEvent.click(within(await screen.findByRole('dialog', { name: /Change kiosk/ })).getByRole('button', { name: 'Save and apply' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Review configuration changes' })).getByRole('button', { name: 'Save and apply' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].password ?? '').toBe('');
     // The save goes back to the list: let its load finish inside the test.

@@ -1,13 +1,14 @@
 import { useIntl } from 'react-intl';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { CommandHistoryItem, QueueCommandRequest } from '../api/commands';
 import { appInstallPause, appInstallWait, configResult, waitsForApp, type ConfigStatus } from '../api/configSync';
 import type { DevicePermissionApp } from '../api/deviceAppPermissions';
 import { classifyOutcome } from '../data/configOutcomes';
 import { isAgentPackage } from '../data/deviceApps';
 import { useNow } from '../data/useNow';
+import { commandStatus } from './deviceDetailFormat';
 import { useDeviceAppPermissions } from './useDeviceAppPermissions';
-import { PermissionOverride, policyLabel } from './PermissionOverride';
+import { PermissionOverride, policyLabel, ruleLabel } from './PermissionOverride';
 import {
   ambiguousPolicy, locationNotice, permissionAccess, permissionEvidence, permissionOrigin, permissionOriginLabel, reportedPolicy,
 } from './PermissionAccess';
@@ -110,6 +111,8 @@ type Props = {
 export function DevicePermissions({ number, history, canEdit, queue, status, refresh, retry }: Props) {
   const intl = useIntl();
   const now = useNow();
+  const groupId = useId();
+  const [disclosures, setDisclosures] = useState<Record<string, boolean>>({});
   const { policy, denied, unavailable, saving, save, count, changes, select, discard, stale, atLimit } =
     useDeviceAppPermissions(number, history, refresh);
   const guard = useLeaveGuard(count > 0, count);
@@ -145,14 +148,39 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
   const sourceLabel = (value: Source) => value === 'device' ? device : permissionOriginLabel(intl, value);
   const allRows = useMemo(() => permissionRows(data, query, system, title, policy?.apps), [data, query, system, title, policy]);
   const rows = origin ? allRows.filter(r => members(r).some(p => source(r, p) === origin)) : allRows;
-  const last = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
+  const groups = new Map<string, Row[]>();
+  for (const row of rows) {
+    const group = groups.get(row.app.pkg);
+    if (group) group.push(row);
+    else groups.set(row.app.pkg, [row]);
+  }
+  const last = Math.max(0, Math.ceil(groups.size / pageSize) - 1);
   const current = Math.min(page, last);
-  const visible = rows.slice(current * pageSize, (current + 1) * pageSize);
-  const managed = visible.filter((r): r is ManagedRow => !!r.assignment);
-  const oneTime = visible.filter(r => !r.assignment);
+  const visible = [...groups.values()].slice(current * pageSize, (current + 1) * pageSize);
+  const firstWithPermissions = Math.max(0, visible.findIndex(group => group.some(row => members(row).length > 0)));
+  function evidenceCounts(rows: Row[]) {
+    const permissions = new Map<string, Permission>();
+    for (const row of rows) {
+      for (const p of members(row)) {
+        if (origin && source(row, p) !== origin) continue;
+        permissions.set(releaseKey(row.app.pkg, p.name), row.app.permissions.find(seen => seen.name === p.name) ?? p);
+      }
+    }
+    const values = [...permissions.values()];
+    return intl.formatMessage({ id: 'device.permissions.evidenceCounts',
+      defaultMessage: '{permissions, plural, one {# permission} other {# permissions}} · {fixed} fixed · {conflicts, plural, one {# conflict} other {# conflicts}} · {unknown} unknown' }, {
+      permissions: values.length,
+      fixed: values.filter(p => p.fixed === true).length,
+      conflicts: values.filter(ambiguousPolicy).length,
+      unknown: values.filter(p => !ambiguousPolicy(p) && (p.policy === 'unknown' || p.granted === undefined)).length,
+    });
+  }
   const failed = latest && ['failed', 'unsupported', 'expired'].includes(latest.status);
   const pending = sending || (queuedRelease !== undefined && latest?.id === queuedRelease) ||
     (!!latest && !failed && latest.status !== 'done');
+  const pendingLabel = pending && !sending
+    ? commandStatus(latest?.status === 'done' ? 'pending' : latest?.status ?? 'pending', intl).label
+    : undefined;
   // Reapplying the same revision leaves appliedAt unchanged.
   const completedApply = currentResult && statusCurrent?.lastCommand?.status === 'done'
     ? statusCurrent.lastCommand.completedAt : undefined;
@@ -213,30 +241,31 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
       return <div key={p.name}>
         {permissionEvidence(intl, p, r.location ? managedAppPermissionLabel(p.name) : undefined, sourceLabel(source(r, p)))}
         {entry && <Button size="sm" disabled={!canRelease} onClick={() => prepareRelease([entry])}>
-          {intl.formatMessage({ id: 'device.permissions.releaseOne', defaultMessage: 'Preview Default for {permission}' },
+          {intl.formatMessage({ id: 'device.permissions.releaseOne', defaultMessage: 'Release lock for {permission}' },
             { permission: managedAppPermissionLabel(p.name) })}
         </Button>}
       </div>;
     });
   }
 
-  const baseColumns: Column<Row>[] = [
-    { key: 'app', header: intl.formatMessage({ id: 'device.permissions.app', defaultMessage: 'App' }), className: 'v2-device-apps__name', cell: ({ app, assignment }) => <>
-      {app.label}{app.system ? intl.formatMessage({ id: 'device.permissions.system', defaultMessage: ' · System' }) : ''}
-      {app.pkg !== app.label && <div className="v2-device-meta">{app.pkg}</div>}
-      {assignment?.inactive && <div className="v2-device-meta">{intl.formatMessage({ id: 'device.permissions.inactive', defaultMessage: 'Inactive · no matching Install assignment' })}</div>}
-      {assignment?.conflict && <div className="v2-device-meta">{intl.formatMessage({ id: 'device.permissions.conflict', defaultMessage: 'Resolve the conflicting app assignments first.' })}</div>}
-    </> },
-    { key: 'permission', header: intl.formatMessage({ id: 'device.permissions.permission', defaultMessage: 'Runtime permission' }), className: 'v2-device-apps__name',
+  const permissionColumn: Column<Row> = { key: 'permission', header: intl.formatMessage({ id: 'device.permissions.permission', defaultMessage: 'Runtime permission' }), className: 'v2-device-apps__name',
       cell: ({ permission: p, location, assignment }) => location ? title : p ? managedAppPermissionLabel(p.name) :
         assignment ? intl.formatMessage({ id: 'device.permissions.noMetadata', defaultMessage: 'No known permissions. Scan the device after installation.' })
-          : intl.formatMessage({ id: 'device.permissions.none', defaultMessage: 'None requested' }) },
-  ];
-  const access: Column<Row> = { key: 'access', header: intl.formatMessage({ id: 'device.permissions.access', defaultMessage: 'On device' }),
-    cell: r => <>{permissionAccess(intl, r.permission, r.location)}{evidence(r)}</> };
+          : intl.formatMessage({ id: 'device.permissions.none', defaultMessage: 'None requested' }) };
+  const access: Column<Row> = { key: 'access', header: intl.formatMessage({ id: 'device.permissions.access', defaultMessage: 'Current access' }),
+    cell: r => permissionAccess(intl, r.permission, r.location) };
+  const adminHeader = intl.formatMessage({ id: 'device.permissions.admin', defaultMessage: 'Reported admin policy' });
+  function adminEvidence(row: Row, seen = members(row)) {
+    if (!seen.length) return '—';
+    const reported = row.location
+      ? locationSummary(intl, locationPolicy(seen.map(p => p.name), name => reportedPolicy(seen.find(p => p.name === name)!)))
+      : ruleLabel(intl, reportedPolicy(seen[0]));
+    return <>{reported}{evidence(row, seen)}</>;
+  }
   const columns: Column<Row>[] = [
-    ...baseColumns, access,
-    { key: 'policy', header: intl.formatMessage({ id: 'device.permissions.once', defaultMessage: 'Admin policy · one-time changes' }), cell: ({ app, permission: p, location }) => {
+    permissionColumn, access,
+    { key: 'reported', header: adminHeader, cell: row => adminEvidence(row) },
+    { key: 'policy', header: intl.formatMessage({ id: 'device.permissions.once', defaultMessage: 'One-time change' }), cell: ({ app, permission: p, location }) => {
       if (!scan) return '—';
       if (location) {
         const names = location.map(x => x.name);
@@ -249,7 +278,7 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
         if (protectedApp(app.pkg) || app.releaseProtected) {
           return summary + intl.formatMessage({ id: 'device.permissions.protected', defaultMessage: ' · Protected' });
         }
-        if (!editable || policy.mode === 'unknown') return summary;
+        if (!editable || policy.mode === 'unknown') return '—';
         if (data?.locationModes !== true) return <>{summary}<div className="v2-device-meta">{intl.formatMessage(locationMessages.update)}</div></>;
         const selected = change?.pkg === app.pkg && 'location' in change ? change.location : undefined;
         return <>
@@ -272,7 +301,7 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
       if (protectedApp(app.pkg) || app.releaseProtected) {
         return summary + intl.formatMessage({ id: 'device.permissions.protected', defaultMessage: ' · Protected' });
       }
-      if (!editable || p.policy === 'unknown') return summary;
+      if (!editable || p.policy === 'unknown') return '—';
       const selected = change?.pkg === app.pkg && 'permission' in change && change.permission === p.name;
       return <>
         {ambiguous && <div className="v2-device-meta">{summary}</div>}
@@ -292,11 +321,11 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
     } },
   ];
 
-  const [appColumn, permissionColumn] = baseColumns;
   const rules: Column<ManagedRow>[] = [
     { ...permissionColumn, className: 'v2-device-permission-name', cell: row => <>
       <div>{permissionColumn.cell(row)}</div>
-      <div className="v2-device-meta">{appColumn.cell(row)}</div>
+      {row.assignment.inactive && <div className="v2-device-meta">{intl.formatMessage({ id: 'device.permissions.inactive', defaultMessage: 'Inactive · no matching Install assignment' })}</div>}
+      {row.assignment.conflict && <div className="v2-device-meta">{intl.formatMessage({ id: 'device.permissions.conflict', defaultMessage: 'Resolve the conflicting app assignments first.' })}</div>}
     </> },
     { key: 'configuration', header: configuration, cell: r => r.assignment.inactive ? '—' :
       policyLabel(intl, namesOf(r), r.assignment.configuration) },
@@ -329,22 +358,21 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
           })}
         </>;
       } },
-    { ...access, cell: r => {
+    { ...access, cell: ({ app, location, permission }) => {
+      const seen = app.permissions.filter(p => location ? isLocation(p.name) : p.name === permission?.name);
+      return seen.length ? permissionAccess(intl, seen[0], location ? seen : undefined) : '—';
+    } },
+    { key: 'reported', header: adminHeader, cell: r => {
       const { assignment, app, location, permission } = r;
       const seen = app.permissions.filter(p => location ? isLocation(p.name) : p.name === permission?.name);
       if (!seen.length) return '—';
       const names = seen.map(p => p.name);
-      const reported = location
-        ? locationSummary(intl, locationPolicy(names, name => reportedPolicy(seen.find(p => p.name === name)!)))
-        : ambiguousPolicy(seen[0]) ? intl.formatMessage(locationMessages.unknown) : seen[0].policy;
-      const release = data?.releaseVersion !== 1 && canEdit && !protectedApp(app.pkg) && !assignment.inactive && !assignment.conflict &&
+      const release = data?.releaseVersion !== 1 && canEdit && !protectedApp(app.pkg) && !app.releaseProtected && !assignment.inactive && !assignment.conflict &&
         (!location || data?.locationModes === true) && seen.some(p => p.policy === 'grant' || p.policy === 'deny') &&
         !seen.some(p => p.configured || p.policy === 'unknown') &&
         !(location ? Object.keys(assignment.effective).some(isLocation) : assignment.effective[names[0]]);
       return <>
-        {permissionAccess(intl, seen[0], location ? seen : undefined)}
-        {evidence(r, seen)}
-        <div className="v2-device-meta">{intl.formatMessage({ id: 'device.permissions.reported', defaultMessage: 'Admin policy · {policy}' }, { policy: reported })}</div>
+        {adminEvidence(r, seen)}
         {location && locationNotice(intl, assignment, seen, app.versionCode)}
         {release && <Button size="sm" disabled={pending || saving || changes?.has(rowKey(r))} onClick={() => void send(JSON.stringify(location ?
           { pkg: app.pkg, locationMode: 'default', precise: false, permissions: names } :
@@ -364,6 +392,8 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
       actions={canEdit && <Button size="sm" icon={<IconSync />} disabled={pending}
         onClick={() => void send()}>{intl.formatMessage({ id: 'device.permissions.scan', defaultMessage: 'Scan now' })}</Button>} />
     <div className="v2-device-apps__body">
+      <div className="v2-device-meta">{intl.formatMessage({ id: 'device.permissions.ownerScope',
+        defaultMessage: 'Applies to the Android Owner. Open Users to inspect other users and profiles.' })}</div>
       {saveBlocked && <Callout tone="warn" role="alert">{saveBlocked}</Callout>}
       {atLimit && <Callout tone="warn">{intl.formatMessage({ id: 'device.permissions.limit', defaultMessage: 'Save or discard these 256 changes before editing more permissions.' })}</Callout>}
       {unavailable && <Callout tone="warn" role="alert">{intl.formatMessage({ id: 'device.permissions.unavailable', defaultMessage: 'Could not load permission rules. Changes are paused until the next successful refresh.' })}</Callout>}
@@ -388,12 +418,13 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
           {policy.wifiRadioOff && ' ' + intl.formatMessage({ id: 'device.permissions.wifi', defaultMessage: 'Wi-Fi may turn off.' })}
         </Callout>}
       </>}
-      {pending && <p role="status">{intl.formatMessage({ id: 'device.permissions.wait', defaultMessage: 'Waiting for the device…' })}</p>}
+      {pending && <p role="status">{pendingLabel ?? intl.formatMessage({ id: 'device.permissions.wait', defaultMessage: 'Waiting for the device…' })}</p>}
       {failed && <p role="alert">{latest.status === 'unsupported' ? intl.formatMessage({ id: 'device.permissions.update', defaultMessage: 'Update the Android agent to scan permissions.' }) :
         latest.detail || latest.status}</p>}
       {!data && !pending && <p>{scan ? intl.formatMessage({ id: 'device.permissions.invalid', defaultMessage: 'Invalid permission report. Scan again.' }) : intl.formatMessage({ id: 'device.permissions.empty', defaultMessage: 'No permission scan yet.' })}</p>}
       {(data || hasPolicy) && <>
-        <div className="v2-device-meta">{intl.formatMessage({ id: 'device.permissions.count', defaultMessage: '{apps} apps · {rows} rows' }, { apps: new Set(rows.map(r => r.app.pkg)).size, rows: rows.length })}
+        <div className="v2-device-meta">{intl.formatMessage({ id: 'device.permissions.filteredSummary',
+          defaultMessage: '{apps, plural, one {# app} other {# apps}} · {counts}' }, { apps: groups.size, counts: evidenceCounts(rows) })}
           {data && ' · ' + intl.formatMessage({ id: 'device.permissions.lastScan', defaultMessage: 'Last scan' })}
           {scan?.completedAt && <> · <RelativeTime value={scan.completedAt} /></>}
         </div>
@@ -420,11 +451,11 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
           </Select>
           <Button size="sm" disabled={!canRelease || !appEntries.length}
             onClick={() => prepareRelease(appEntries)}>
-            {intl.formatMessage({ id: 'device.permissions.releaseAppPreview', defaultMessage: 'Preview Default for app' })}
+            {intl.formatMessage({ id: 'device.permissions.releaseAppPreview', defaultMessage: 'Release app locks' })}
           </Button>
           <Button size="sm" disabled={!canRelease || !filteredEntries.length}
             onClick={() => prepareRelease(filteredEntries)}>
-            {intl.formatMessage({ id: 'device.permissions.releaseGroup', defaultMessage: 'Preview Default for matching locks' })}
+            {intl.formatMessage({ id: 'device.permissions.releaseGroup', defaultMessage: 'Release matching locks' })}
           </Button>
         </div>}
         {canEdit && data?.releaseVersion === 1 && (failed || !fresh(scan, now)) && <Callout tone="warn">
@@ -432,10 +463,29 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
         </Callout>}
       </>}
     </div>
-    {managed.length > 0 && <Table aria-label={intl.formatMessage({ id: 'device.permissions.rules', defaultMessage: 'App permission rules' })}
-      columns={rules} minWidth={704} rows={managed} rowKey={rowKey} />}
-    {oneTime.length > 0 && <Table aria-label={intl.formatMessage({ id: 'device.permissions.title', defaultMessage: 'App permissions' })}
-      columns={columns} minWidth={620} rows={oneTime} rowKey={rowKey} />}
+    {visible.map((group, index) => {
+      const { app } = group[0];
+      const id = groupId + '-' + index;
+      const expanded = disclosures[app.pkg] ?? (index === firstWithPermissions || !!query.trim() || !!origin);
+      const managed = group.filter((r): r is ManagedRow => !!r.assignment);
+      const oneTime = group.filter(r => !r.assignment);
+      return <section key={app.pkg} aria-labelledby={id}>
+        <details open={expanded} onToggle={event => {
+          const open = event.currentTarget.open;
+          if (open !== expanded) setDisclosures(previous => ({ ...previous, [app.pkg]: open }));
+        }}>
+          <summary className="v2-device-permission-group">
+            <strong id={id}>{app.label}{app.system ? intl.formatMessage({ id: 'device.permissions.system', defaultMessage: ' · System' }) : ''}</strong>
+            {app.pkg !== app.label && <span className="v2-device-meta">{app.pkg}</span>}
+            <span className="v2-device-meta">{evidenceCounts(group)}</span>
+          </summary>
+          {expanded && managed.length > 0 && <Table aria-label={intl.formatMessage({ id: 'device.permissions.rules', defaultMessage: 'App permission rules' })}
+            columns={rules} minWidth={704} rows={managed} rowKey={rowKey} />}
+          {expanded && oneTime.length > 0 && <Table aria-label={intl.formatMessage({ id: 'device.permissions.title', defaultMessage: 'App permissions' })}
+            columns={columns} minWidth={620} rows={oneTime} rowKey={rowKey} />}
+        </details>
+      </section>;
+    })}
     {(data || hasPolicy) && !rows.length && <div className="v2-device-apps__body">{empty}</div>}
   </Card>
     <Modal open={!!preview} onClose={() => { if (!sending) setPreview(undefined); }} role="alertdialog"
@@ -446,7 +496,7 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
         <Button size="sm" variant="primary" pending={sending} disabled={!validPreview || !canRelease || !selectedEntries.length || selectedEntries.length > releaseLimit}
           onClick={() => {
           if (preview && validPreview && canRelease && fresh(scan)) void send(JSON.stringify({ release: selectedEntries }), preview.scan);
-        }}>{intl.formatMessage({ id: 'device.permissions.releaseConfirm', defaultMessage: 'Confirm Default' })}</Button>
+        }}>{intl.formatMessage({ id: 'device.permissions.releaseConfirm', defaultMessage: '{count, plural, one {Release lock} other {Release locks}}' }, { count: selectedEntries.length })}</Button>
       </>}>
       {!validPreview && <Callout tone="warn">
         {intl.formatMessage({ id: 'device.permissions.releaseChanged', defaultMessage: 'The scan or rule list changed. Close this preview and review the current report.' })}

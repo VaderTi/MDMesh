@@ -41,7 +41,8 @@ export interface FleetSync {
  */
 function summarize(d: DeviceView, s: ConfigStatus | null): SyncVerdict {
   if (d.configurationId != null && (!s || s.configurationId == null)) return NOT_REPORTED;
-  return summarizeStatus(s);
+  const verdict = summarizeStatus(s);
+  return s?.appliedAt == null ? verdict : { ...verdict, appliedAt: s.appliedAt };
 }
 
 export function useFleetSync(devices: DeviceView[], loading: boolean, visible: DeviceView[]): FleetSync {

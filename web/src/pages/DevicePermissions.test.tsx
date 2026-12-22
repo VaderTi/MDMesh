@@ -60,13 +60,38 @@ async function open({
 }
 
 describe('Device permissions', () => {
+  it('groups permissions by app and recalculates evidence counts when searching', async () => {
+    const [scan] = report([
+      { name: camera, granted: true, policy: 'deny', fixed: true },
+      { name: 'android.permission.RECORD_AUDIO', policy: 'unknown' },
+    ]);
+    const snapshot = decodePermissions(scan.detail)!;
+    await open({ scans: [{ ...scan, detail: JSON.stringify({ ...snapshot,
+      apps: [...snapshot.apps, { pkg: 'other', label: 'Work app', system: false, permissions: [{ name: camera, policy: 'default' }] }],
+    }) }] });
+    const group = () => within(screen.getByRole('region', { name: /Service/ }));
+    const second = screen.getByRole('region', { name: 'Work app' });
+    const details = second.querySelector('details')!;
+    expect(details.open).toBe(false);
+    expect(second.querySelector('table')).toBeNull();
+    fireEvent.click(second.querySelector('summary')!);
+    expect(details.open).toBe(true);
+    expect(await within(second).findByRole('table')).toBeTruthy();
+    expect(group().getByRole('columnheader', { name: 'Current access' })).toBeTruthy();
+    expect(group().getByRole('columnheader', { name: 'Reported admin policy' })).toBeTruthy();
+    expect(group().getByText('2 permissions · 1 fixed · 1 conflict · 1 unknown')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search permissions' }), { target: { value: 'microphone' } });
+    expect(group().getByText('1 permission · 0 fixed · 0 conflicts · 1 unknown')).toBeTruthy();
+    expect(group().queryByText('Camera')).toBeNull();
+  });
+
   it('shows the shared agent report with restricted audio and implicit approximate location', async () => {
     const detail = readFileSync(resolve(import.meta.dirname, '../../../proto/vectors/apps-permissions.json'), 'utf8');
     const photos = { ...assigned, packageName: 'org.example.photos', assignedVersionCode: 2,
       requestedPermissions: [...names, 'android.permission.RECORD_AUDIO'], configuration: {}, effective: {} };
     await open({ rules: { ...policy, apps: [photos] }, scans: [{ ...history[0], detail }] });
     expect(screen.getByText('Blocked by AppOps')).toBeTruthy();
-    expect(screen.getByText('Admin policy · Unknown')).toBeTruthy();
+    expect(screen.getByText('Unknown')).toBeTruthy();
     expect(screen.queryByText('Allowed')).toBeNull();
     expect(screen.getByText('While using the app · Approximate location')).toBeTruthy();
     expect(screen.getByText(/Android added approximate location/)).toBeTruthy();
@@ -94,7 +119,7 @@ describe('Device permissions', () => {
     await open({ rules: policy, scans: report([{ name: camera, granted: true, policy: 'deny', appOp }]) });
     expect(screen.getByText(text!)).toBeTruthy();
     if (text === 'Conflicting reports') expect(screen.getByText(/grant flag is set while DPM reports Deny/)).toBeTruthy();
-    expect(screen.getByText('Admin policy · Unknown')).toBeTruthy();
+    expect(screen.getByText('Unknown')).toBeTruthy();
     expect(screen.queryByText('Allowed')).toBeNull();
   });
 
@@ -146,21 +171,25 @@ describe('Device permissions', () => {
     ] }) }];
     const { queue } = await open({ scans, rules: policy });
     expect(screen.getByText(/Device location is off/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Preview Default for microphone/i }));
+    const releaseMicrophone = screen.getByRole('button', { name: /Release lock for microphone/i });
+    releaseMicrophone.focus();
+    fireEvent.click(releaseMicrophone);
     let dialog = screen.getByRole('alertdialog');
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(releaseMicrophone));
     chooseOption(screen.getByLabelText('App to release'), { value: app.pkg });
-    fireEvent.click(screen.getByRole('button', { name: 'Preview Default for app' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Release app locks' }));
     dialog = screen.getByRole('alertdialog');
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     chooseOption(screen.getByLabelText('Rule source'), { value: 'unknown' });
-    fireEvent.click(screen.getByRole('button', { name: 'Preview Default for matching locks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Release matching locks' }));
     dialog = screen.getByRole('alertdialog');
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
     expect(queue).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm Default' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Release locks?$/ }));
     await waitFor(() => expect(queue.mock.calls[0]?.[1]()).toEqual({
       type: 'apps.permissions',
       payload: JSON.stringify({ release: [{ pkg: app.pkg, firstInstallTime: time, permission: fine, origin: 'unknown' }] }),
@@ -181,10 +210,10 @@ describe('Device permissions', () => {
       ],
     }] }) }];
     const { queue } = await open({ scans });
-    fireEvent.click(screen.getByRole('button', { name: 'Preview Default for matching locks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Release matching locks' }));
     const dialog = within(screen.getByRole('alertdialog'));
     for (const box of dialog.getAllByRole('checkbox')) fireEvent.click(box);
-    const confirm = dialog.getByRole('button', { name: 'Confirm Default' }) as HTMLButtonElement;
+    const confirm = dialog.getByRole('button', { name: /^Release locks?$/ }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     fireEvent.click(dialog.getByRole('checkbox', { name: /Camera/ }));
     fireEvent.click(dialog.getByRole('checkbox', { name: /Approximate location/ }));
@@ -196,7 +225,7 @@ describe('Device permissions', () => {
     const body = JSON.parse(request.payload);
     expect(body).toEqual({ release: expect.arrayContaining(releaseExample.release) });
     expect(body.release).toHaveLength(releaseExample.release.length);
-    expect(screen.getByRole('status').textContent).toBe('Waiting for the device…');
+    expect(screen.getByRole('status').textContent).toBe('Queued');
   });
 
   it('requires a current successful scan to preview a release', async () => {
@@ -207,7 +236,7 @@ describe('Device permissions', () => {
       ] }],
     }) }] });
     expect(screen.getByText('Unknown source · Fixed')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Preview Default/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Release .*lock/i })).toBeNull();
     expect(screen.getByText(/Run a new scan before releasing locks/)).toBeTruthy();
   });
 
@@ -369,10 +398,10 @@ describe('Device permission rules', () => {
     expect(queue).not.toHaveBeenCalled();
     expect(refresh).toHaveBeenCalledOnce();
     const row = within(screen.getByText('Camera').closest('tr')!);
-    expect(row.getByText('Grant')).toBeTruthy();
+    expect(row.getAllByText('Grant')[0]).toBeTruthy();
     expect(row.getByText('This device')).toBeTruthy();
     expect(row.getByText('Allowed')).toBeTruthy();
-    expect(row.getByText('Admin policy · grant')).toBeTruthy();
+    expect(row.getAllByText('Grant')[1]).toBeTruthy();
     expect(screen.getByText('Waiting for configuration sync.')).toBeTruthy();
   });
 
@@ -674,6 +703,7 @@ describe('Device permission rules', () => {
       const [scans, setScans] = useState<CommandHistoryItem[]>([old]);
       return <>
         <button onClick={() => setScans([{ id: 2, type: next.type, status: 'delivered' }, old])}>Start scan</button>
+        <button onClick={() => setScans([{ id: 2, type: next.type, status: 'accepted' }, old])}>Accept scan</button>
         <button onClick={() => setScans([next, old])}>Finish scan</button>
         <DevicePermissions number="A" history={scans} queue={vi.fn()} canEdit refresh={vi.fn()} status={synced} />
       </>;
@@ -682,8 +712,10 @@ describe('Device permission rules', () => {
     await screen.findByText(rescan);
     fireEvent.click(screen.getByText('Start scan'));
     await settled();
-    expect(screen.getByText(/Waiting for the device/)).toBeTruthy();
+    expect(screen.getByText('Delivered')).toBeTruthy();
     expect(screen.queryByText(rescan)).toBeNull();
+    fireEvent.click(screen.getByText('Accept scan'));
+    expect(screen.getByText('Running')).toBeTruthy();
     fireEvent.click(screen.getByText('Finish scan'));
     await settled();
     expect(screen.getByText('Configuration in sync.')).toBeTruthy();

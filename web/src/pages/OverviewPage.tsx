@@ -5,7 +5,7 @@ import { forceSync } from '../api/commands';
 import type { ConfigSyncSummary } from '../api/configSync';
 import type { ConfigurationLookup, DeviceView } from '../api/devices';
 import type { ActiveRollout } from '../api/rollout';
-import { isOnline, notConnected } from '../data/presence';
+import { notConnected } from '../data/presence';
 import { LOAD_DEVICES_FAILED } from '../data/useDevices';
 import { useNow } from '../data/useNow';
 import { CORE_ACTION_ACCESS } from '../ext/core/access';
@@ -86,16 +86,11 @@ export function OverviewPage() {
     return c;
   }, [devices, issues, now]);
 
-  // Attention or offline (a wiped device is neither): configuration problems first, then the longest silent (classic
-  // order).
   const needsAttention = useMemo(
     () =>
       devices
-        .filter((d) => {
-          const b = bucketOf(d, issues, now);
-          return b === 'attention' || b === 'offline';
-        })
-        .sort((a, b) => Number(!!issues[b.id]) - Number(!!issues[a.id]) || (a.lastUpdate ?? 0) - (b.lastUpdate ?? 0)),
+        .filter((d) => bucketOf(d, issues, now) === 'attention')
+        .sort((a, b) => (a.lastUpdate ?? 0) - (b.lastUpdate ?? 0)),
     [devices, issues, now],
   );
 
@@ -120,7 +115,7 @@ export function OverviewPage() {
         unknown={unknown}
         rows={needsAttention}
         issues={issues}
-        now={now}
+        offline={counts.offline}
         syncCheck={syncCheck}
         hasDevices={devices.length > 0}
         allWiped={devices.length > 0 && counts.wiped === devices.length}
@@ -370,7 +365,7 @@ function NeedsAttention({
   unknown,
   rows,
   issues,
-  now,
+  offline,
   syncCheck,
   hasDevices,
   allWiped,
@@ -379,7 +374,7 @@ function NeedsAttention({
   unknown?: boolean;
   rows: DeviceView[];
   issues: Record<number, ConfigIssue>;
-  now: number;
+  offline: number;
   syncCheck: SyncCheck;
   hasDevices: boolean;
   /** Every enrolled device was wiped: none is online, so "All clear" would say the opposite. */
@@ -406,8 +401,7 @@ function NeedsAttention({
 
   const shown = rows.slice(0, ATTENTION_ROWS);
   const items: AttentionItem[] = shown.map((d) => {
-    const issue = isOnline(d.lastUpdate, now) ? issues[d.id] : undefined;
-    const r = reasonFor(issue);
+    const r = reasonFor(issues[d.id]);
     const to = paths.device(d.number);
     const name = d.description || d.number;
     let action: ReactNode;
@@ -459,13 +453,34 @@ function NeedsAttention({
   else if (!hasDevices)
     body = (
       <EmptyState bare title="No devices yet">
-        Devices that are offline or whose configuration didn’t apply show up here.
+        {intl.formatMessage({
+          id: 'overview.attention.emptyFleet',
+          defaultMessage: 'Devices with configuration issues show up here.',
+        })}
       </EmptyState>
     );
   else if (allWiped)
     body = (
       <EmptyState bare title="No active devices">
         Every enrolled device was wiped.
+      </EmptyState>
+    );
+  else if (items.length === 0 && offline > 0)
+    body = (
+      <EmptyState
+        bare
+        title={
+          syncCheck === 'complete'
+            ? intl.formatMessage({ id: 'overview.attention.noIssues', defaultMessage: 'No configuration issues on online devices' })
+            : intl.formatMessage({ id: 'overview.attention.noKnownIssues', defaultMessage: 'No known configuration issues on online devices' })
+        }
+      >
+        <Link to={`${paths.devices}?status=offline`}>
+          {intl.formatMessage(
+            { id: 'overview.attention.offlineCount', defaultMessage: '{count, plural, one {# device is offline} other {# devices are offline}}' },
+            { count: offline },
+          )}
+        </Link>
       </EmptyState>
     );
   else if (items.length === 0)

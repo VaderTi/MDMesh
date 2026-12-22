@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { FormattedMessage, useIntl } from 'react-intl';
 import { changeAndroidUserApp, getUserAppPolicy, type AndroidUserApp, type AndroidUserApps } from '../api/androidUsers';
 import { appCategory, getVersions, listApplications, type ApplicationVersion } from '../api/applications';
@@ -6,13 +7,15 @@ import type { CommandHistoryItem } from '../api/commands';
 import { hasInstallIdentity, matchesApp, readUserApps, verifiedApp, type Source } from '../data/androidUserApps';
 import { byLabel, isAgentPackage } from '../data/deviceApps';
 import { CORE_PAGE_ACCESS } from '../ext/core/access';
+import { paths } from '../routes';
 import { usePermission } from '../ext/permissions';
 import { Button, Callout, Checkbox, Field, Modal, SearchInput, Segmented, Select, SkeletonRows, Table, type Column } from '../ui';
 import { appColumns } from './DeviceDetailApps';
 import { useUserChange } from './useUserChange';
 
 type Props = {
-  number: string; target: Source; sources: Source[]; inventory: AndroidUserApps; remove?: AndroidUserApp;
+  number: string; deviceName?: string; configurationId?: number;
+  otherUsers: { serialNumber: number; name: string }[]; target: Source; sources: Source[]; inventory: AndroidUserApps; remove?: AndroidUserApp;
   allowed: boolean; close: () => void; saved: (command?: CommandHistoryItem) => void;
 };
 type Candidate = AndroidUserApp & ({ source: Source } | { applicationId: number });
@@ -72,9 +75,9 @@ export function installableUserAppVersions(rows: ApplicationVersion[], libraryId
     .sort((a, b) => b.versionCode! - a.versionCode!);
 }
 
-export function UserAppDialog({ number, target, sources, inventory, remove, allowed, close, saved }: Props) {
+export function UserAppDialog({ number, deviceName, configurationId, otherUsers, target, sources, inventory, remove, allowed, close, saved }: Props) {
   const intl = useIntl();
-  const { busy, error, submit, clearError } = useUserChange(number, close, saved);
+  const { busy, error, errorKey, submit, clearError } = useUserChange(number, close, saved);
   const canReadLibrary = usePermission(CORE_PAGE_ACCESS.apps);
   const [mode, setMode] = useState<'device' | 'library'>('device');
   const [query, setQuery] = useState('');
@@ -83,16 +86,18 @@ export function UserAppDialog({ number, target, sources, inventory, remove, allo
   const [versionId, setVersionId] = useState<number>();
   const [confirmed, setConfirmed] = useState(false);
   const serial = target.serialNumber;
+  const blockedByConfiguration = /^error\.agent\.androidUsers\.app(ProfileInstall|ProfileUninstall|VersionPinned)$/.test(errorKey ?? '');
+  const canReadConfiguration = usePermission(CORE_PAGE_ACCESS.configurations);
   const [profileName, setProfileName] = useState('');
   useEffect(() => {
     setProfileName('');
-    if (!error) return;
+    if (!blockedByConfiguration) return;
     const controller = new AbortController();
     void getUserAppPolicy(number, serial, controller.signal).then((policy) => {
       if (!controller.signal.aborted && policy?.profileName) setProfileName(policy.profileName);
     }).catch(() => undefined);
     return () => controller.abort();
-  }, [number, serial, error]);
+  }, [number, serial, blockedByConfiguration]);
   const reports = useOtherReports(number, sources.filter((s) => s.serialNumber !== serial), !!remove);
   const fromLibrary = mode === 'library' && canReadLibrary;
   const library = useLibrary(fromLibrary);
@@ -156,13 +161,16 @@ export function UserAppDialog({ number, target, sources, inventory, remove, allo
       <FormattedMessage id="device.users.apps.select" defaultMessage="Select" />
     </Button>,
   });
-  const affected = reports?.flatMap((r) => {
-    const user = sources.find((u) => u.serialNumber === r?.serialNumber);
-    return user && r?.apps.some((a) => a.pkg === app?.pkg) ? [`${user.name} (#${user.serialNumber})`] : [];
-  });
+  const matchingReports = reports?.filter((report): report is AndroidUserApps => !!report &&
+    sources.some((user) => user.available && user.serialNumber === report.serialNumber &&
+      user.appsCollectedAt === report.collectedAt && user.appCount === report.apps.length));
+  const affected = otherUsers.filter((user) => matchingReports?.some((report) =>
+    report.serialNumber === user.serialNumber && report.apps.some((installed) => installed.pkg === app?.pkg)));
+  const unknown = otherUsers.filter((user) => !matchingReports?.some((report) => report.serialNumber === user.serialNumber));
+  const formatUsers = (users: typeof otherUsers) => intl.formatList(users.map((user) => user.name + " (#" + user.serialNumber + ")"));
   return <Modal open onClose={() => { if (!busy) close(); }} size={app ? 'md' : 'lg'} role={remove ? 'alertdialog' : 'dialog'}
     title={title} description={intl.formatMessage({ id: 'device.users.target', defaultMessage: '{device} · {user} · Serial {serial}' },
-      { device: number, user: target.name, serial: String(serial) })}
+      { device: deviceName || number, user: target.name, serial: String(serial) })}
     footer={<>
       <Button size="lg" variant="ghost" disabled={busy} onClick={close}><FormattedMessage id="device.users.cancel" defaultMessage="Cancel" /></Button>
       {choice && <Button size="lg" disabled={busy} onClick={() => {
@@ -178,8 +186,13 @@ export function UserAppDialog({ number, target, sources, inventory, remove, allo
       {!current && <Callout tone="warn" role="alert"><FormattedMessage id="device.users.changed"
         defaultMessage="This action is no longer available. Close the dialog and check the latest user list." /></Callout>}
       {error && <Callout role="alert" tone="alert">{error}
-        {profileName && <div><FormattedMessage id="device.users.policy.profile" defaultMessage="Device configuration: {profile}"
+        {blockedByConfiguration && profileName && <div><FormattedMessage id="device.users.policy.profile" defaultMessage="Device configuration: {profile}"
           values={{ profile: profileName }} /></div>}
+        {blockedByConfiguration && canReadConfiguration && configurationId != null &&
+          <Link to={`${paths.configuration(configurationId)}#apps`} target="_blank" rel="noopener">
+            <FormattedMessage id="device.users.policy.openConfiguration"
+              defaultMessage="Open configuration app rules (opens in a new tab)" />
+          </Link>}
       </Callout>}
       {!app ? <>
         {canReadLibrary && <Segmented<'device' | 'library'> value={mode} onChange={(v) => { setMode(v); setQuery(''); }}
@@ -223,12 +236,14 @@ export function UserAppDialog({ number, target, sources, inventory, remove, allo
             </Field>
             <Callout tone="warn"><FormattedMessage id="device.users.apps.sharedWarning"
               defaultMessage="Android shares one version across the phone. Installing this APK may update the app for every user who has it, including users without a report." />
-              {!!affected?.length && <div><FormattedMessage id="device.users.apps.affected"
-                defaultMessage="Also reported by {users}" values={{ users: <bdi>{affected.join(', ')}</bdi> }} /></div>}
             </Callout>
             <Checkbox disabled={busy} checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)}
               label={intl.formatMessage({ id: 'device.users.apps.sharedConfirm', defaultMessage: 'Allow this APK to update the app for other users.' })} />
           </>}
+        {reports && !!affected.length && <div><FormattedMessage id="device.users.apps.affected"
+          defaultMessage="Also reported by {users}" values={{ users: <bdi>{formatUsers(affected)}</bdi> }} /></div>}
+        {reports && !!unknown.length && <div><FormattedMessage id="device.users.apps.unknownUsers"
+          defaultMessage="No current app report for {users}." values={{ users: <bdi>{formatUsers(unknown)}</bdi> }} /></div>}
       </>}
     </div>
   </Modal>;

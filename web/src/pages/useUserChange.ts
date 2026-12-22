@@ -9,11 +9,11 @@ export function useUserChange(number: string, close: () => void, saved: (command
   const intl = useIntl();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<{ text: string; key?: string }>();
   const submit = async (send: () => Promise<CommandHistoryItem | void>, alias = false) => {
     if (busy) return;
     setBusy(true);
-    setError('');
+    setFailure(undefined);
     try {
       const command = await send();
       toast.push('ok', alias
@@ -27,11 +27,11 @@ export function useUserChange(number: string, close: () => void, saved: (command
         saved();
         close();
       } else {
-        setError(androidUserError(intl, e));
+        setFailure({ text: androidUserError(intl, e), key: e instanceof Error ? e.message : undefined });
       }
     } finally {
       setBusy(false);
     }
   };
-  return { busy, error, submit, clearError: () => setError('') };
+  return { busy, error: failure?.text, errorKey: failure?.key, submit, clearError: () => setFailure(undefined) };
 }

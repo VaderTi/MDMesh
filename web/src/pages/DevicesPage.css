@@ -187,3 +187,8 @@
     max-width: none;
   }
 }
+
+.v2 .v2-devices-config-confirmed {
+  display: block;
+  padding-top: var(--space-1);
+}

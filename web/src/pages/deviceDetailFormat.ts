@@ -1,4 +1,5 @@
 // Pure display helpers for the device detail page. No React here.
+import type { IntlShape } from 'react-intl';
 import { DEVICE_RESET_REVISION, type ConfigStatus } from '../api/configSync';
 import type { Outcome } from '../data/configOutcomes';
 import { LOCATION_HISTORY_LIMIT, type LocationFix } from '../api/deviceLocations';
@@ -189,7 +190,7 @@ export function configNeedsPanel(s: ConfigStatus | null, outcomes: Outcome[]): b
 }
 
 /** Command status → status pill (Done / Failed / Expired). */
-export function commandStatus(status: string): { kind: StatusKind; label?: string } {
+export function commandStatus(status: string, intl: IntlShape): { kind: StatusKind; label?: string } {
   switch (status) {
     case 'done':
       return { kind: 'done' };
@@ -200,11 +201,11 @@ export function commandStatus(status: string): { kind: StatusKind; label?: strin
     case 'unsupported':
       return { kind: 'notSupported' };
     case 'pending':
-      return { kind: 'pending' };
+      return { kind: 'pending', label: intl.formatMessage({ id: 'device.command.queued', defaultMessage: 'Queued' }) };
     case 'delivered':
-      return { kind: 'pending', label: 'Delivered' };
+      return { kind: 'pending', label: intl.formatMessage({ id: 'device.command.delivered', defaultMessage: 'Delivered' }) };
     case 'accepted':
-      return { kind: 'pending', label: 'Running' };
+      return { kind: 'pending', label: intl.formatMessage({ id: 'device.command.running', defaultMessage: 'Running' }) };
     default:
       return { kind: 'pending', label: capitalise(status) };
   }

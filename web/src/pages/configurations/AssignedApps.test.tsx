@@ -31,7 +31,7 @@ const assigned = (list = TEN): ConfigApp[] =>
   list.map(([id, name, pkg, action]) => ({ id, name, pkg, version: '1.0', action, showIcon: true, usedVersionId: 100 + id, remove: false }));
 
 /** Configuration 7 with `apps` assigned, and one more app in the library (Agenda) to add. */
-function open(apps = assigned(), configuration: Record<string, unknown> = {}) {
+function open(apps = assigned(), configuration: Record<string, unknown> = {}, deviceCount = 0) {
   const puts: Record<string, unknown>[] = [];
   const answer = (path: string, init?: RequestInit): unknown => {
     const p = new URL(path, 'http://console').pathname.replace('/rest', '');
@@ -46,7 +46,7 @@ function open(apps = assigned(), configuration: Record<string, unknown> = {}) {
       return [{ id: 11, name: 'Agenda', pkg: 'com.acme.agenda', version: '2.0', type: 'app', latestVersion: 111 }];
     }
     if (p === '/private/agent/v1/configurations/syncSummary') {
-      return [{ configurationId: 7, total: 0, inSync: 0, outOfSync: 0, unsupported: 0, neverSeen: 0 }];
+      return [{ configurationId: 7, total: deviceCount, inSync: deviceCount, outOfSync: 0, unsupported: 0, neverSeen: 0 }];
     }
     return null;
   };
@@ -76,13 +76,39 @@ const saveBar = () => screen.queryByRole('region', { name: 'Unsaved changes' });
 const live = () => document.querySelector('.v2-cfged-appsbar [aria-live="polite"]')!;
 const loaded = () => screen.findByRole('combobox', { name: 'On devices, Chrome' });
 
-async function save() {
+async function save(confirm = true) {
   const button = within(saveBar()!).getByRole<HTMLButtonElement>('button', { name: 'Save and apply' });
   await waitFor(() => expect(button.disabled).toBe(false));
   fireEvent.click(button);
+  const review = screen.queryByRole('dialog', { name: 'Review configuration changes' });
+  if (confirm && review) fireEvent.click(within(review).getByRole('button', { name: 'Save and apply' }));
 }
 
 describe('assigned apps: search, filter and sort', () => {
+  it('previews changes and affected devices before sending them', async () => {
+    const { puts } = open(assigned(), {}, 2);
+    await loaded();
+    chooseOption(actionOf('Chrome'), { value: '4' });
+    await waitFor(() => expect(document.activeElement).toBe(actionOf('Chrome')));
+    const trigger = within(saveBar()!).getByRole('button', { name: 'Save and apply' });
+    trigger.focus();
+    await save(false);
+    const modal = within(await screen.findByRole('dialog', { name: 'Review configuration changes' }));
+    expect(modal.getByText(/2 devices use this configuration/)).toBeTruthy();
+    expect(modal.getByRole('list', { name: 'Changed settings' }).textContent).toContain('Apps');
+    expect(modal.getByText(/Uninstall Chrome\?/)).toBeTruthy();
+    expect(modal.getByRole('link', { name: /View affected devices/ }).getAttribute('href')).toBe('/devices?config=7');
+    expect(puts).toHaveLength(0);
+    fireEvent.click(modal.getByRole('button', { name: 'Keep editing' }));
+    expect(puts).toHaveLength(0);
+    expect(saveBar()).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await save(false);
+    const reopened = within(await screen.findByRole('dialog', { name: 'Review configuration changes' }));
+    fireEvent.click(reopened.getByRole('button', { name: 'Save and apply' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+  });
+
   it('refuses to save conflicting install and uninstall actions for the same package', async () => {
     const apps = assigned(TEN.slice(0, 2));
     apps[1].pkg = apps[0].pkg;

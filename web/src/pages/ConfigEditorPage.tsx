@@ -103,7 +103,7 @@ import {
   CopyConfigModal,
   DeleteConfigModal,
   duplicateName,
-  KioskConfirmModal,
+  ApplyConfigModal,
   trimName,
 } from './configurations/modals';
 import { devicesBlockingDelete, plural, usedByLine, wipedOnly, wipedOnlyLine } from './configurations/sync';
@@ -468,7 +468,7 @@ function Editor({
   const [baseline, setBaseline] = useState<Configuration>(() => ({ ...initial }));
   const [busy, setBusy] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [confirmKeys, setConfirmKeys] = useState<string[] | null>(null);
+  const [review, setReview] = useState<{ fields: string[]; uninstall: string[]; kiosk: boolean } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [copying, setCopying] = useState(false);
   // Duplicate (PUT /configurations/copy) and Delete both need copy_config (ext/core/access.ts).
@@ -678,10 +678,14 @@ function Editor({
     }
     const newlyUninstalled = allowed.filter((app) => app.action === 4 &&
       !(baseline.applications ?? []).some((previous) => previous.id === app.id && previous.action === 4));
-    if (newlyUninstalled.length && !window.confirm(intl.formatMessage({ id: 'configuration.apps.uninstall.confirm', defaultMessage: 'Uninstall {apps}? These apps and their data will be removed from every device using this configuration.' }, { apps: newlyUninstalled.map((app) => app.name ?? app.pkg ?? String(app.id)).join(', ') }))) return;
-    // deviceCount null = unknown -> confirm anyway (fail closed); 0 = no device will re-apply.
-    if (kioskKeys.length > 0 && deviceCount !== 0) {
-      setConfirmKeys(kioskKeys);
+    const reviewFields = new Set([...changed, ...kioskKeys]);
+    const changesDeviceSettings = [...reviewFields].some((key) => !FIELD[key]?.metadata && !FIELD[key]?.enrollQr);
+    if ((!isNew && changesDeviceSettings) || newlyUninstalled.length > 0) {
+      setReview({
+        fields: [...reviewFields],
+        kiosk: kioskKeys.length > 0,
+        uninstall: newlyUninstalled.map((app) => app.name ?? app.pkg ?? String(app.id)),
+      });
       return;
     }
     void doSave();
@@ -1329,15 +1333,16 @@ function Editor({
         onAdd={addApps}
         onClose={() => setPickerOpen(false)}
       />
-      <KioskConfirmModal
-        keys={confirmKeys}
-        count={deviceCount}
+      <ApplyConfigModal
+        review={review}
+        configurationId={initial.id}
+        count={isNew ? 0 : syncRow && syncRow.total > 0 ? syncRow.total : null}
         saveDisabled={backgroundUploading || invalidAppUseAllowlist}
         saveDisabledReason={saveBlocked}
-        onCancel={() => setConfirmKeys(null)}
+        onCancel={() => setReview(null)}
         onConfirm={() => {
           if (backgroundUploading) return;
-          setConfirmKeys(null);
+          setReview(null);
           void doSave();
         }}
       />
