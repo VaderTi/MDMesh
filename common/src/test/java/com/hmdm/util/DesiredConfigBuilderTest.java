@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.extension.DesiredConfigContributor;
 import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.Configuration;
+import com.hmdm.persistence.domain.DeviceAppOverride;
 import com.hmdm.persistence.domain.DeviceAppPermission;
 import com.hmdm.persistence.domain.DeviceLocationPolicy;
 import com.hmdm.persistence.domain.IconSize;
@@ -62,6 +63,59 @@ public class DesiredConfigBuilderTest {
         pin.setReporting("off");
         assertEquals("off", DesiredConfigBuilder.effectiveReporting(cfg, pin));
         assertEquals("active", DesiredConfigBuilder.profileReporting(cfg));
+    }
+
+    @Test public void owner_app_overrides_preserve_metadata_and_order() {
+        Application keep = app(1, 10, "example.keep", 1);
+        Application update = app(2, 20, "example.update", 1);
+        update.setScreenOrder(3);
+        Application unmanaged = app(3, 30, "example.unmanaged", 1);
+        DeviceAppOverride install = appOverride("example.update", "install", 0);
+        install.setVersionId(22);
+        List<Application> configured = Arrays.asList(keep, update, unmanaged);
+        List<DeviceAppOverride> overrides = Arrays.asList(install, appOverride("example.unmanaged", "unmanaged", 0),
+                appOverride("example.keep", "uninstall", 12));
+
+        List<Application> effective = DesiredConfigBuilder.overrideApps(configured, overrides);
+        assertEquals(2, effective.size());
+        assertSame(keep, effective.get(0));
+        assertEquals(Integer.valueOf(22), effective.get(1).getUsedVersionId());
+        assertEquals(Integer.valueOf(2), effective.get(1).getId());
+        assertEquals(Integer.valueOf(3), effective.get(1).getScreenOrder());
+        assertTrue(effective.get(1).getShowIcon());
+        assertEquals(Integer.valueOf(20), update.getUsedVersionId());
+
+        Configuration cfg = kioskConfig();
+        cfg.setKioskMode(false);
+        cfg.setMainAppId(10);
+        cfg.setRestrictAppUseToAssigned(true);
+        DesiredConfig doc = DesiredConfigBuilder.prepare(cfg, configured, null, overrides)
+                .forDevice(Collections.emptyList());
+        assertEquals(Arrays.asList("example.keep", "example.unmanaged", "example.update"),
+                doc.getAppAccess().getAllowedPackages());
+        assertNull(doc.getAppUninstallPackages());
+    }
+
+    @Test public void overrides_do_not_remove_system_or_kiosk_main_apps() {
+        Configuration cfg = kioskConfig();
+        cfg.setMainAppId(10);
+        Application main = app(1, 10, "example.pin", 1);
+        Application system = app(2, 20, "example.system", 1);
+        system.setSystem(true);
+        DesiredConfig doc = DesiredConfigBuilder.prepare(cfg, Arrays.asList(main, system), null,
+                Arrays.asList(appOverride("example.pin", "uninstall", 0),
+                        appOverride("example.system", "uninstall", 0),
+                        appOverride("com.mdmesh.agent", "uninstall", 0))).forDevice(Collections.emptyList());
+        assertEquals("example.pin", doc.getKiosk().getPinPackage());
+        assertNull(doc.getAppUninstallPackages());
+    }
+
+    private static DeviceAppOverride appOverride(String pkg, String mode, int serial) {
+        DeviceAppOverride row = new DeviceAppOverride();
+        row.setPackageName(pkg);
+        row.setMode(mode);
+        row.setSerialNumber(serial);
+        return row;
     }
 
     @Test public void uninstall_requires_new_explicit_action() {

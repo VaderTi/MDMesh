@@ -32,6 +32,8 @@ import com.hmdm.rest.resource.support.PermissionReports;
 import com.hmdm.rest.resource.support.AndroidUsers;
 import com.hmdm.rest.resource.support.AndroidUserApps;
 import com.hmdm.rest.resource.support.UserAppOperations;
+import com.hmdm.rest.resource.support.UserAppOverrideReconciler;
+import com.hmdm.persistence.domain.DeviceAppOverride;
 import com.hmdm.rest.resource.support.UserPermissionChanges;
 import com.hmdm.util.CommandPayloads;
 import com.hmdm.util.AgentCapabilityTokens;
@@ -647,6 +649,15 @@ public class AgentResource {
         // Configuration apps: queue app.install for the apps its configuration gained (an app added, a new version, a
         // move to another configuration) that the device doesn't have yet, so they ride this response too.
         appReconciler.reconcile(device, deviceTokens, appsRevision, now);
+        if (androidUsers != null && deviceTokens.contains(UserAppOperations.CAPABILITY)) {
+            try {
+                UserAppOverrideReconciler.reconcile(device, configReconciler.appRules(device), androidUsers, commandDAO, now);
+            } catch (DeviceGoneException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                logger.warn("User app policy reconciliation deferred for {}", deviceNumber, e);
+            }
+        }
         // A staged agent update whose command expired (its result was lost) or was never queued: queue it again here.
         rolloutRequeuer.requeue(device, now);
 
@@ -687,14 +698,22 @@ public class AgentResource {
             }
             if (CommandPayloads.userAppCommand(stored.getType())) {
                 try {
-                    ObjectNode payload = capsJson != null && deviceTokens.contains(UserAppOperations.capability(stored.getType()))
-                            ? UserAppOperations.delivery(stored, androidUsers, now, id -> commandDAO.userApps(device.getId(), id))
-                            : null;
-                    if (payload == null || pending.stream().anyMatch(c -> WIPE_COMMAND.equals(c.getType()))) {
-                        refuse(deviceNumber, stored, "User app command expired, inaccessible or changed. Refresh Users.", now);
+                    if (capsJson == null || !deviceTokens.contains(UserAppOperations.capability(stored.getType()))
+                            || pending.stream().anyMatch(c -> WIPE_COMMAND.equals(c.getType()))) {
+                        refuse(deviceNumber, stored, "User app command unavailable. Refresh Users.", now);
                         continue;
                     }
+                    ObjectNode roster = androidUsers;
                     AgentCommand claimed = configReconciler.withAppPolicy(device, (current, policy, apps) -> {
+                        List<DeviceAppOverride> rules = configReconciler.appRules(current);
+                        boolean automatic = UserAppOverrideReconciler.automatic(stored);
+                        ObjectNode payload = automatic
+                                ? UserAppOverrideReconciler.delivery(stored, rules, roster, now, id -> commandDAO.userApps(current.getId(), id))
+                                : UserAppOperations.delivery(stored, roster, now, id -> commandDAO.userApps(current.getId(), id));
+                        if (payload == null) {
+                            refuse(current.getNumber(), stored, "User app command expired, inaccessible or changed. Refresh Users.", now);
+                            return null;
+                        }
                         if (CommandPayloads.USER_PERMISSION_SET.equals(stored.getType())) {
                             String snapshot = commandDAO.userPermissions(current.getId(), payload.path("serialNumber").intValue(),
                                     payload.path("packageName").textValue());
@@ -703,11 +722,23 @@ public class AgentResource {
                                 return null;
                             }
                         }
-                        if (current.getWipedAt() != null || !UserAppOperations.allowed(stored.getType(), payload, policy, apps)) {
-                            refuse(stored.getDeviceNumber(), stored, "User app change conflicts with device policy", now);
+                        if (automatic && CommandPayloads.USER_INSTALL.equals(stored.getType())) {
+                            boolean available = rules.stream().anyMatch(r -> r.getSerialNumber() == payload.path("serialNumber").intValue()
+                                    && r.getPackageName().equals(payload.path("packageName").textValue())
+                                    && unsecureDAO.overrideApplication(r) != null);
+                            if (!available) {
+                                refuse(current.getNumber(), stored, "Selected app version is no longer available", now);
+                                return null;
+                            }
+                        }
+                        String conflict = UserAppOperations.refusal(stored.getType(), payload, policy, apps, rules);
+                        if (current.getWipedAt() != null || conflict != null) {
+                            refuse(current.getNumber(), stored, conflict == null ? "Device wiped" : conflict, now);
                             return null;
                         }
-                        return commandDAO.claimCheckedForDelivery(stored, now, stored.getPayload());
+                        AgentCommand result = commandDAO.claimCheckedForDelivery(stored, now, stored.getPayload());
+                        if (automatic && result != null) result.setPayload(payload.toString());
+                        return result;
                     });
                     if (claimed != null) commands.add(toWire(claimed));
                 } catch (DeviceGoneException e) {

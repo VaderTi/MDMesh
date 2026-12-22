@@ -71,6 +71,7 @@ public class DevicePermissionService {
         for (Application app : apps) {
             if (app.getCustomerId() != device.getCustomerId() && !app.isCommonApplication()) return Response.PERMISSION_DENIED();
         }
+        apps = com.hmdm.util.DesiredConfigBuilder.overrideApps(cfg, apps, data.getAppOverrides(new Integer[]{device.getId()}));
         Set<String> capabilities = AgentCapabilityTokens.flatten(agents.getDeviceCapabilities(number));
         boolean supported = capabilities.contains(DesiredConfigBuilder.CAPABILITY)
                 && capabilities.contains(DesiredConfigBuilder.APP_PERMISSIONS_CAPABILITY);

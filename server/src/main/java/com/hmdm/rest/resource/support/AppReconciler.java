@@ -67,6 +67,12 @@ public class AppReconciler {
         this.installer = installer;
     }
 
+    private List<Integer> versionIds(Device device) {
+        if (installer.ownerRules(device).isEmpty()) return unsecureDAO.getConfigurationInstallVersionIds(device.getConfigurationId());
+        return installer.installableApps(device).stream().map(Application::getUsedVersionId)
+                .filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toList());
+    }
+
     /**
      * @param appsRevision the revision stored for the device (null = none: decide its whole set)
      * @return how many app.install were queued
@@ -79,7 +85,7 @@ public class AppReconciler {
             if (device == null || device.getConfigurationId() == null) return 0;
             String number = device.getNumber();
             Integer cfgId = device.getConfigurationId();
-            List<Integer> ids = unsecureDAO.getConfigurationInstallVersionIds(cfgId);
+            List<Integer> ids = versionIds(device);
             String current = AppReconcileDecision.revision(cfgId, ids);
             if (current.equals(appsRevision)) return 0;
             // The versions this change added. A device with no set stored for its configuration (new, or moved here)
@@ -117,7 +123,7 @@ public class AppReconciler {
             }
             // Stored only if the set is still the one decided: a save in between is looked at next time.
             if (settled && current.equals(AppReconcileDecision.revision(cfgId,
-                    unsecureDAO.getConfigurationInstallVersionIds(cfgId)))) {
+                    versionIds(device)))) {
                 commandDAO.updateAppsRevision(number, current);
             }
             if (queued > 0) {

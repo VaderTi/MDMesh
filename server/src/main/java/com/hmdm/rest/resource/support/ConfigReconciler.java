@@ -7,6 +7,7 @@ import com.hmdm.persistence.domain.AgentCommand;
 import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.Configuration;
 import com.hmdm.persistence.domain.Device;
+import com.hmdm.persistence.domain.DeviceAppOverride;
 import com.hmdm.persistence.domain.DeviceAppPermission;
 import com.hmdm.persistence.domain.DeviceLocationPolicy;
 import com.hmdm.rest.json.agent.DesiredAppPermissions;
@@ -85,7 +86,9 @@ public class ConfigReconciler {
         List<DeviceAppPermission> overrides = current.getId() == null ? Collections.emptyList()
                 : unsecureDAO.getDeviceAppPermissions(current.getId());
         DeviceLocationPolicy location = unsecureDAO.getDeviceLocationPolicy(current.getId());
-        return read(current.getConfigurationId(), overrides, location);
+        Snapshot s = read(current.getConfigurationId(), overrides, location);
+        if (s != null && current.getId() != null) s.rules = appRules(current);
+        return s;
     }
 
     /** Read after any concurrent edit commits and hold the registration lock through the pending command update. */
@@ -106,18 +109,28 @@ public class ConfigReconciler {
             }
             if (current.getConfigurationId() == null) return action.apply(current, null, Collections.emptyList());
             Snapshot s = snapshot(current);
-            return s == null ? null : action.apply(current, prepare(s).forDevice(s.overrides, s.location), s.apps);
+            return s == null ? null : action.apply(current, prepare(s).forDevice(s.overrides, s.location),
+                    DesiredConfigBuilder.overrideApps(s.cfg, s.apps, s.rules));
         });
     }
 
+    public List<DeviceAppOverride> appRules(Device device) {
+        return unsecureDAO.getAppOverrides(new Integer[]{device.getId()});
+    }
+
     private DesiredConfigBuilder prepare(Snapshot s) {
-        return DesiredConfigBuilder.prepare(s.cfg, s.apps, extensionPoints.contributors(s.cfg.getCustomerId()));
+        return DesiredConfigBuilder.prepare(s.cfg, s.apps, extensionPoints.contributors(s.cfg.getCustomerId()), s.rules);
     }
 
     /** Once per configuration, within the summary's snapshot. Overrides are loaded in bulk by the caller. */
     public DesiredConfigBuilder summaryBase(Integer configurationId) {
+        return summaryBase(configurationId, Collections.emptyList());
+    }
+
+    public DesiredConfigBuilder summaryBase(Integer configurationId, List<DeviceAppOverride> rules) {
         try {
             Snapshot s = read(configurationId, Collections.emptyList(), null);
+            if (s != null) s.rules = rules;
             return s == null ? null : prepare(s);
         } catch (IllegalStateException e) {
             logBuildFailed(configurationId, e);
@@ -127,6 +140,7 @@ public class ConfigReconciler {
 
     private static final class Snapshot {
         final Configuration cfg;
+        List<DeviceAppOverride> rules = Collections.emptyList();
         final List<Application> apps;
         final List<DeviceAppPermission> overrides;
 

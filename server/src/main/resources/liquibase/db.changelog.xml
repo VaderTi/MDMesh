@@ -3625,4 +3625,22 @@
         <rollback>ALTER TABLE device_state DROP COLUMN locationServicesEnabled, DROP COLUMN locationReportingMode;</rollback>
     </changeSet>
 
+    <changeSet id="26.12.22-device-app-overrides" author="mdmesh" context="common">
+        <comment>Per-device application overrides keyed by Android user serial and package.</comment>
+        <sql>CREATE TABLE device_app_overrides (
+            deviceId INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+            serialNumber INTEGER NOT NULL,
+            packageName VARCHAR(255) NOT NULL,
+            mode VARCHAR(16) NOT NULL,
+            applicationId INTEGER,
+            versionId INTEGER,
+            versionCode INTEGER NOT NULL DEFAULT 0,
+            payload TEXT,
+            PRIMARY KEY (deviceId, serialNumber, packageName),
+            CHECK (serialNumber >= 0),
+            CHECK (mode IN ('install','uninstall','unmanaged')),
+            CHECK (mode != 'install' OR (applicationId IS NOT NULL AND versionId IS NOT NULL))
+        );</sql>
+        <rollback>DROP TABLE device_app_overrides;</rollback>
+    </changeSet>
 </databaseChangeLog>

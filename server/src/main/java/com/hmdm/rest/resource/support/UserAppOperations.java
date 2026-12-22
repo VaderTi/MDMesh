@@ -13,6 +13,7 @@ import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.ApplicationType;
 import com.hmdm.persistence.domain.ApplicationVersion;
 import com.hmdm.persistence.domain.Device;
+import com.hmdm.persistence.domain.DeviceAppOverride;
 import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.util.CommandPayloads;
 import com.hmdm.util.DesiredConfigBuilder;
@@ -33,7 +34,7 @@ public final class UserAppOperations {
     public static final String CHANGED = "error.agent.androidUsers.appChanged";
     public static final String PROTECTED = "error.agent.androidUsers.appProtected";
     public static final String VERSION = "error.agent.androidUsers.appVersion";
-    private static final String AGENT = "com.mdmesh.agent";
+
 
     private UserAppOperations() {}
 
@@ -150,33 +151,55 @@ public final class UserAppOperations {
 
     /** The Owner's policies govern its own membership. Library installs can change a shared APK anywhere. */
     public static boolean allowed(String type, JsonNode payload, DesiredConfig policy, List<Application> apps) {
-        boolean owner = serial(payload.get("serialNumber")) == 0;
+        return refusal(type, payload, policy, apps, java.util.Collections.emptyList()) == null;
+    }
+
+    private static final String ERROR = "error.agent.androidUsers.";
+
+    public static String refusal(String type, JsonNode payload, DesiredConfig policy, List<Application> apps,
+                                 List<DeviceAppOverride> rules) {
+        int serial = serial(payload.get("serialNumber"));
+        boolean owner = serial == 0;
         boolean uninstall = USER_UNINSTALL.equals(type);
+        boolean permissions = CommandPayloads.USER_PERMISSION_SET.equals(type);
         String pkg = payload.path("packageName").asText();
-        if (CommandPayloads.USER_PERMISSION_SCAN.equals(type)) return true;
-        if (AGENT.equals(pkg) || "android".equals(pkg)) return false;
+        if (CommandPayloads.USER_PERMISSION_SCAN.equals(type)) return null;
+        if (protectedPackage(pkg, apps)) return ERROR + "appSystem";
+        for (DeviceAppOverride rule : rules) {
+            if (!pkg.equals(rule.getPackageName()) || permissions) continue;
+            boolean target = rule.getSerialNumber() == serial;
+            if ("install".equals(rule.getMode())) {
+                if (uninstall && target) return ERROR + "appOverrideInstall";
+                if ((USER_INSTALL.equals(type) || (target && USER_EXISTING.equals(type)))
+                        && rule.getVersionCode() != payload.path("versionCode").longValue()) return ERROR + "appSharedVersion";
+            }
+            if (target && !uninstall && "uninstall".equals(rule.getMode())) return ERROR + "appOverrideUninstall";
+        }
         for (Application app : apps) {
-            if (app == null || !pkg.equals(app.getPkg())) continue;
-            if (app.isSystem()) return false;
-            if (app.getAction() == DesiredConfigBuilder.ACTION_INSTALL) {
-                if (owner && uninstall) return false;
-                if ((USER_INSTALL.equals(type) || (owner && USER_EXISTING.equals(type))) && app.getVersionCode() > 0
-                        && app.getVersionCode() != payload.path("versionCode").longValue()) return false;
-            }
+            if (app == null || !pkg.equals(app.getPkg()) || app.getAction() != DesiredConfigBuilder.ACTION_INSTALL) continue;
+            if (owner && uninstall) return ERROR + "appProfileInstall";
+            if ((USER_INSTALL.equals(type) || (owner && USER_EXISTING.equals(type))) && app.getVersionCode() > 0
+                    && app.getVersionCode() != payload.path("versionCode").longValue()) return ERROR + "appVersionPinned";
         }
-        if (!owner || policy == null) return true;
-        if (CommandPayloads.USER_PERMISSION_SET.equals(type)) {
+        if (!owner || policy == null) return null;
+        if (permissions) {
             for (JsonNode change : payload.path("changes")) {
-                if (UserPermissionChanges.managed(policy, pkg, change)) return false;
+                if (UserPermissionChanges.managed(policy, pkg, change)) return ERROR + "appManagedPermission";
             }
         }
-        if (uninstall || CommandPayloads.USER_PERMISSION_SET.equals(type)) {
-            return policy.getKiosk() == null || (!pkg.equals(policy.getKiosk().getPinPackage())
-                    && !contains(policy.getKiosk().getAllowedPackages(), pkg));
-        }
-        return !contains(policy.getAppUninstallPackages(), pkg)
-                && (policy.getAppAccess() == null || !policy.getAppAccess().isEnabled()
-                    || contains(policy.getAppAccess().getAllowedPackages(), pkg));
+        if (uninstall || permissions) return kioskProtected(policy, pkg) ? ERROR + "appKiosk" : null;
+        if (contains(policy.getAppUninstallPackages(), pkg)) return ERROR + "appProfileUninstall";
+        return policy.getAppAccess() != null && policy.getAppAccess().isEnabled()
+                && !contains(policy.getAppAccess().getAllowedPackages(), pkg) ? ERROR + "appNotAllowed" : null;
+    }
+
+    public static boolean protectedPackage(String pkg, List<Application> apps) {
+        return !DesiredConfigBuilder.canOverrideApp(null, apps, pkg);
+    }
+
+    public static boolean kioskProtected(DesiredConfig policy, String pkg) {
+        return policy != null && policy.getKiosk() != null && (pkg.equals(policy.getKiosk().getPinPackage())
+                || contains(policy.getKiosk().getAllowedPackages(), pkg));
     }
 
     private static boolean contains(List<String> names, String pkg) {
@@ -184,12 +207,16 @@ public final class UserAppOperations {
     }
 
     public static ObjectNode delivery(AgentCommand command, JsonNode roster, long now, IntFunction<String> reports) {
+        return delivery(command, AndroidUsers.parse(command.getPayload()), roster, now, reports);
+    }
+
+    static ObjectNode delivery(AgentCommand command, ObjectNode payload, JsonNode roster, long now,
+                               IntFunction<String> reports) {
         Long issued = command.getCreatedAt();
         if (!command.isAndroidUserApproved() || issued == null || issued <= now - AndroidUsers.MAX_AGE || issued > now
                 || !capability(command.getType()).equals(command.getRequiresCapability()) || !CommandPayloads.userAppCommand(command.getType())) {
             return null;
         }
-        ObjectNode payload = AndroidUsers.parse(command.getPayload());
         if (payload == null) return null;
         int target = serial(payload.get("serialNumber"));
         if (!available(roster, target, command.getType(), payload)) return null;

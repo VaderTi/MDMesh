@@ -11,6 +11,7 @@ import {
 import { appColumns } from './DeviceDetailApps';
 import { commandStatus } from './deviceDetailFormat';
 import { UserAppDialog } from './UserAppDialog';
+import { UserAppPolicyDialog } from './UserAppPolicy';
 import { UserAppPermissions } from './UserAppPermissions';
 
 type Props = {
@@ -43,6 +44,7 @@ export function UserApps(props: Props) {
 function AppList({ number, user, name, saved, close, management, permissionCommands, now }: Props & { close: () => void }) {
   const intl = useIntl();
   const { serialNumber, appsCollectedAt, appCount } = user;
+  const [policyOpen, setPolicyOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [report, setReport] = useState<AndroidUserApps | 'denied' | 'missing' | 'failed'>();
@@ -94,6 +96,11 @@ function AppList({ number, user, name, saved, close, management, permissionComma
   return <Modal open onClose={close} size="lg" title={title} className="v2-user-app-list"
     description={intl.formatMessage({ id: 'device.users.target', defaultMessage: '{device} · {user} · Serial {serial}' },
       { device: number, user: name, serial: String(serialNumber) })}>
+    {management && <Button size="sm" icon={<IconShield />} aria-haspopup="dialog" onClick={() => setPolicyOpen(true)}>
+      <FormattedMessage id="device.users.policy.title" defaultMessage="App policy exceptions" />
+    </Button>}
+    {policyOpen && management && <UserAppPolicyDialog number={number} serial={serialNumber} name={name}
+      owner={user.type === 'owner'} installed={inventory?.apps ?? []} allowed={available && !busy} close={() => setPolicyOpen(false)} />}
     {!report ? <SkeletonRows count={4} label={title} />
       : inventory && matches ? <div className="v2-device-users__stack">
         <div className="v2-device-apps__tools">

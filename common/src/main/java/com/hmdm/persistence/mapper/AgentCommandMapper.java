@@ -78,6 +78,16 @@ public interface AgentCommandMapper {
             "OR type LIKE 'users.apps.permissions.%' AND #{type} = 'apps.permissions'))")
     boolean appChangePending(AgentCommand command);
 
+    @Select("SELECT NOT EXISTS (SELECT 1 FROM android_user_apps WHERE deviceNumber = #{command.deviceNumber} " +
+            "AND serialNumber = #{serial} AND collectedAt = #{collectedAt}) OR EXISTS (" +
+            "SELECT 1 FROM agentCommand WHERE deviceNumber = #{command.deviceNumber} AND type = #{command.type} " +
+            "AND androidUserApproved AND CASE WHEN mdmesh_install_package(payload) = mdmesh_install_package(#{command.payload}) " +
+            "THEN payload::json ->> 'serialNumber' = CAST(#{serial} AS text) " +
+            "AND (payload::json ->> 'overrideInventoryCollectedAt' = CAST(#{collectedAt} AS text) " +
+            "OR completedAt >= #{collectedAt}) ELSE FALSE END)")
+    boolean userAppOverrideAlreadyObserved(@Param("command") AgentCommand command, @Param("serial") int serial,
+                                           @Param("collectedAt") long collectedAt);
+
     /**
      * A self-update can kill the process before it acknowledges delivery. Match the snapshot on the
      * command, never today's config pin. For older server installs with no catalog entry, accept

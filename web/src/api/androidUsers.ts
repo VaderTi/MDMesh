@@ -124,6 +124,39 @@ const errors: Record<string, MessageDescriptor> = defineMessages({
   'error.agent.androidUsers.appVersion': {
     id: 'device.users.apps.invalidVersion', defaultMessage: 'This version cannot be installed. Check the version code, CPU architecture and APK checksums in the library.',
   },
+  'error.agent.androidUsers.appSystem': {
+    id: 'device.users.policy.system', defaultMessage: 'Android protects this system app.',
+  },
+  'error.agent.androidUsers.appProfileInstall': {
+    id: 'device.users.policy.profileInstall', defaultMessage: 'The device configuration requires this app to be installed.',
+  },
+  'error.agent.androidUsers.appProfileUninstall': {
+    id: 'device.users.policy.profileUninstall', defaultMessage: 'The device configuration requires this app to be uninstalled.',
+  },
+  'error.agent.androidUsers.appVersionPinned': {
+    id: 'device.users.policy.versionPinned', defaultMessage: 'The device configuration pins this app to a different version.',
+  },
+  'error.agent.androidUsers.appNotAllowed': {
+    id: 'device.users.policy.notAllowed', defaultMessage: 'The app is blocked by the application allowlist.',
+  },
+  'error.agent.androidUsers.appManagedPermission': {
+    id: 'device.users.policy.managedPermission', defaultMessage: 'The device configuration manages permissions for this app.',
+  },
+  'error.agent.androidUsers.appKiosk': {
+    id: 'device.users.policy.kiosk', defaultMessage: 'Kiosk policy requires this app.',
+  },
+  'error.agent.androidUsers.appOverrideInstall': {
+    id: 'device.users.policy.overrideInstall', defaultMessage: 'This user has an exception requiring the app to be installed.',
+  },
+  'error.agent.androidUsers.appOverrideUninstall': {
+    id: 'device.users.policy.overrideUninstall', defaultMessage: 'This user has an exception requiring the app to be uninstalled.',
+  },
+  'error.agent.androidUsers.appConfirmRemoval': {
+    id: 'device.users.policy.confirmRemoval', defaultMessage: 'Confirm that this user’s local app data may be deleted.',
+  },
+  'error.agent.androidUsers.appSharedVersion': {
+    id: 'device.users.policy.sharedVersion', defaultMessage: 'This app version conflicts with the version required for another Android user.',
+  },
   'error.agent.androidUsers.permissionsStale': {
     id: 'device.users.permissions.stale', defaultMessage: 'The permission report has changed or expired. Scan again before making changes.',
   },
@@ -133,3 +166,31 @@ export function androidUserError(intl: IntlShape, error: unknown) {
   const message = error instanceof Error ? errors[error.message] : undefined;
   return message ? intl.formatMessage(message) : commandErrorText(error);
 }
+
+export type UserAppPolicyMode = 'inherit' | 'install' | 'uninstall' | 'unmanaged';
+
+export interface UserAppPolicyRule {
+  packageName: string;
+  mode: UserAppPolicyMode;
+  profileMode: Exclude<UserAppPolicyMode, 'inherit'>;
+  versionCode?: number;
+  profileVersionCode?: number;
+  applicationId?: number;
+  versionId?: number;
+  system?: boolean;
+}
+
+export interface UserAppPolicy {
+  profileName: string;
+  rules: UserAppPolicyRule[];
+}
+
+const appPolicyPath = (number: string, serial: number) => `${endpoint(number)}/${serial}/app-policy`;
+
+export const getUserAppPolicy = (number: string, serial: number, signal: AbortSignal) =>
+  apiClient.get<UserAppPolicy>(appPolicyPath(number, serial), signal);
+
+export const saveUserAppPolicy = (number: string, serial: number, change: {
+  packageName: string; mode: UserAppPolicyMode; confirmRemoval?: true;
+  applicationId?: number; versionId?: number; versionCode?: number; confirmSharedUpdate?: true;
+}) => apiClient.put<UserAppPolicy>(appPolicyPath(number, serial), { confirmSerialNumber: serial, ...change });

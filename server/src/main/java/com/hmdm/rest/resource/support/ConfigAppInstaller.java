@@ -19,6 +19,7 @@ import com.hmdm.persistence.AgentCommandDAO;
 import com.hmdm.persistence.UnsecureDAO;
 import com.hmdm.persistence.domain.AgentCommand;
 import com.hmdm.persistence.domain.Application;
+import com.hmdm.persistence.domain.DeviceAppOverride;
 import com.hmdm.persistence.domain.ApplicationVersion;
 import com.hmdm.persistence.domain.Device;
 import com.hmdm.persistence.domain.DeviceState;
@@ -118,14 +119,29 @@ public class ConfigAppInstaller {
         return new Queued(queued, failed);
     }
 
+    public List<DeviceAppOverride> ownerRules(Device device) {
+        if (device.getId() == null) return java.util.Collections.emptyList();
+        return unsecureDAO.getAppOverrides(new Integer[]{device.getId()}).stream()
+                .filter(row -> row.getSerialNumber() == 0).collect(java.util.stream.Collectors.toList());
+    }
+
     /**
      * The device's configuration apps marked Install that the agent can download: a package name, and a real URL or
      * bundle parts. Catalog placeholders, web apps and seed leftovers are left out.
      */
     public List<Application> installableApps(Device device) {
         List<Application> out = new ArrayList<>();
-        for (Application app : unsecureDAO.getPlainConfigurationApplications(
-                device.getCustomerId(), device.getConfigurationId())) {
+        List<Application> candidates = new ArrayList<>(unsecureDAO.getPlainConfigurationApplications(
+                device.getCustomerId(), device.getConfigurationId()));
+        List<DeviceAppOverride> rules = ownerRules(device);
+        com.hmdm.persistence.domain.Configuration cfg = rules.isEmpty() ? null
+                : unsecureDAO.getConfigurationById(device.getConfigurationId());
+        for (DeviceAppOverride rule : rules) {
+            if (!DesiredConfigBuilder.canOverrideApp(cfg, candidates, rule.getPackageName())) continue;
+            candidates.removeIf(app -> app != null && rule.getPackageName().equals(app.getPkg()));
+            if ("install".equals(rule.getMode())) candidates.add(unsecureDAO.overrideApplication(rule));
+        }
+        for (Application app : candidates) {
             if (app == null || app.getAction() != DesiredConfigBuilder.ACTION_INSTALL) {
                 continue;
             }

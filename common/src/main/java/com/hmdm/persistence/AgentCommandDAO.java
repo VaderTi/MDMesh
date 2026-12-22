@@ -63,9 +63,24 @@ public class AgentCommandDAO {
     /** The install and user-operation indexes guard rollouts, configuration installs and users.remove too. */
     @Transactional
     public boolean insertAppChange(AgentCommand command) {
+        lockAppChanges(command);
+        return insertAppChangeLocked(command);
+    }
+
+    @Transactional
+    public boolean insertUserAppOverride(AgentCommand command, int serial, long collectedAt) {
+        lockAppChanges(command);
+        if (mapper.userAppOverrideAlreadyObserved(command, serial, collectedAt)) return false;
+        return insertAppChangeLocked(command);
+    }
+
+    private void lockAppChanges(AgentCommand command) {
         if (mapper.lockAppChanges(command.getDeviceNumber()) == null) {
             throw new DeviceGoneException(command.getDeviceNumber(), null);
         }
+    }
+
+    private boolean insertAppChangeLocked(AgentCommand command) {
         if (mapper.appChangePending(command)) return false;
         insert(command);
         return true;

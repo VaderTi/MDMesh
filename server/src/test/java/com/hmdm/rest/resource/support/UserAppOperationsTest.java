@@ -126,7 +126,12 @@ public class UserAppOperationsTest {
         assertTrue(UserAppOperations.allowed(CommandPayloads.USER_UNINSTALL, owner.deepCopy().put("serialNumber", 12), policy, assigned));
         assertFalse(UserAppOperations.allowed(CommandPayloads.USER_INSTALL, library(), policy, assigned));
         policy.setAppUninstallPackages(Collections.singletonList(app.getPkg()));
-        assertFalse(UserAppOperations.allowed(CommandPayloads.USER_EXISTING, owner, policy, Collections.emptyList()));
+        assertEquals("error.agent.androidUsers.appProfileUninstall", UserAppOperations.refusal(
+                CommandPayloads.USER_EXISTING, owner, policy, Collections.emptyList(), Collections.emptyList()));
+        assertEquals("error.agent.androidUsers.appProfileInstall", UserAppOperations.refusal(
+                CommandPayloads.USER_UNINSTALL, owner, policy, assigned, Collections.emptyList()));
+        assertEquals("error.agent.androidUsers.appVersionPinned", UserAppOperations.refusal(
+                CommandPayloads.USER_INSTALL, library(), policy, assigned, Collections.emptyList()));
         assertFalse(UserAppOperations.allowed(CommandPayloads.USER_UNINSTALL, owner.put("packageName", "com.mdmesh.agent"),
                 null, Collections.emptyList()));
     }

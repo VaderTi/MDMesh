@@ -283,6 +283,16 @@ Retry if the check-in fails or `permissionOutcomesAccepted` is false (a command 
 is pending). A true or missing flag consumes the update. Stale and invalid readings are discarded. Older
 servers can keep displaying the original result until the next configuration delivery.
 
+### Android user app exceptions (console)
+
+`GET /private/agent/v1/devices/{number}/android-users/{serial}/app-policy` returns the profile name
+and package rules for one user. Each rule includes `packageName`, `profileMode`, `mode` and any pinned
+version codes. `PUT` takes `confirmSerialNumber`, `packageName` and `mode` (inherit, install, uninstall,
+unmanaged). Install uses the same library selection and shared-update confirmation as a user install.
+Removal requires `confirmRemoval: true`, including returning Owner to an Uninstall assignment.
+Returning Owner to an Install pin requires `confirmSharedUpdate: true`. The response is the updated GET
+view. Inventory timestamps used for server-side deduplication are never sent as command fields.
+
 ### Device location policy (console)
 
 `GET /private/agent/v1/devices/{number}/location-policy` requires access to the device. It returns the saved

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.rest.json.agent.CommandHistoryView;
 import com.hmdm.rest.resource.support.AndroidUsers;
 import com.hmdm.rest.resource.support.UserAppOperations;
+import com.hmdm.persistence.domain.DeviceAppOverride;
 import com.google.inject.Guice;
 import com.hmdm.extension.ConfigurationExtensionValidator;
 import com.hmdm.extension.DesiredConfigContributor;
@@ -105,6 +106,8 @@ public class AgentDeviceAccessTest {
     private final List<DeviceAppPermission> overrides = new ArrayList<>();
     private final List<List<Integer>> overrideReads = new ArrayList<>();
     private final List<Application> apps = new ArrayList<>();
+    private final List<DeviceAppOverride> appRules = new ArrayList<>();
+    private final List<String> appAudits = new ArrayList<>();
     /** What Sync apps' installer answers, or throws when set. */
     private ConfigAppInstaller.Queued installerResult = new ConfigAppInstaller.Queued(1, 0);
     private RuntimeException installerFails;
@@ -153,6 +156,16 @@ public class AgentDeviceAccessTest {
         UnsecureDAO unsecureDAO = new UnsecureDAO(null, null, null, new FakeMapper<>(CommonMapper.class).mapper, null,
                 null, null, null, null, null, null, null, null, null, "files", 2, "launcher") {
             @Override public Device getDeviceByNumber(String number) { return devices.get(number); }
+            @Override public List<DeviceAppOverride> getAppOverrides(Integer[] ids) {
+                return appRules.stream().filter(r -> Arrays.asList(ids).contains(r.getDeviceId()))
+                        .collect(java.util.stream.Collectors.toList());
+            }
+            @Override public void saveAppOverride(DeviceAppOverride row) {
+                appRules.removeIf(r -> r.getDeviceId().equals(row.getDeviceId()) && r.getSerialNumber() == row.getSerialNumber()
+                        && r.getPackageName().equals(row.getPackageName()));
+                if (!"inherit".equals(row.getMode())) appRules.add(row);
+            }
+            @Override public void auditAppOverride(String number, String detail) { appAudits.add(detail); }
             @Override public <T> T withLockedPolicy(String number, java.util.function.Function<Device, T> action) {
                 return action.apply(devices.get(number));
             }
@@ -483,6 +496,7 @@ public class AgentDeviceAccessTest {
         routes.put("telemetry", () -> resource.getTelemetry(number));
         routes.put("androidUsers", () -> resource.androidUsers(number));
         routes.put("androidUserApps", () -> resource.androidUserApps(number, 0));
+        routes.put("androidAppPolicy", () -> resource.androidAppPolicy(number, 0));
         routes.put("androidUserChange", () -> resource.changeAndroidUser(number, "rename",
                 new ObjectMapper().createObjectNode().put("serialNumber", 0).put("alias", "Owner desk")));
         routes.put("events", () -> resource.listEvents(number, null, null));
@@ -630,6 +644,43 @@ public class AgentDeviceAccessTest {
         assertEquals(snapshot, resource.androidUserPermissions(VISIBLE, 12, pkg).getData());
         assertNull(resource.androidUserPermissions(VISIBLE, 0, pkg).getData());
         assertEquals("error.permission.denied", resource.changeAndroidUserPermissions(VISIBLE, 12, pkg, "set", body).getMessage());
+    }
+
+    @Test
+    public void userPolicyIsScopedConfirmedAndAudited() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        ObjectNode vector = (ObjectNode) json.readTree(new java.io.File("../proto/vectors/android-users.json"));
+        ((ObjectNode) vector.path("androidUsers").path("users").get(0)).put("canManageApps", true);
+        androidState = new DeviceState();
+        androidState.setAndroidUsers(AndroidUsers.snapshot(vector).toString());
+        androidState.setAndroidUsersComplete(true);
+        androidState.setAndroidUsersAt(System.currentTimeMillis());
+        deviceCapabilities = "{\"device\":[\"androidUsers\",\"androidUserApps\"]}";
+        Application app = new Application();
+        app.setPkg("org.example.reader");
+        app.setAction(DesiredConfigBuilder.ACTION_UNINSTALL);
+        apps.add(app);
+        ObjectNode body = json.createObjectNode().put("packageName", app.getPkg()).put("mode", "unmanaged")
+                .put("confirmSerialNumber", 0);
+        assertEquals("error.permission.denied", resource.updateAndroidAppPolicy(VISIBLE, 0, body).getMessage());
+        login(Fakes.user(9, CUSTOMER, "devices", "edit_devices", "applications"));
+        assertEquals("error.permission.denied", resource.updateAndroidAppPolicy(HIDDEN, 0, body).getMessage());
+        assertEquals(AndroidUsers.INVALID, resource.updateAndroidAppPolicy(VISIBLE, 12, body).getMessage());
+        assertEquals("error.agent.androidUsers.appSystem", resource.updateAndroidAppPolicy(VISIBLE, 0,
+                body.deepCopy().put("packageName", "com.mdmesh.agent")).getMessage());
+        assertTrue(appRules.isEmpty());
+        Response saved = resource.updateAndroidAppPolicy(VISIBLE, 0, body);
+        assertEquals(saved.getMessage(), Response.ResponseStatus.OK, saved.getStatus());
+        JsonNode rule = ((JsonNode) saved.getData()).path("rules").get(0);
+        assertEquals("unmanaged", rule.path("mode").asText());
+        assertEquals("uninstall", rule.path("profileMode").asText());
+        assertEquals(1, appAudits.size());
+        body.put("mode", "inherit");
+        assertEquals("error.agent.androidUsers.appConfirmRemoval", resource.updateAndroidAppPolicy(VISIBLE, 0, body).getMessage());
+        assertEquals(1, appRules.size());
+        assertEquals(Response.ResponseStatus.OK, resource.updateAndroidAppPolicy(VISIBLE, 0, body.put("confirmRemoval", true)).getStatus());
+        assertTrue(appRules.isEmpty());
+        assertEquals(2, appAudits.size());
     }
 
     @Test

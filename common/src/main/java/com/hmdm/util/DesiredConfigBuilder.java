@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hmdm.extension.ConfigurationExtensions;
 import com.hmdm.extension.DesiredConfigContributor;
 import com.hmdm.persistence.domain.Application;
+import com.hmdm.persistence.domain.DeviceAppOverride;
 import com.hmdm.persistence.domain.Configuration;
 import com.hmdm.persistence.domain.DeviceAppPermission;
 import com.hmdm.persistence.domain.DeviceLocationPolicy;
@@ -59,6 +60,60 @@ public final class DesiredConfigBuilder {
     public static final int ACTION_INSTALL = 1;
     public static final int ACTION_UNINSTALL = 4;
 
+    /** Merge Owner-level app rows over profile membership, keyed by package. */
+    public static List<Application> overrideApps(List<Application> apps, List<DeviceAppOverride> rows) {
+        return overrideApps(null, apps, rows);
+    }
+
+    public static List<Application> overrideApps(Configuration cfg, List<Application> apps, List<DeviceAppOverride> rows) {
+        return overrideApps(apps, rows, cfg, new TreeSet<>());
+    }
+
+    public static boolean canOverrideApp(Configuration cfg, List<Application> apps, String pkg) {
+        if ("com.mdmesh.agent".equals(pkg) || "com.mdmesh.agent.debug".equals(pkg)
+                || "com.hmdm.launcher".equals(pkg) || "android".equals(pkg)) return false;
+        if (apps == null) return true;
+        return apps.stream().noneMatch(app -> app != null && app.getPkg() != null
+                && pkg.equals(app.getPkg().trim()) && (app.isSystem()
+                || (cfg != null && cfg.isKioskMode() && app.getAction() == ACTION_INSTALL
+                && (app.getShowIcon() || (cfg.getMainAppId() != null
+                && cfg.getMainAppId().equals(app.getUsedVersionId()))))));
+    }
+
+    private static List<Application> overrideApps(List<Application> apps, List<DeviceAppOverride> rows,
+                                                  Configuration cfg, Set<String> unmanaged) {
+        List<Application> effective = apps == null ? new ArrayList<>() : new ArrayList<>(apps);
+        if (rows == null) return effective;
+        for (DeviceAppOverride row : rows) {
+            if (row == null || row.getSerialNumber() != 0 || row.getPackageName() == null) continue;
+            String pkg = row.getPackageName().trim();
+            if (pkg.isEmpty() || !canOverrideApp(cfg, apps, pkg)) continue;
+            if ("unmanaged".equals(row.getMode())) {
+                unmanaged.add(pkg);
+                effective.removeIf(app -> app != null && app.getPkg() != null && pkg.equals(app.getPkg().trim()));
+                continue;
+            }
+            boolean install = "install".equals(row.getMode());
+            if (!install && !"uninstall".equals(row.getMode())) continue;
+            int first = -1;
+            for (int i = 0; i < effective.size(); i++) {
+                Application app = effective.get(i);
+                if (app == null || app.getPkg() == null || !pkg.equals(app.getPkg().trim())) continue;
+                if (first < 0) first = i;
+                else effective.remove(i--);
+            }
+            Application app = first < 0 ? new Application() : effective.get(first).copy();
+            app.setPkg(pkg);
+            if (row.getApplicationId() != null) app.setId(row.getApplicationId());
+            if (row.getVersionId() != null) app.setUsedVersionId(row.getVersionId());
+            if (row.getVersionCode() > 0) app.setVersionCode(row.getVersionCode());
+            app.setAction(install ? ACTION_INSTALL : ACTION_UNINSTALL);
+            if (first < 0) effective.add(app);
+            else effective.set(first, app);
+        }
+        return effective;
+    }
+
     /** A server plugin's policy keys: {@code x.<pluginId>.<key>} ({@link DesiredConfigContributor}). */
     public static final String CONTRIBUTED_PREFIX = "x.";
     private static final Pattern CONTRIBUTED_KEY = Pattern.compile("[a-z][A-Za-z0-9]{0,63}");
@@ -86,9 +141,16 @@ public final class DesiredConfigBuilder {
     /** Compute the shared document, including plugin contributions, once per configuration in a sync summary. */
     public static DesiredConfigBuilder prepare(Configuration cfg, List<Application> apps,
                                                Collection<DesiredConfigContributor> contributors) {
+        return prepare(cfg, apps, contributors, Collections.emptyList());
+    }
+
+    public static DesiredConfigBuilder prepare(Configuration cfg, List<Application> apps,
+                                               Collection<DesiredConfigContributor> contributors,
+                                               List<DeviceAppOverride> rows) {
+        Set<String> unmanaged = new TreeSet<>();
         DesiredConfig d = new DesiredConfig();
         d.setConfigurationId(cfg.getId());
-        List<Application> appList = apps == null ? Collections.<Application>emptyList() : apps;
+        List<Application> appList = overrideApps(apps, rows, cfg, unmanaged);
         Map<String, Boolean> policies = policies(cfg);
         d.setPolicies(policies);
         d.setKiosk(cfg.isKioskMode() ? kiosk(cfg, appList) : null);
@@ -103,7 +165,7 @@ public final class DesiredConfigBuilder {
         }
         Map<Integer, String> installed = installedPackages(appList);
         d.setAppPermissions(configPermissions(cfg, installed));
-        d.setAppAccess(appAccess(cfg, appList));
+        d.setAppAccess(appAccess(cfg, appList, unmanaged));
         d.setAppUninstallPackages(appUninstallPackages(appList));
         // Last, once core's sections are built from cfg, so a contributor can't change them.
         contribute(policies, cfg, Collections.unmodifiableList(appList), contributors);
@@ -185,9 +247,9 @@ public final class DesiredConfigBuilder {
         return removed.isEmpty() ? null : new ArrayList<String>(removed);
     }
 
-    private static DesiredAppAccess appAccess(Configuration cfg, List<Application> apps) {
+    private static DesiredAppAccess appAccess(Configuration cfg, List<Application> apps, Set<String> unmanaged) {
         if (cfg.getRestrictAppUseToAssigned() == null) return null;
-        Set<String> packages = new TreeSet<String>();
+        Set<String> packages = new TreeSet<>(unmanaged);
         for (Application app : apps) {
             if (app != null && app.getAction() == ACTION_INSTALL && app.getPkg() != null
                     && !app.getPkg().trim().isEmpty()) packages.add(app.getPkg().trim());

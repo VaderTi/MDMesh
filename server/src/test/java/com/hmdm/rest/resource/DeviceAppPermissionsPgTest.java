@@ -9,9 +9,13 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.notification.AgentWakeHub;
 import com.hmdm.persistence.AgentCommandDAO;
+import com.hmdm.persistence.ApplicationDAO;
+import com.hmdm.rest.resource.support.ApkHashResolver;
+import com.hmdm.rest.resource.support.ConfigAppInstaller;
 import com.hmdm.persistence.DeviceDAO;
 import com.hmdm.persistence.UnsecureDAO;
 import com.hmdm.persistence.domain.Device;
+import com.hmdm.persistence.domain.DeviceAppOverride;
 import com.hmdm.rest.json.Response;
 import com.hmdm.rest.json.agent.AgentCapabilities;
 import com.hmdm.rest.json.agent.AgentCheckInRequest;
@@ -31,6 +35,7 @@ import com.hmdm.security.SecurityContext;
 import com.hmdm.testsupport.Fakes;
 import com.hmdm.testsupport.PgDatabase;
 import com.hmdm.util.CryptoUtil;
+import com.hmdm.util.CommandPayloads;
 import org.junit.*;
 
 import java.io.File;
@@ -138,6 +143,79 @@ public class DeviceAppPermissionsPgTest {
         return reconciler.currentDocument(DB.get(DeviceDAO.class).getAccessibleDeviceByNumber(number));
     }
 
+    @Test public void appOverridesReplaceProfileActionsOnlyForTheTargetDeviceAndOwner() throws Exception {
+        DB.sql("UPDATE applicationVersions SET versionCode=4 WHERE id=" + version,
+                "UPDATE configurationApplications SET action=4 WHERE configurationId=" + config);
+        UnsecureDAO dao = DB.get(UnsecureDAO.class);
+        int deviceId = DB.get(DeviceDAO.class).getAccessibleDeviceByNumber(a).getId();
+        String shared = document(b).getRevision();
+        assertEquals(List.of(PKG), document(a).getAppUninstallPackages());
+
+        DeviceAppOverride row = new DeviceAppOverride();
+        row.setDeviceId(deviceId);
+        row.setPackageName(PKG);
+        row.setSerialNumber(12);
+        row.setMode("uninstall");
+        dao.saveAppOverride(row);
+        assertEquals(shared, document(a).getRevision());
+
+        row.setSerialNumber(0);
+        row.setMode("unmanaged");
+        dao.saveAppOverride(row);
+        assertNull(document(a).getAppUninstallPackages());
+        assertEquals(shared, document(b).getRevision());
+        assertEquals(List.of("unmanaged", "uninstall"), dao.getAppOverrides(new Integer[]{deviceId})
+                .stream().map(DeviceAppOverride::getMode).collect(java.util.stream.Collectors.toList()));
+
+        row.setMode("install");
+        row.setApplicationId(app);
+        row.setVersionId(version);
+        row.setVersionCode(4);
+        dao.saveAppOverride(row);
+        assertNull(document(a).getAppUninstallPackages());
+        assertEquals(Integer.valueOf(version), dao.overrideApplication(row).getUsedVersionId());
+        assertEquals("grant", document(a).getAppPermissions().get(0).getPermissions().get(CAMERA));
+        assertEquals(List.of(PKG), document(b).getAppUninstallPackages());
+
+        row.setMode("inherit");
+        dao.saveAppOverride(row);
+        assertEquals(shared, document(a).getRevision());
+        assertEquals(12, dao.getAppOverrides(new Integer[]{deviceId}).get(0).getSerialNumber());
+
+        DB.sql("UPDATE configurationApplications SET action=1 WHERE configurationId=" + config);
+        row.setMode("uninstall");
+        dao.saveAppOverride(row);
+        assertEquals(List.of(PKG), document(a).getAppUninstallPackages());
+        assertTrue(document(a).getAppPermissions().isEmpty());
+        assertNull(document(b).getAppUninstallPackages());
+    }
+
+    @Test public void secondaryOverrideQueuesAtMostOneAttemptPerInventory() throws Exception {
+        AgentCommandDAO dao = DB.get(AgentCommandDAO.class);
+        DB.sql("INSERT INTO device_state(deviceNumber,updatedAt) VALUES ('" + a + "',100)",
+                "INSERT INTO android_user_apps(deviceNumber,serialNumber,collectedAt,apps) VALUES ('"
+                        + a + "',12,100,'[]')");
+        com.hmdm.persistence.domain.AgentCommand command = new com.hmdm.persistence.domain.AgentCommand();
+        command.setDeviceNumber(a);
+        command.setType(CommandPayloads.USER_UNINSTALL);
+        command.setStatus("pending");
+        command.setCreatedAt(101L);
+        command.setAndroidUserApproved(true);
+        ObjectNode payload = JSON.createObjectNode().put("serialNumber", 12).put("packageName", PKG)
+                .put("overrideInventoryCollectedAt", 100);
+        command.setPayload(payload.toString());
+        assertFalse(dao.insertUserAppOverride(command, 12, 99));
+        assertTrue(dao.insertUserAppOverride(command, 12, 100));
+        assertFalse(dao.insertUserAppOverride(command, 12, 100));
+        assertTrue(dao.failPending(a, command.getId(), "test", 102L));
+        assertFalse(dao.insertUserAppOverride(command, 12, 100));
+
+        DB.sql("UPDATE android_user_apps SET collectedAt=103 WHERE deviceNumber='" + a + "' AND serialNumber=12");
+        command.setCreatedAt(104L);
+        command.setPayload(payload.put("overrideInventoryCollectedAt", 103).toString());
+        assertTrue(dao.insertUserAppOverride(command, 12, 103));
+    }
+
     private AgentCheckInRequest request(String number) throws Exception {
         AgentCheckInRequest req = new AgentCheckInRequest();
         req.setDeviceId(number);
@@ -158,13 +236,43 @@ public class DeviceAppPermissionsPgTest {
         AgentAdminResource resource = new AgentAdminResource(null, DB.get(AgentCommandDAO.class), DB.get(UnsecureDAO.class),
                 DB.get(DeviceDAO.class), new AgentWakeHub(DB.get(AgentCommandDAO.class)) {
                     @Override public void wake(String number, String kind) { }
-                }, null, reconciler, null, null);
+                }, new ConfigAppInstaller(DB.get(UnsecureDAO.class), DB.get(AgentCommandDAO.class), null,
+                        new ApkHashResolver(".", "https://mdm.example")), reconciler, null, null);
         try {
-            java.lang.reflect.Field field = AgentAdminResource.class.getDeclaredField("locationPolicyDAO");
+            java.lang.reflect.Field field = AgentAdminResource.class.getDeclaredField("applicationDAO");
+            field.setAccessible(true);
+            field.set(resource, DB.get(ApplicationDAO.class));
+            field = AgentAdminResource.class.getDeclaredField("locationPolicyDAO");
             field.setAccessible(true);
             field.set(resource, DB.get(com.hmdm.persistence.DeviceLocationPolicyDAO.class));
         } catch (Exception e) { throw new AssertionError(e); }
         return resource;
+    }
+
+    @Test public void usersInstallReplacesRemovalAndResetCancelsUndeliveredApk() throws Exception {
+        SecurityContext.release();
+        SecurityContext.init(Fakes.user(user, customer, "edit_devices", "configurations", "applications"));
+        DB.sql("UPDATE applicationVersions SET versionCode=77,url='https://cdn.example/app.apk',apkHash=repeat('a',64) WHERE id=" + version,
+                "UPDATE configurationApplications SET action=4 WHERE configurationId=" + config,
+                "UPDATE devices SET agentCapabilities='{\"device\":[\"androidUsers\",\"androidUserApps\"]}' WHERE number='" + a + "'",
+                "INSERT INTO device_state(deviceNumber,updatedAt,androidUsersAt,androidUsersComplete,androidUsers) VALUES ('"
+                        + a + "',1," + System.currentTimeMillis() + ",true,'{\"users\":[{\"type\":\"owner\",\"serialNumber\":0,"
+                        + "\"sessionState\":\"foreground\",\"canManageApps\":true}]}')");
+        AgentAdminResource resource = admin();
+        ObjectNode change = JSON.createObjectNode().put("confirmSerialNumber", 0).put("mode", "install")
+                .put("packageName", PKG).put("applicationId", app).put("versionId", version)
+                .put("versionCode", 77).put("confirmSharedUpdate", true);
+        Response result = resource.updateAndroidAppPolicy(a, 0, change);
+        assertEquals(result.getMessage(), Response.ResponseStatus.OK, result.getStatus());
+        AgentCommandDAO commands = DB.get(AgentCommandDAO.class);
+        assertNull(document(a).getAppUninstallPackages());
+        assertEquals(List.of(PKG), document(b).getAppUninstallPackages());
+        assertTrue(commands.listPending(a).stream().anyMatch(c -> "app.install".equals(c.getType())));
+        assertTrue(commands.listEvents(a, 0, 100).stream().anyMatch(e -> "appOverrideChanged".equals(e.getType())));
+        assertEquals(Response.ResponseStatus.OK, resource.updateAndroidAppPolicy(a, 0,
+                change.put("mode", "inherit").put("confirmRemoval", true)).getStatus());
+        assertEquals(List.of(PKG), document(a).getAppUninstallPackages());
+        assertTrue(commands.listPending(a).isEmpty());
     }
 
     @Test public void deviceLocationPolicyPersistsAuditsReconcilesAndStaysScoped() {

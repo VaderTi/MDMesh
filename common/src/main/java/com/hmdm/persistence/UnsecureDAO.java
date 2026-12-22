@@ -372,6 +372,28 @@ public class UnsecureDAO {
         return this.configurationMapper.getManagedAppPermissions(configurationId);
     }
 
+    public List<DeviceAppOverride> getAppOverrides(Integer[] ids) {
+        return ids.length == 0 || deviceMapper == null ? Collections.emptyList() : deviceMapper.getAppOverrides(ids);
+    }
+
+    /** Caller holds the device row lock and owns the transaction for the change and its audit. */
+    public void saveAppOverride(DeviceAppOverride row) {
+        if (row.getSerialNumber() == 0) deviceMapper.cancelPendingOwnerChanges(row, System.currentTimeMillis());
+        if ("inherit".equals(row.getMode())) {
+            deviceMapper.deleteAppOverride(row);
+        } else {
+            deviceMapper.saveAppOverride(row);
+        }
+    }
+
+    public void auditAppOverride(String number, String detail) {
+        deviceMapper.auditAppOverride(number, System.currentTimeMillis(), detail);
+    }
+
+    public Application overrideApplication(DeviceAppOverride row) {
+        return row.getVersionId() == null || deviceMapper == null ? null : deviceMapper.overrideApplication(row);
+    }
+
     public List<DeviceLocationPolicy> getDeviceLocationPolicies(Integer[] ids) {
         return ids.length == 0 ? Collections.emptyList() : deviceMapper.getDeviceLocationPolicies(ids);
     }

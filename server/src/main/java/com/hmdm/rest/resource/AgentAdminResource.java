@@ -9,6 +9,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.rest.resource.support.AndroidUsers;
 import com.hmdm.rest.resource.support.AndroidUserApps;
 import com.hmdm.rest.resource.support.UserAppOperations;
+import com.hmdm.rest.resource.support.UserAppPolicies;
+import com.hmdm.persistence.domain.DeviceAppOverride;
+import com.hmdm.persistence.domain.Application;
 import com.hmdm.rest.resource.support.UserPermissionChanges;
 import com.hmdm.util.UserPermissionReport;
 import com.hmdm.util.CommandPayloads;
@@ -690,6 +693,8 @@ public class AgentAdminResource {
         Map<Integer, List<DeviceAppPermission>> overrides = ids.length == 0 ? Collections.emptyMap()
                 : unsecureDAO.getDeviceAppPermissionsForDevices(ids).stream()
                         .collect(Collectors.groupingBy(DeviceAppPermission::getDeviceId));
+        Map<Integer, List<DeviceAppOverride>> rules = unsecureDAO.getAppOverrides(ids).stream()
+                .filter(r -> r.getSerialNumber() == 0).collect(Collectors.groupingBy(DeviceAppOverride::getDeviceId));
         Map<Integer, DeviceLocationPolicy> locations = unsecureDAO.getDeviceLocationPolicies(ids)
                 .stream().collect(Collectors.toMap(p -> p.getDeviceId(), p -> p));
         for (DeviceSyncRow row : rows) {
@@ -705,7 +710,8 @@ public class AgentAdminResource {
             if (!baseByConfig.containsKey(cfgId)) {
                 baseByConfig.put(cfgId, configReconciler.summaryBase(cfgId));
             }
-            DesiredConfigBuilder base = baseByConfig.get(cfgId);
+            DesiredConfigBuilder base = rules.containsKey(row.getDeviceId())
+                    ? configReconciler.summaryBase(cfgId, rules.get(row.getDeviceId())) : baseByConfig.get(cfgId);
             DesiredConfig doc = base == null ? null : base.forDevice(
                     overrides.getOrDefault(row.getDeviceId(), Collections.emptyList()), locations.get(row.getDeviceId()));
             Set<String> tokens = AgentCapabilityTokens.flatten(row.getCapabilitiesJson());
@@ -786,6 +792,93 @@ public class AgentAdminResource {
         return withAndroidDevice(number, device -> queueUserApp(device, serial, type, body));
     }
 
+    @GET
+    @Path("/devices/{deviceId}/android-users/{serial:[0-9]+}/app-policy")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response androidAppPolicy(@PathParam("deviceId") String number, @PathParam("serial") int serial) {
+        return withAndroidDevice(number, device -> {
+            if (!UserAppPolicies.present(userRoster(device, true), serial)) return Response.ERROR(AndroidUsers.UNAVAILABLE);
+            return policyView(device, serial);
+        });
+    }
+
+    private Response policyView(Device device, int serial) {
+        Configuration cfg = unsecureDAO.getConfigurationById(device.getConfigurationId());
+        if (cfg == null) return Response.ERROR(AndroidUsers.UNAVAILABLE);
+        return Response.OK(UserAppPolicies.view(cfg, unsecureDAO.getPlainConfigurationAppsOptimized(cfg.getId()),
+                configReconciler.appRules(device), serial));
+    }
+
+    @PUT
+    @Path("/devices/{deviceId}/android-users/{serial:[0-9]+}/app-policy")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response updateAndroidAppPolicy(@PathParam("deviceId") String number, @PathParam("serial") int serial,
+                                            JsonNode body) {
+        if (!canEditDevices("edit user app policy") || !SecurityContext.get().hasPermission("applications")) {
+            return Response.PERMISSION_DENIED();
+        }
+        if (!UserAppPolicies.valid(body, serial)) return Response.ERROR(AndroidUsers.INVALID);
+        return withAndroidDevice(number, device -> {
+            DeviceAppOverride rule = UserAppPolicies.rule(device, serial, body);
+            if ("install".equals(rule.getMode())) {
+                try {
+                    ObjectNode trusted = UserAppOperations.fromLibrary(device, serial, body, applicationDAO, configAppInstaller);
+                    if (trusted == null) return Response.ERROR(UserAppOperations.VERSION);
+                    rule.setPayload(trusted.toString());
+                } catch (IllegalArgumentException | InstallIntegrity.LookupFailedException e) {
+                    return Response.ERROR(UserAppOperations.VERSION);
+                }
+            }
+            Response result = unsecureDAO.withLockedPolicy(number, current -> {
+                if (current == null || !device.getId().equals(current.getId())) return Response.PERMISSION_DENIED();
+                if (AdminCommandPolicy.refusalFor(current) != null) return Response.ERROR(AdminCommandPolicy.WIPED);
+                if (!UserAppOperations.available(userRoster(current, true), serial, CommandPayloads.USER_INSTALL, body)) {
+                    return Response.ERROR(AndroidUsers.UNAVAILABLE);
+                }
+                Configuration cfg = unsecureDAO.getConfigurationById(current.getConfigurationId());
+                if (cfg == null) return Response.ERROR(AndroidUsers.UNAVAILABLE);
+                List<DeviceAppOverride> rules = configReconciler.appRules(current);
+                boolean reset = "inherit".equals(rule.getMode());
+                if (reset && rules.stream().noneMatch(r -> r.getSerialNumber() == serial
+                        && rule.getPackageName().equals(r.getPackageName()))) return policyView(current, serial);
+                List<Application> assigned = unsecureDAO.getPlainConfigurationAppsOptimized(cfg.getId());
+                String error = UserAppPolicies.validate(rule, cfg, assigned, rules, body);
+                if (error != null) return Response.ERROR(error);
+                Application install = null;
+                if ("install".equals(rule.getMode())) {
+                    install = unsecureDAO.overrideApplication(rule);
+                    if (install == null) return Response.ERROR(UserAppOperations.VERSION);
+                }
+                unsecureDAO.saveAppOverride(rule);
+                // A previous successful install in history can predate a subsequent profile-driven removal.
+                // Honor an explicit install even when the version set has not changed.
+                if (serial == 0) {
+                    if (reset && assigned.stream().anyMatch(a -> a != null && rule.getPackageName().equals(a.getPkg())
+                            && a.getAction() == DesiredConfigBuilder.ACTION_INSTALL)) {
+                        install = configAppInstaller.installableApps(device).stream()
+                                .filter(a -> rule.getPackageName().equals(a.getPkg())).findFirst().orElse(null);
+                    }
+                    if (install != null) {
+                        AgentCommand command = configAppInstaller.installCommand(device, install, System.currentTimeMillis());
+                        if ("pending".equals(command.getStatus())) commandDAO.replaceOpenInstall(command);
+                        else commandDAO.insert(command);
+                    }
+                }
+                Actor actor = Actor.current();
+                unsecureDAO.auditAppOverride(number, "serial=" + serial + ", package=" + rule.getPackageName()
+                        + ", mode=" + rule.getMode() + ", version=" + rule.getVersionCode()
+                        + ", actor=" + actor.getOrigin() + "/" + actor.getUserId());
+                return policyView(current, serial);
+            });
+            if (result.getStatus() == Response.ResponseStatus.OK) {
+                if (serial == 0) configReconciler.retryNow(device, System.currentTimeMillis());
+                wakeHub.wake(number, serial == 0 ? "commands" : "users");
+            }
+            return result;
+        });
+    }
+
     private Response queueUserApp(Device device, int serial, String type, JsonNode body) {
         String number = device.getNumber();
         if (AdminCommandPolicy.refusalFor(device) != null) return Response.ERROR(AdminCommandPolicy.WIPED);
@@ -811,7 +904,8 @@ public class AgentAdminResource {
                     String error = UserPermissionChanges.validate(payload, body, saved, System.currentTimeMillis(), true);
                     if (error != null) return Response.ERROR(error);
                 }
-                if (!UserAppOperations.allowed(type, payload, policy, apps)) return Response.ERROR(UserAppOperations.PROTECTED);
+                String conflict = UserAppOperations.refusal(type, payload, policy, apps, configReconciler.appRules(current));
+                if (conflict != null) return Response.ERROR(conflict);
                 AgentCommand queued = enqueue(device, type, payload.toString(), UserAppOperations.capability(type), false, true);
                 return queued == null ? Response.ERROR(AndroidUsers.BUSY)
                         : Response.OK(CommandHistoryView.from(queued, Actor.loginsVisible()));

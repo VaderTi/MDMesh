@@ -1022,6 +1022,78 @@
   "device.users.permissions.unknown": {
     "defaultMessage": "Scan again to check the policy."
   },
+  "device.users.policy.app": {
+    "defaultMessage": "App"
+  },
+  "device.users.policy.confirmRemoval": {
+    "defaultMessage": "Confirm that this user’s local app data may be deleted."
+  },
+  "device.users.policy.edit": {
+    "defaultMessage": "Edit rule"
+  },
+  "device.users.policy.exception": {
+    "defaultMessage": "User rule"
+  },
+  "device.users.policy.inherit": {
+    "defaultMessage": "Inherit from configuration"
+  },
+  "device.users.policy.install": {
+    "defaultMessage": "Install"
+  },
+  "device.users.policy.kiosk": {
+    "defaultMessage": "Kiosk policy requires this app."
+  },
+  "device.users.policy.managedPermission": {
+    "defaultMessage": "The device configuration manages permissions for this app."
+  },
+  "device.users.policy.notAllowed": {
+    "defaultMessage": "The app is blocked by the application allowlist."
+  },
+  "device.users.policy.overrideInstall": {
+    "defaultMessage": "This user has an exception requiring the app to be installed."
+  },
+  "device.users.policy.overrideUninstall": {
+    "defaultMessage": "This user has an exception requiring the app to be uninstalled."
+  },
+  "device.users.policy.profile": {
+    "defaultMessage": "Device configuration: {profile}"
+  },
+  "device.users.policy.profileInstall": {
+    "defaultMessage": "The device configuration requires this app to be installed."
+  },
+  "device.users.policy.profileMode": {
+    "defaultMessage": "Configuration rule"
+  },
+  "device.users.policy.profileUninstall": {
+    "defaultMessage": "The device configuration requires this app to be uninstalled."
+  },
+  "device.users.policy.removal": {
+    "defaultMessage": "Allow deletion of this app’s local data for the selected user."
+  },
+  "device.users.policy.save": {
+    "defaultMessage": "Save rule"
+  },
+  "device.users.policy.secondary": {
+    "defaultMessage": "Configuration install and uninstall rules apply to Owner. Shared app version restrictions apply to all users."
+  },
+  "device.users.policy.sharedVersion": {
+    "defaultMessage": "This app version conflicts with the version required for another Android user."
+  },
+  "device.users.policy.system": {
+    "defaultMessage": "Android protects this system app."
+  },
+  "device.users.policy.title": {
+    "defaultMessage": "App policy exceptions"
+  },
+  "device.users.policy.uninstall": {
+    "defaultMessage": "Uninstall"
+  },
+  "device.users.policy.unmanaged": {
+    "defaultMessage": "Unmanaged"
+  },
+  "device.users.policy.versionPinned": {
+    "defaultMessage": "The device configuration pins this app to a different version."
+  },
   "device.users.queued": {
     "defaultMessage": "User command queued"
   },

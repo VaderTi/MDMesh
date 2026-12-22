@@ -60,9 +60,13 @@ public interface DeviceStateMapper {
     int upsert(DeviceState state);
 
     // Called with this enrollment's device_state row locked by upsert. Only a complete roster retires a serial.
-    @Delete("DELETE FROM android_user_apps a WHERE deviceNumber = #{deviceNumber} AND NOT EXISTS " +
-            "(SELECT 1 FROM jsonb_array_elements(CAST(#{androidUsers} AS jsonb) -> 'users') u " +
-            "WHERE (u ->> 'serialNumber')::integer = a.serialNumber)")
+    @Delete("WITH roster AS (SELECT (u ->> 'serialNumber')::integer AS serial " +
+            "FROM jsonb_array_elements(CAST(#{androidUsers} AS jsonb) -> 'users') u), " +
+            "removed AS (DELETE FROM device_app_overrides r USING devices d " +
+            "WHERE r.deviceId = d.id AND d.number = #{deviceNumber} AND r.serialNumber > 0 " +
+            "AND NOT EXISTS (SELECT 1 FROM roster WHERE serial = r.serialNumber)) " +
+            "DELETE FROM android_user_apps a WHERE deviceNumber = #{deviceNumber} AND NOT EXISTS " +
+            "(SELECT 1 FROM roster WHERE serial = a.serialNumber)")
     void pruneUserApps(DeviceState state);
 
     @Insert("INSERT INTO android_user_apps (deviceNumber, serialNumber, collectedAt, apps) " +

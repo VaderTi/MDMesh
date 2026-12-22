@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
-import { changeAndroidUserApp, type AndroidUserApp, type AndroidUserApps } from '../api/androidUsers';
+import { changeAndroidUserApp, getUserAppPolicy, type AndroidUserApp, type AndroidUserApps } from '../api/androidUsers';
 import { appCategory, getVersions, listApplications, type ApplicationVersion } from '../api/applications';
 import type { CommandHistoryItem } from '../api/commands';
 import { hasInstallIdentity, matchesApp, readUserApps, verifiedApp, type Source } from '../data/androidUserApps';
@@ -50,7 +50,7 @@ function onDevice(sources: Source[], reports: Reports, inventory: AndroidUserApp
   return result.sort(byLabel);
 }
 
-function useLibrary(active: boolean) {
+export function useLibrary(active: boolean) {
   const [apps, setApps] = useState<Candidate[] | null>();
   useEffect(() => {
     if (!active) return;
@@ -66,6 +66,12 @@ function useLibrary(active: boolean) {
   return apps;
 }
 
+export function installableUserAppVersions(rows: ApplicationVersion[], libraryId: number) {
+  return rows.filter((v) => v.applicationId === libraryId && Number.isSafeInteger(v.id) && v.id > 0 &&
+    Number.isSafeInteger(v.versionCode) && (v.versionCode ?? 0) > 0 && (v.url || v.urlArm64 || v.urlArmeabi || v.parts))
+    .sort((a, b) => b.versionCode! - a.versionCode!);
+}
+
 export function UserAppDialog({ number, target, sources, inventory, remove, allowed, close, saved }: Props) {
   const intl = useIntl();
   const { busy, error, submit, clearError } = useUserChange(number, close, saved);
@@ -77,6 +83,16 @@ export function UserAppDialog({ number, target, sources, inventory, remove, allo
   const [versionId, setVersionId] = useState<number>();
   const [confirmed, setConfirmed] = useState(false);
   const serial = target.serialNumber;
+  const [profileName, setProfileName] = useState('');
+  useEffect(() => {
+    setProfileName('');
+    if (!error) return;
+    const controller = new AbortController();
+    void getUserAppPolicy(number, serial, controller.signal).then((policy) => {
+      if (!controller.signal.aborted && policy?.profileName) setProfileName(policy.profileName);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [number, serial, error]);
   const reports = useOtherReports(number, sources.filter((s) => s.serialNumber !== serial), !!remove);
   const fromLibrary = mode === 'library' && canReadLibrary;
   const library = useLibrary(fromLibrary);
@@ -91,9 +107,7 @@ export function UserAppDialog({ number, target, sources, inventory, remove, allo
     let disposed = false;
     void getVersions(libraryId).then((rows) => {
       if (disposed) return;
-      const options = rows.filter((v) => v.applicationId === libraryId && Number.isSafeInteger(v.id) && v.id > 0 &&
-        Number.isSafeInteger(v.versionCode) && (v.versionCode ?? 0) > 0 && (v.url || v.urlArm64 || v.urlArmeabi || v.parts))
-        .sort((a, b) => b.versionCode! - a.versionCode!);
+      const options = installableUserAppVersions(rows, libraryId);
       setVersions(options);
       setVersionId(options[0]?.id);
     }).catch(() => { if (!disposed) setVersions(null); });
@@ -163,7 +177,10 @@ export function UserAppDialog({ number, target, sources, inventory, remove, allo
     <div className="v2-device-users__stack">
       {!current && <Callout tone="warn" role="alert"><FormattedMessage id="device.users.changed"
         defaultMessage="This action is no longer available. Close the dialog and check the latest user list." /></Callout>}
-      {error && <Callout role="alert" tone="alert">{error}</Callout>}
+      {error && <Callout role="alert" tone="alert">{error}
+        {profileName && <div><FormattedMessage id="device.users.policy.profile" defaultMessage="Device configuration: {profile}"
+          values={{ profile: profileName }} /></div>}
+      </Callout>}
       {!app ? <>
         {canReadLibrary && <Segmented<'device' | 'library'> value={mode} onChange={(v) => { setMode(v); setQuery(''); }}
           aria-label={intl.formatMessage({ id: 'device.users.apps.source', defaultMessage: 'App source' })}

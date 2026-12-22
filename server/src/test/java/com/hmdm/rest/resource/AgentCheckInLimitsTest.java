@@ -181,6 +181,9 @@ public class AgentCheckInLimitsTest {
         @Override public <T> T withAppPolicy(Device device, AppPolicyAction<T> action) {
             return action.apply(device, null, Collections.emptyList());
         }
+        @Override public List<com.hmdm.persistence.domain.DeviceAppOverride> appRules(Device device) {
+            return Collections.emptyList();
+        }
         NoopReconciler() { super(null, null, Fakes.noExtensionPoints()); }
         @Override public boolean reconcile(Device d, Set<String> t, String rev, String agentVersion,
                                            String configAgentVersion, boolean defersPermissions, long now, long receivedAt) { tokens = t; return false; }

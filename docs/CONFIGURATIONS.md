@@ -47,6 +47,27 @@ See [device permissions](device-permissions.md) for inactive assignments, Locati
 The **Main app** and the **Show in kiosk** column (shown once Kiosk mode is on) are kiosk settings: see
 [Kiosk mode](KIOSK.md).
 
+### App exceptions for one Android user
+
+Open **Devices → Users**, select the user's app count, then **App policy exceptions → Edit rule**.
+Search by label or package name. The list includes configuration assignments and library apps even if
+the app is missing from the phone. Changes require device editing and application access.
+
+* **Inherit from configuration** clears the exception. For Owner, the current configuration takes effect
+  again. Its Uninstall rule can delete local data, so review the confirmation before saving.
+* **Install** selects an APK version from the library. Android shares the version across users. An update
+  can affect everyone who uses the app, and conflicting version pins are refused.
+* **Uninstall** requests removal for that user, including the app's local data. Confirm before saving.
+* **Unmanaged** leaves installation and removal to the operator. For Owner, this also allows that package
+  through the assigned-apps restriction. To install an app manually despite a configuration Uninstall
+  rule, save Unmanaged, wait for the configuration to sync, then install from Users.
+
+The exception stays with the device, Android user serial and package across configuration changes.
+Configuration membership rules apply to Owner. Secondary users retain their existing membership on
+inheritance. A managed secondary user must be running and report a fresh app inventory before MDMesh
+can apply an install or removal. Check Activity and the next inventory to verify the result.
+Saving a rule records a device event. System, agent and kiosk protections still apply.
+
 ### Kiosk
 
 Locks devices to the apps you choose. See [Kiosk mode](KIOSK.md).

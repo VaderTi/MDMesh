@@ -33,7 +33,7 @@ import java.util.List;
 
 @ApiModel(description = "A specification of a single application installed and used on mobile device")
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class Application implements CustomerData, Serializable {
+public class Application implements CustomerData, Serializable, Cloneable {
 
     private static final long serialVersionUID = -5580525163643021270L;
 
@@ -155,6 +155,15 @@ public class Application implements CustomerData, Serializable {
     // 2 - do not install and remove if installed
     @ApiModelProperty(value = "", allowableValues = "0,1,2")
     private int action;
+
+    /** Copy for a device's effective assignment while retaining configuration metadata. */
+    public Application copy() {
+        try {
+            return (Application) super.clone();
+        } catch (CloneNotSupportedException e) {
+            throw new AssertionError(e);
+        }
+    }
 
     public Application() {
     }

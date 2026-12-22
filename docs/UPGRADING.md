@@ -509,6 +509,10 @@ The first report is available after **Devices → Permissions → Scan now**.
 
 ### Unreleased
 
+Update the console and server together for app policy exceptions in Users. The migration creates
+an empty overrides table, so existing assignments continue unchanged. Devices use the existing
+configuration and Android user app commands. No re-enrollment is needed.
+
 Upgrade the server and console together for per-device location controls. The database migration
 runs on startup. Existing devices inherit both settings without any action. Update the Android agent
 to protocol 1.27 to see the last reported switch position and reporting mode after check-in.

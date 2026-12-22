@@ -158,6 +158,38 @@ public interface DeviceMapper {
             "WHERE deviceId = ANY(" + IDS + ") ORDER BY deviceId, applicationId, permission")
     List<DeviceAppPermission> getDeviceAppPermissions(@Param("ids") Integer[] ids);
 
+    @Select("SELECT deviceId, serialNumber, packageName, mode, applicationId, versionId, versionCode, payload " +
+            "FROM device_app_overrides WHERE deviceId = ANY(" + IDS + ") ORDER BY deviceId, serialNumber, packageName")
+    List<DeviceAppOverride> getAppOverrides(@Param("ids") Integer[] ids);
+
+    @Delete("DELETE FROM device_app_overrides WHERE deviceId = #{deviceId} AND serialNumber = #{serialNumber} " +
+            "AND packageName = #{packageName}")
+    int deleteAppOverride(DeviceAppOverride row);
+
+    // A pending Owner install can predate an exception or its reset. Never cancel an in-flight installation.
+    @Update("UPDATE agentCommand SET status='expired', completedAt=#{now}, detail='App policy changed' " +
+            "WHERE deviceNumber=(SELECT number FROM devices WHERE id=#{row.deviceId}) AND status='pending' " +
+            "AND type IN ('app.install','app.uninstall') AND mdmesh_install_package(payload)=#{row.packageName}")
+    int cancelPendingOwnerChanges(@Param("row") DeviceAppOverride row, @Param("now") long now);
+
+    @Insert("INSERT INTO device_app_overrides(deviceId, serialNumber, packageName, mode, applicationId, versionId, versionCode, payload) " +
+            "VALUES (#{deviceId}, #{serialNumber}, #{packageName}, #{mode}, #{applicationId}, #{versionId}, #{versionCode}, #{payload}) " +
+            "ON CONFLICT (deviceId, serialNumber, packageName) DO UPDATE SET mode = EXCLUDED.mode, " +
+            "applicationId = EXCLUDED.applicationId, versionId = EXCLUDED.versionId, " +
+            "versionCode = EXCLUDED.versionCode, payload = EXCLUDED.payload")
+    int saveAppOverride(DeviceAppOverride row);
+
+    @Insert("INSERT INTO device_event(deviceNumber, type, ts, detail) VALUES (#{number}, 'appOverrideChanged', #{ts}, #{detail})")
+    int auditAppOverride(@Param("number") String number, @Param("ts") long ts, @Param("detail") String detail);
+
+    @Select("SELECT a.id, a.name, a.pkg, a.system, a.customerId, c.master AS commonApplication, v.id AS usedVersionId, v.version, v.versionCode, " +
+            "v.url, v.urlArm64, v.urlArmeabi, v.parts, v.split, v.requestedPermissions, 1 AS action " +
+            "FROM devices d JOIN applications a ON a.id = #{applicationId} AND a.pkg = #{packageName} " +
+            "JOIN customers c ON c.id = a.customerId " +
+            "JOIN applicationVersions v ON v.applicationId = a.id AND v.id = #{versionId} AND v.versionCode = #{versionCode} " +
+            "WHERE d.id = #{deviceId} AND (a.customerId = d.customerId OR c.master) AND NOT a.system")
+    Application overrideApplication(DeviceAppOverride row);
+
     @Select("SELECT deviceId, services, reporting FROM device_location_policy WHERE deviceId = ANY(" + IDS + ")")
     List<DeviceLocationPolicy> getDeviceLocationPolicies(@Param("ids") Integer[] ids);
 
