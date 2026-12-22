@@ -1,5 +1,24 @@
 import { defineMessage } from 'react-intl';
 
+const appOps = ['allowed', 'foreground', 'ignored', 'errored', 'default'] as const;
+export type Permission = {
+  name: string;
+  granted?: boolean;
+  policy: string;
+  configured?: boolean;
+  appOp?: typeof appOps[number];
+  implicit?: boolean;
+};
+
+/** Both the device-wide scan and a user-scoped report describe the same Android state. */
+export function validPermission(p: Permission) {
+  return typeof p?.name === 'string' && ['grant', 'deny', 'default', 'unknown'].includes(p.policy) &&
+    (p.appOp === undefined || appOps.includes(p.appOp)) &&
+    (p.configured === undefined || typeof p.configured === 'boolean') &&
+    (p.implicit === undefined || typeof p.implicit === 'boolean') &&
+    (p.granted === undefined || typeof p.granted === 'boolean');
+}
+
 /**
  * Curated Android runtime permissions that the Device Owner agent can attempt
  * to apply. An APK manifest is only a candidate list: the installed version
@@ -61,4 +80,5 @@ export function manageableAppPermissions(
 }
 
 export const managedAppPermissionLabel = (permission: string): string =>
-  MANAGED_APP_PERMISSION_LABELS[permission] ?? permission;
+  Object.prototype.hasOwnProperty.call(MANAGED_APP_PERMISSION_LABELS, permission)
+    ? MANAGED_APP_PERMISSION_LABELS[permission] : permission;

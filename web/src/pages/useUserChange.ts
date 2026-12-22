@@ -28,8 +28,9 @@ export function useUserChange(number: string, close: () => void, saved: (command
         close();
       } else {
         setError(androidUserError(intl, e));
-        setBusy(false);
       }
+    } finally {
+      setBusy(false);
     }
   };
   return { busy, error, submit, clearError: () => setError('') };

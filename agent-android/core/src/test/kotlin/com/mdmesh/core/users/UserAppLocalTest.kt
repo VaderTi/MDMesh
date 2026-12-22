@@ -45,6 +45,7 @@ class UserAppLocalTest {
     private val local = UserAppLocal(
         context, handle, InstallManager(context, InstallResultBus(), OkHttpClient(), InstallIntegrityPolicy()),
         store, kiosk, ConfigApplier({ error("unexpected policy change") }, kiosk, store, emptyList()),
+        dagger.Lazy { error("Package operations must not access the permission engine") },
     )
     private val target = UserAppRequest(0L, "org.example.notes", 42, sourceSerialNumber = 12L,
         signerSha256 = "b".repeat(64))

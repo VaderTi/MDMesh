@@ -82,6 +82,37 @@ public interface DeviceStateMapper {
             "WHERE d.id = #{deviceId} AND a.serialNumber = #{serial}")
     String userApps(@Param("deviceId") int deviceId, @Param("serial") int serial);
 
+    // Called after updating the locked app list. Removing a whole user cascades through android_user_apps.
+    @Delete("DELETE FROM android_user_app_permissions p USING android_user_apps a " +
+            "WHERE p.deviceNumber = #{deviceNumber} AND p.deviceNumber = a.deviceNumber AND p.serialNumber = a.serialNumber " +
+            "AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(a.apps) item WHERE item ->> 'pkg' = p.packageName " +
+            "AND item -> 'versionCode' = p.report -> 'versionCode' AND item -> 'signerSha256' = p.report -> 'signerSha256' " +
+            "AND item -> 'firstInstallTime' = p.report -> 'firstInstallTime')")
+    void pruneUserPermissions(DeviceState state);
+
+    @Select("SELECT (p.report || jsonb_build_object('commandId', p.commandId, 'reportedAt', p.reportedAt))::text " +
+            "FROM android_user_app_permissions p JOIN devices d ON d.number = p.deviceNumber " +
+            "WHERE d.id = #{deviceId} AND p.serialNumber = #{serial} AND p.packageName = #{pkg}")
+    String userPermissions(@Param("deviceId") int deviceId, @Param("serial") int serial, @Param("pkg") String pkg);
+
+    /** Hold the parent row across the result write so concurrent package replacement also prunes this report. */
+    @Select("SELECT 1 FROM android_user_apps a WHERE deviceNumber = #{number} AND serialNumber = #{serial} " +
+            "AND apps @> CAST(#{identity} AS jsonb) FOR UPDATE")
+    Integer lockInstalledApp(@Param("number") String number, @Param("serial") int serial,
+                             @Param("identity") String identity);
+
+    @Insert("INSERT INTO android_user_app_permissions (deviceNumber, serialNumber, packageName, commandId, reportedAt, report) " +
+            "VALUES (#{number}, #{serial}, #{pkg}, #{id}, #{at}, CAST(#{report} AS jsonb)) " +
+            "ON CONFLICT (deviceNumber, serialNumber, packageName) DO UPDATE SET commandId = EXCLUDED.commandId, " +
+            "reportedAt = EXCLUDED.reportedAt, report = EXCLUDED.report WHERE android_user_app_permissions.commandId < EXCLUDED.commandId")
+    void saveUserPermissions(@Param("number") String number, @Param("serial") int serial, @Param("pkg") String pkg,
+                             @Param("id") int id, @Param("at") long at, @Param("report") String report);
+
+    @Delete("DELETE FROM android_user_app_permissions WHERE deviceNumber = #{number} AND serialNumber = #{serial} " +
+            "AND packageName = #{pkg} AND commandId < #{id}")
+    void discardUserPermissions(@Param("number") String number, @Param("serial") int serial, @Param("pkg") String pkg,
+                                @Param("id") int id);
+
     @Select({"SELECT deviceNumber, battery, charging, locked, kioskActive, androidRelease, lastBootAt, updatedAt, agentVersion, powerMode, telemetry, telemetryAt, appliedConfigRevision, appliedConfigAt, configAgentVersion, appsRevision, kioskGeneration, kioskReturnGeneration, " +
             "androidUsers::text AS androidUsers, androidUsersAt, androidUsersComplete, androidUserAliases::text AS androidUserAliases " +
             "FROM device_state WHERE deviceNumber = #{deviceNumber}"})

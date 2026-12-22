@@ -59,6 +59,9 @@ readers disagree, a reader's test fails.
 The console's `configFields.test.ts` also reads `payloads/config-apply.schema.json`. The rules behind
 `kiosk-scrim.json` are in [docs/kiosk-background-scrim.md](../docs/kiosk-background-scrim.md).
 
+The [per-user permission vector](vectors/user-app-permissions.json) covers the scan payload, a grouped
+edit and its verified report. The Android, server and console tests read the same file.
+
 ## Transport
 
 Commands are delivered in the `/checkin` response (see `endpoints.md`). To get them there quickly,

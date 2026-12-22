@@ -59,6 +59,9 @@ object DeviceAction {
     const val USER_INSTALL_EXISTING = "users.apps.installExisting"
     const val USER_INSTALL = "users.apps.install"
     const val USER_UNINSTALL = "users.apps.uninstall"
+    const val ANDROID_USER_APP_PERMISSIONS_KEY = "androidUserAppPermissions"
+    const val USER_PERMISSIONS_SCAN = "users.apps.permissions.scan"
+    const val USER_PERMISSIONS_SET = "users.apps.permissions.set"
 
     /** Keys (after the `device.` prefix) advertised in `capabilities.device`. */
     val ADVERTISED_KEYS: List<String> = listOf(

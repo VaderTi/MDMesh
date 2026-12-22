@@ -51,6 +51,8 @@ android {
             it.inputs.file(rootProject.file("../proto/vectors/deferred-permissions.json"))
             it.inputs.file(rootProject.file("../proto/vectors/android-users.json"))
             it.inputs.file(rootProject.file("../proto/vectors/android-user-apps.json"))
+            it.inputs.file(rootProject.file("../proto/vectors/user-app-commands.json"))
+            it.inputs.file(rootProject.file("../proto/vectors/user-app-permissions.json"))
         }
     }
 }

@@ -20,12 +20,14 @@ import com.mdmesh.policy.wifi.DpmHandle
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
 import com.mdmesh.proto.DeviceAction
+import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import javax.inject.Inject
 
-/** In the target process only. Neither API takes a user id: Android uses this caller's user. */
+/** In the target process only. Android uses this caller's user. */
+@Suppress("LongParameterList") // Explicit bindings for the package and permission operations.
 class UserAppLocal @Inject constructor(
     @ApplicationContext private val context: Context,
     private val handle: DpmHandle,
@@ -33,6 +35,7 @@ class UserAppLocal @Inject constructor(
     private val store: ConfigStateStore,
     private val kiosk: KioskApplier,
     applier: ConfigApplier,
+    private val permissions: Lazy<UserAppPermissions>,
 ) {
     private val afterInstall = AppInstallHandler.afterInstall(
         store, { applier.applyAfterInstall(it, allowUninstall = false) }, kiosk,
@@ -50,9 +53,6 @@ class UserAppLocal @Inject constructor(
 
     private fun PackageInfo?.installed() =
         this != null && checkNotNull(applicationInfo).flags and ApplicationInfo.FLAG_INSTALLED != 0
-
-    private fun PackageInfo.matches(request: UserAppRequest) = longVersionCode == request.versionCode &&
-        LocalUserApps.signer(this) == request.signerSha256
 
     private fun blocked(request: UserAppRequest, current: PackageInfo?, remove: Boolean): String? {
         val pkg = request.packageName
@@ -89,6 +89,18 @@ class UserAppLocal @Inject constructor(
     }
 
     internal suspend fun perform(
+        command: CommandEnvelope,
+        request: UserAppRequest,
+        files: List<ParcelFileDescriptor>,
+        authorized: (Long) -> Boolean,
+    ): CommandResult = when (command.type) {
+        in UserAppCommands.PERMISSION_TYPES -> permissions.get().perform(command, request, authorized)
+        DeviceAction.USER_UNINSTALL, DeviceAction.USER_INSTALL_EXISTING, DeviceAction.USER_INSTALL ->
+            changePackage(command, request, files, authorized)
+        else -> CommandResults.unsupported(command, "Unknown user app command")
+    }
+
+    private suspend fun changePackage(
         command: CommandEnvelope,
         request: UserAppRequest,
         files: List<ParcelFileDescriptor>,
@@ -142,3 +154,6 @@ class UserAppLocal @Inject constructor(
         const val SYSTEM = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
     }
 }
+
+internal fun PackageInfo.matches(request: UserAppRequest) = longVersionCode == request.versionCode &&
+    request.signerSha256 != null && LocalUserApps.signer(this) == request.signerSha256

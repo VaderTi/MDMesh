@@ -36,14 +36,20 @@ class CommandDispatcherTest {
 
     @Test
     fun `legacy app commands with user targeting cannot fall through to Owner`() = runTest {
-        for (type in listOf("app.install", "app.uninstall")) {
+        for (type in listOf("app.install", "app.uninstall", "apps.permissions")) {
             val dispatcher = CommandDispatcher(listOf(EchoHandler(type)))
-            for (field in listOf("serialNumber", "sourceSerialNumber", "confirmSerialNumber")) {
+            val fields = mutableListOf("serialNumber", "sourceSerialNumber", "confirmSerialNumber")
+            if (type == "apps.permissions") {
+                fields += listOf("changes", "revision", "scanCommandId", "firstInstallTime", "signerSha256")
+            }
+            for (field in fields) {
                 val command = envelope(type).copy(payload = JsonObject(mapOf(field to JsonPrimitive(12))))
                 assertEquals(CommandStatus.FAILED, dispatcher.dispatch(command).status)
             }
-            val scoped = envelope(type).copy(requiresCapability = "device.androidUserApps")
-            assertEquals(CommandStatus.FAILED, dispatcher.dispatch(scoped).status)
+            for (capability in listOf("device.androidUserApps", "device.androidUserAppPermissions")) {
+                val scoped = envelope(type).copy(requiresCapability = capability)
+                assertEquals(CommandStatus.FAILED, dispatcher.dispatch(scoped).status)
+            }
             assertEquals(CommandStatus.DONE, dispatcher.dispatch(envelope(type)).status)
         }
     }

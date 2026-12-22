@@ -72,8 +72,10 @@ public interface AgentCommandMapper {
     Integer lockAppChanges(@Param("number") String number);
 
     @Select("SELECT EXISTS (SELECT 1 FROM agentCommand WHERE deviceNumber = #{deviceNumber} " +
-            "AND status IN ('pending','delivered') AND (type = 'app.uninstall' OR type LIKE 'users.apps.%') " +
-            "AND mdmesh_install_package(payload) = mdmesh_install_package(#{payload}))")
+            "AND status IN ('pending','delivered') AND ((type = 'app.uninstall' OR type LIKE 'users.apps.%') " +
+            "AND mdmesh_install_package(payload) = mdmesh_install_package(#{payload}) " +
+            "OR type = 'apps.permissions' AND #{type} LIKE 'users.apps.permissions.%' " +
+            "OR type LIKE 'users.apps.permissions.%' AND #{type} = 'apps.permissions'))")
     boolean appChangePending(AgentCommand command);
 
     /**
@@ -155,10 +157,17 @@ public interface AgentCommandMapper {
      */
     @Update({"UPDATE agentCommand SET status = #{status}, detail = #{detail}, completedAt = #{completedAt} " +
             "WHERE id = #{id} AND deviceNumber = #{deviceNumber} " +
+            "AND type NOT IN ('users.apps.permissions.scan','users.apps.permissions.set') " +
             "AND status NOT IN ('done','failed','unsupported') AND NOT (androidUserApproved AND #{status} = 'accepted')"})
-    void markResultWithTime(@Param("deviceNumber") String deviceNumber, @Param("id") Integer id,
+    int markResultWithTime(@Param("deviceNumber") String deviceNumber, @Param("id") Integer id,
                             @Param("status") String status, @Param("detail") String detail,
                             @Param("completedAt") Long completedAt);
+
+    /** A late or duplicate result must never replace a newer snapshot or complete an undelivered command. */
+    @Update("UPDATE agentCommand SET status = #{status}, completedAt = #{at}, detail = NULL " +
+            "WHERE deviceNumber = #{command.deviceNumber} AND id = #{command.id} AND status = 'delivered' " +
+            "AND type = #{command.type} AND payload = #{command.payload} AND androidUserApproved")
+    int finishUserPermission(@Param("command") AgentCommand command, @Param("status") String status, @Param("at") long at);
 
     /**
      * The server refuses a command it has not handed out: 'failed' with the reason, but only while it is still pending.

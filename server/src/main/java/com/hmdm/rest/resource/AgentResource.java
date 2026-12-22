@@ -28,12 +28,11 @@ import com.hmdm.rest.json.agent.AgentEnrollRequest;
 import com.hmdm.rest.json.agent.AgentEnrollResponse;
 import com.hmdm.rest.json.agent.AgentProtocol;
 import com.hmdm.rest.json.agent.AgentTelemetryEvent;
-import com.hmdm.rest.json.agent.DesiredAppPermissions;
-import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.rest.resource.support.PermissionReports;
 import com.hmdm.rest.resource.support.AndroidUsers;
 import com.hmdm.rest.resource.support.AndroidUserApps;
 import com.hmdm.rest.resource.support.UserAppOperations;
+import com.hmdm.rest.resource.support.UserPermissionChanges;
 import com.hmdm.util.CommandPayloads;
 import com.hmdm.util.AgentCapabilityTokens;
 import com.hmdm.util.ConfigReconcileDecision;
@@ -64,8 +63,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
-
-import static com.hmdm.rest.resource.support.DevicePermissionPolicy.LOCATION_PERMISSIONS;
 
 /**
  * <p>Public-facing resource for the from-scratch Android agent v1 protocol. Mirrors
@@ -649,7 +646,7 @@ public class AgentResource {
             }
             if (CommandPayloads.userAppCommand(stored.getType())) {
                 try {
-                    ObjectNode payload = capsJson != null && deviceTokens.contains(UserAppOperations.CAPABILITY)
+                    ObjectNode payload = capsJson != null && deviceTokens.contains(UserAppOperations.capability(stored.getType()))
                             ? UserAppOperations.delivery(stored, androidUsers, now, id -> commandDAO.userApps(device.getId(), id))
                             : null;
                     if (payload == null || pending.stream().anyMatch(c -> WIPE_COMMAND.equals(c.getType()))) {
@@ -657,6 +654,14 @@ public class AgentResource {
                         continue;
                     }
                     AgentCommand claimed = configReconciler.withAppPolicy(device, (current, policy, apps) -> {
+                        if (CommandPayloads.USER_PERMISSION_SET.equals(stored.getType())) {
+                            String snapshot = commandDAO.userPermissions(current.getId(), payload.path("serialNumber").intValue(),
+                                    payload.path("packageName").textValue());
+                            if (UserPermissionChanges.validate(payload, payload, snapshot, now, false) != null) {
+                                refuse(stored.getDeviceNumber(), stored, "Permissions changed, scan again", now);
+                                return null;
+                            }
+                        }
                         if (current.getWipedAt() != null || !UserAppOperations.allowed(stored.getType(), payload, policy, apps)) {
                             refuse(stored.getDeviceNumber(), stored, "User app change conflicts with device policy", now);
                             return null;
@@ -691,7 +696,7 @@ public class AgentResource {
                             return policy == null ? null : configReconciler.claimConfig(stored, policy, deviceTokens,
                                     reportedRevision, agentChanged, now);
                         }
-                        if (policy != null && managesPermission(policy, change)) {
+                        if (UserPermissionChanges.managed(policy, change.path("pkg").asText(), change)) {
                             refuse(stored.getDeviceNumber(), stored, "Managed permission: edit the policy instead", now);
                             return null;
                         }
@@ -752,19 +757,6 @@ public class AgentResource {
         if (!"apps.permissions".equals(command.getType())) return null;
         JsonNode payload = parsePayload(command.getPayload());
         return payload != null && payload.isObject() && payload.size() > 0 ? payload : null;
-    }
-
-    private static boolean managesPermission(DesiredConfig policy, JsonNode change) {
-        if (policy.getAppPermissions() == null) return false;
-        String pkg = change.path("pkg").asText();
-        for (DesiredAppPermissions app : policy.getAppPermissions()) {
-            if (!app.getPackageName().equals(pkg)) continue;
-            if (change.has("locationMode")) {
-                return app.getPermissions().keySet().stream().anyMatch(LOCATION_PERMISSIONS::contains);
-            }
-            return app.getPermissions().containsKey(change.path("permission").asText());
-        }
-        return false;
     }
 
     /**

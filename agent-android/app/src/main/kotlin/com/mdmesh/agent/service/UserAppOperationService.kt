@@ -50,8 +50,11 @@ import javax.inject.Inject
 private const val DESCRIPTOR = "com.mdmesh.agent.userAppOperation.v1"
 private const val INSTALL_TIMEOUT_MS = 12 * 60_000L // Includes copying the parts and PackageInstaller's result.
 private const val OPERATION_TIMEOUT_MS = 45_000L
-private const val UNKNOWN = "User app operation outcome unknown, check the app list"
 private const val UNAVAILABLE = "Managed user is unavailable, start and unlock the session"
+
+private fun unknown(command: CommandEnvelope): String =
+    if (command.type in UserAppCommands.PERMISSION_TYPES) "Permission outcome unknown, refresh permissions"
+    else "User app operation outcome unknown, check the app list"
 
 /** Only the local Profile Owner performs the operation. The caller never supplies a local filesystem path. */
 @AndroidEntryPoint
@@ -89,7 +92,7 @@ class UserAppOperationService : Service() {
                     val result = runCatching {
                         if (authorized(serial)) commands.executeLocal(command, files, ::authorized)
                         else CommandResults.failed(command, UNAVAILABLE)
-                    }.getOrElse { CommandResults.failed(command, UNKNOWN) }
+                    }.getOrElse { CommandResults.failed(command, unknown(command)) }
                     callback.report(serial, result)
                 }.invokeOnCompletion {
                     // Also covers cancellation before the worker gets to start.
@@ -140,8 +143,10 @@ internal class UserAppRouter(context: Context, private val commands: UserAppComm
                 } else {
                     val request = ProtocolJson.json.encodeToString(command).encodeToByteArray()
                     require(request.size <= UserAppMessage.MAX_BYTES)
-                    val timeout = if (command.type == DeviceAction.USER_INSTALL) INSTALL_TIMEOUT_MS
-                    else OPERATION_TIMEOUT_MS
+                    val timeout = when (command.type) {
+                        DeviceAction.USER_INSTALL, DeviceAction.USER_PERMISSIONS_SET -> INSTALL_TIMEOUT_MS
+                        else -> OPERATION_TIMEOUT_MS
+                    }
                     val result = access.exchange(serial, endpoint, timeout, write = {
                         check(!UserSetupState.isPending(access.context))
                         writeByteArray(request)
@@ -151,12 +156,12 @@ internal class UserAppRouter(context: Context, private val commands: UserAppComm
                     }) {
                         UserAppMessage.response(checkNotNull(createByteArray()), command.commandId)
                     }
-                    result ?: CommandResults.failed(command, if (submitted) UNKNOWN else UNAVAILABLE)
+                    result ?: CommandResults.failed(command, if (submitted) unknown(command) else UNAVAILABLE)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                CommandResults.failed(command, if (submitted) UNKNOWN else UNAVAILABLE)
+                CommandResults.failed(command, if (submitted) unknown(command) else UNAVAILABLE)
             } finally {
                 parts.closeParts()
             }
@@ -168,6 +173,8 @@ private fun List<ParcelFileDescriptor>.closeParts() = forEach { runCatching { it
 /** Bind payload, Android user and callback to one operation. Only APK installs carry descriptors. */
 internal object UserAppMessage {
     const val MAX_BYTES = 64 * 1024
+    // The 48 KiB permission report is JSON escaped a second time inside CommandResult.detail.
+    private const val MAX_RESPONSE_BYTES = 128 * 1024
     private const val MAX_PARTS = 128
 
     fun validate(command: CommandEnvelope, serial: Long, count: Int) {
@@ -183,7 +190,7 @@ internal object UserAppMessage {
     }
 
     fun response(bytes: ByteArray, id: String): CommandResult {
-        require(bytes.size in 1..MAX_BYTES)
+        require(bytes.size in 1..MAX_RESPONSE_BYTES)
         return ProtocolJson.json.decodeFromString<CommandResult>(bytes.decodeToString(throwOnInvalidSequence = true))
             .also { require(it.commandId == id && it.status != CommandStatus.ACCEPTED) }
     }

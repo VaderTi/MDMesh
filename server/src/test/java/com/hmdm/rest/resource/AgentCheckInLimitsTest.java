@@ -61,6 +61,7 @@ public class AgentCheckInLimitsTest {
         @Override public Device getDeviceByNumber(String number) {
             if (!DEVICE.equals(number)) return null;
             Device d = new Device();
+            d.setId(50);
             d.setNumber(DEVICE);
             d.setCustomerId(1);
             return d;
@@ -81,6 +82,13 @@ public class AgentCheckInLimitsTest {
         String telemetry;
         int capabilityReads;
         FakeCommandDAO() { super(null, null, null, null); }
+        String workApps, workPermissions;
+        @Override public String userApps(int id, int serial) {
+            return serial == 12 ? workApps : null;
+        }
+        @Override public String userPermissions(int id, int serial, String pkg) {
+            return serial == 12 && "org.example.notes".equals(pkg) ? workPermissions : null;
+        }
         @Override public String getDeviceSecretHash(String n) { return CryptoUtil.getSHA256String(SECRET); }
         int lastSeenStamps;
         @Override public void touchLastUpdate(String n) { lastSeenStamps++; }
@@ -797,6 +805,52 @@ public class AgentCheckInLimitsTest {
         req.setTelemetry(vector);
         checkin(req);
         assertNull(commands.state.getAndroidUserAppReports());
+    }
+
+    @Test
+    public void scopedPermissionDeliveryRequiresTheSameReportAndRunningTarget() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        ObjectNode vector = (ObjectNode) json.readTree(new java.io.File("../proto/vectors/android-users.json"));
+        JsonNode sample = json.readTree(new java.io.File("../proto/vectors/user-app-permissions.json"));
+        ObjectNode user = (ObjectNode) vector.path("androidUsers").path("users").get(1);
+        user.put("sessionState", "background").put("canManageApps", true);
+        ObjectNode inventory = json.createObjectNode().put("serialNumber", 12);
+        ObjectNode item = (ObjectNode) sample.get("scan").deepCopy();
+        item.put("pkg", item.get("packageName").textValue());
+        inventory.putArray("apps").add(item);
+        commands.workApps = inventory.toString();
+        ObjectNode report = (ObjectNode) sample.get("report");
+        report.put("commandId", 20).put("reportedAt", System.currentTimeMillis()).set("revision", sample.path("set").get("revision"));
+        commands.workPermissions = report.toString();
+        AgentCheckInRequest req = new AgentCheckInRequest();
+        req.setState(new AgentDeviceState());
+        AgentCommand change = new AgentCommand();
+        change.setRequiresCapability("device.androidUserAppPermissions");
+        change.setAndroidUserApproved(true);
+        change.setType("users.apps.permissions.set");
+        change.setPayload(sample.get("set").toString());
+        change.setId(123);
+        change.setCreatedAt(System.currentTimeMillis());
+        commands.pending = Collections.singletonList(change);
+        req.setCapabilities(new AgentCapabilities(json.readTree("{\"device\":[\"androidUsers\",\"androidUserAppPermissions\"]}")));
+        req.setTelemetry(vector.deepCopy());
+        AgentCheckInResponse response = (AgentCheckInResponse) checkin(req).getData();
+        assertEquals(1, response.getCommands().size());
+        assertEquals(sample.get("set"), response.getCommands().get(0).getPayload());
+        assertEquals(900, response.getCommands().get(0).getTtlSeconds().intValue());
+        commands.workPermissions = report.put("revision", "changed").toString();
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        change.setType("users.apps.permissions.scan");
+        change.setPayload(sample.get("scan").toString());
+        user.put("sessionState", "stopped");
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        change.setType("apps.permissions");
+        change.setRequiresCapability(null);
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        assertEquals(3, commands.refusals);
     }
 
     @Test

@@ -81,6 +81,9 @@ class UserAppInventoryService : Service() {
                 writeByteArray(bytes, offset, minOf(CHUNK_BYTES, bytes.size - offset))
             }
         }
+        // A stopped user may miss the package update broadcast. A successful local inventory
+        // offers a second opportunity to check persisted rules without starting this user's sync.
+        UserPermissionWorker.schedule(applicationContext)
     }
 }
 

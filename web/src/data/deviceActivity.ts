@@ -35,6 +35,8 @@ const userCommands: Record<string, MessageDescriptor> = defineMessages({
   'users.remove': { id: 'device.users.removeCommand', defaultMessage: 'Delete Android user', description: 'DESTRUCTIVE: Removes a user and all user data.' },
   'users.apps.installExisting': { id: 'device.users.apps.existingCommand', defaultMessage: 'Install on-device app for user' },
   'users.apps.install': { id: 'device.users.apps.installCommand', defaultMessage: 'Install library app for user' },
+  'users.apps.permissions.scan': { id: 'device.users.permissions.scanCommand', defaultMessage: 'Scan app permissions for user' },
+  'users.apps.permissions.set': { id: 'device.users.permissions.setCommand', defaultMessage: 'Change app permissions for user' },
   'users.apps.uninstall': {
     id: 'device.users.apps.uninstallCommand', defaultMessage: 'Uninstall app for user',
     description: 'DESTRUCTIVE: Removes the selected app and its local data for one Android user.',
@@ -84,7 +86,8 @@ export function commandDetail(c: CommandHistoryItem, intl?: IntlShape): string |
     parts.push(intl ? intl.formatMessage({ id: 'devices.event.userSerial', defaultMessage: 'User serial {serial}' }, { serial }) : `#${serial}`);
   }
   if (c.subject) parts.push(c.subject);
-  const d = c.detail?.trim();
+  // The user-specific report belongs only in its access-checked dialog, even if an older server returns it here.
+  const d = c.type.startsWith('users.apps.permissions.') ? undefined : c.detail?.trim();
   if (d) {
     let summary: string | undefined;
     if (d.startsWith('{')) {

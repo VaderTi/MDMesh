@@ -15,7 +15,8 @@ describe('isBulkForbidden', () => {
     }
   });
 
-  it.each(['users.create', ' Users.Remove ', 'users.apps.install', ' USERS.APPS.InstallExisting ', 'users.apps.uninstall'])(
+  it.each(['users.create', ' Users.Remove ', 'users.apps.install', ' USERS.APPS.InstallExisting ', 'users.apps.uninstall',
+    'users.apps.permissions.scan', ' USERS.APPS.PERMISSIONS.SET '])(
     'blocks %s through generic and bulk routes', async (type) => {
     expect(isBulkForbidden(type)).toBe(true);
     await expect(queueCommand('a', { type })).rejects.toThrow('error.agent.command.serverOwned');

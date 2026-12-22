@@ -8,6 +8,7 @@ import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.DeviceAction
 import com.mdmesh.proto.ProtocolJson
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -26,9 +27,14 @@ internal data class UserAppRequest(
     val url: String? = null,
     val sha256: String? = null,
     val parts: List<Part> = emptyList(),
+    val revision: String? = null,
+    val changes: List<JsonObject> = emptyList(),
 ) {
     @Serializable
     data class Part(val url: String? = null, val sha256: String)
+
+    fun targetsProtectedAgent(type: String, agent: String): Boolean =
+        packageName == agent && type != DeviceAction.USER_PERMISSIONS_SCAN
 
     fun install() = InstallRequest(
         packageName = packageName, versionCode = versionCode, url = url, sha256 = sha256,
@@ -43,20 +49,28 @@ internal data class UserAppRequest(
     fun verifiedSource(scan: AndroidUserApps?) = scan?.apps?.singleOrNull { it.pkg == packageName }
         ?.let { it.versionCode == versionCode && it.signerSha256 == signerSha256 } == true
 
-    private fun validate(type: String, local: Boolean) {
+    private fun validate(type: String, local: Boolean, body: JsonObject) {
         require(serialNumber in 0..Int.MAX_VALUE.toLong() && versionCode in 0..MAX_CODE)
         require(packageName.length <= MAX_PACKAGE && PACKAGE.matches(packageName))
-        if (type == DeviceAction.USER_INSTALL) {
-            validateLibrary(local)
-        } else {
-            require(parts.isEmpty() && url == null && sha256 == null && SIGNER.matches(signerSha256.orEmpty()))
-            when (type) {
-                DeviceAction.USER_INSTALL_EXISTING ->
-                    require(sourceSerialNumber != null && sourceSerialNumber in 0..Int.MAX_VALUE.toLong() &&
-                        sourceSerialNumber != serialNumber)
-                DeviceAction.USER_UNINSTALL -> require((firstInstallTime ?: 0) > 0)
-                else -> error("Unknown user app command")
+        when (type) {
+            in UserAppCommands.PERMISSION_TYPES -> {
+                require(SHA256.matches(signerSha256.orEmpty()) && (firstInstallTime ?: 0) in 1..MAX_CODE)
+                if (type == DeviceAction.USER_PERMISSIONS_SET) require(SHA256.matches(revision.orEmpty()))
+                UserPermissionPayload.validate(type, body, this)
             }
+            DeviceAction.USER_INSTALL -> validateLibrary(local)
+            else -> validateInstalled(type)
+        }
+    }
+
+    private fun validateInstalled(type: String) {
+        require(parts.isEmpty() && url == null && sha256 == null && SHA256.matches(signerSha256.orEmpty()))
+        when (type) {
+            DeviceAction.USER_INSTALL_EXISTING ->
+                require(sourceSerialNumber != null && sourceSerialNumber in 0..Int.MAX_VALUE.toLong() &&
+                    sourceSerialNumber != serialNumber)
+            DeviceAction.USER_UNINSTALL -> require((firstInstallTime ?: 0) > 0)
+            else -> error("Unknown user app command")
         }
     }
 
@@ -65,7 +79,7 @@ internal data class UserAppRequest(
         val request = install()
         require(request.integrityProblem == null)
         require(request.apkParts.all { if (local) it.url == null else !it.url.isNullOrBlank() })
-        if (local) require(SIGNER.matches(signerSha256.orEmpty()))
+        if (local) require(SHA256.matches(signerSha256.orEmpty()))
     }
 
     companion object {
@@ -74,7 +88,7 @@ internal data class UserAppRequest(
         private const val MAX_PARTS = 128
         private const val MAX_TTL = 900
         private val PACKAGE = Regex("[A-Za-z0-9_][A-Za-z0-9_.]*")
-        private val SIGNER = Regex("[a-f0-9]{64}")
+        private val SHA256 = Regex("[a-f0-9]{64}")
 
         fun current(command: CommandEnvelope, now: Instant = Instant.now()): Boolean {
             val ttl = command.ttlSeconds ?: 0
@@ -84,11 +98,15 @@ internal data class UserAppRequest(
 
         fun parse(command: CommandEnvelope, local: Boolean = false): UserAppRequest {
             require(command.commandId.isNotBlank())
-            require(command.requiresCapability == "device.${DeviceAction.ANDROID_USER_APPS_KEY}")
+            val permissions = command.type in UserAppCommands.PERMISSION_TYPES
+            val key = if (permissions) DeviceAction.ANDROID_USER_APP_PERMISSIONS_KEY
+            else DeviceAction.ANDROID_USER_APPS_KEY
+            require(command.requiresCapability == "device.$key")
             val body = requireNotNull(command.payload)
             require("localPath" !in body && "runAfterInstall" !in body)
+            if (!permissions) require("revision" !in body && "changes" !in body)
             val request = ProtocolJson.json.decodeFromJsonElement<UserAppRequest>(body)
-            request.validate(command.type, local)
+            request.validate(command.type, local, body)
             return request
         }
     }

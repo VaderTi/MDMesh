@@ -86,6 +86,8 @@ public class AgentDeviceAccessTest {
     private AgentAdminResource resource;
     private DeviceState androidState;
     private String ownerApps;
+    private String workApps;
+    private String workPermissions;
     private boolean appBusy;
     private RolloutResource rollouts;
     private Map<Class<?>, Object> deps;
@@ -196,12 +198,16 @@ public class AgentDeviceAccessTest {
                 return "{\"0\":{\"appCount\":0,\"appsCollectedAt\":234}}";
             }
             @Override public String userApps(int deviceId, int serial) {
+                if (serial == 12) return workApps;
                 if (ownerApps != null && serial == 0) return ownerApps;
                 return serial == 0 ? "{\"serialNumber\":0,\"collectedAt\":234,\"apps\":[]}" : null;
             }
             @Override public boolean insertAppChange(AgentCommand cmd) {
                 if (!appBusy) insert(cmd);
                 return !appBusy;
+            }
+            @Override public String userPermissions(int id, int serial, String pkg) {
+                return serial == 12 && "org.example.notes".equals(pkg) ? workPermissions : null;
             }
             @Override public boolean renameAndroidUser(String number, int serial, String alias, long since) {
                 sideEffects.add("rename " + number + "/" + serial + " " + alias);
@@ -527,13 +533,13 @@ public class AgentDeviceAccessTest {
 
     @Test
     public void legacyInstallAndUninstallDoNotAcceptUserTargets() {
-        for (String type : Arrays.asList("app.install", "app.uninstall")) {
+        for (String type : Arrays.asList("app.install", "app.uninstall", "apps.permissions")) {
             AgentCommand cmd = new AgentCommand();
             cmd.setType(type);
             for (String field : Arrays.asList("serialNumber", "sourceSerialNumber", "confirmSerialNumber")) {
                 cmd.setPayload("{\"" + field + "\":12}");
                 assertEquals("error.agent.command.serverOwned", resource.queueCommand(VISIBLE, cmd).getMessage());
-                if ("app.install".equals(type)) {
+                if (!"app.uninstall".equals(type)) {
                     assertEquals("error.agent.command.serverOwned", bulk(cmd, VISIBLE_ID).getMessage());
                 }
             }
@@ -542,6 +548,53 @@ public class AgentDeviceAccessTest {
             assertEquals("error.agent.command.serverOwned", resource.queueCommand(VISIBLE, cmd).getMessage());
         }
         assertTrue(sideEffects.isEmpty());
+    }
+
+    @Test
+    public void permissionsAreScopedToOneInstallationAndRequireFreshConfirmation() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        JsonNode vector = json.readTree(new java.io.File("../proto/vectors/user-app-permissions.json"));
+        String pkg = vector.path("scan").get("packageName").textValue();
+        ObjectNode body = (ObjectNode) vector.path("scan").deepCopy();
+        body.remove("serialNumber");
+        body.remove("packageName");
+        ObjectNode inventory = json.createObjectNode().put("serialNumber", 12);
+        inventory.putArray("apps").add(body.deepCopy().put("pkg", pkg));
+        workApps = inventory.toString();
+        body.put("confirmSerialNumber", 12);
+        ObjectNode roster = (ObjectNode) json.readTree(new java.io.File("../proto/vectors/android-users.json"));
+        ((ObjectNode) roster.path("androidUsers").path("users").get(1)).put("canManageApps", true)
+                .put("sessionState", "background");
+        androidState = new DeviceState();
+        androidState.setAndroidUsers(AndroidUsers.snapshot(roster).toString());
+        androidState.setAndroidUsersComplete(true);
+        androidState.setAndroidUsersAt(System.currentTimeMillis());
+        deviceCapabilities = "{\"device\":[\"androidUsers\",\"androidUserApps\"]}";
+        assertEquals(AndroidUsers.UNAVAILABLE, resource.changeAndroidUserPermissions(VISIBLE, 12, pkg, "scan", body).getMessage());
+        deviceCapabilities = "{\"device\":[\"androidUsers\",\"androidUserAppPermissions\"]}";
+        assertFalse(((JsonNode) resource.androidUsers(VISIBLE).getData()).path("users").get(1).has("canManageApps"));
+        assertTrue(((JsonNode) resource.androidUsers(VISIBLE).getData()).path("users").get(1).path("canManageAppPermissions").booleanValue());
+        assertEquals("error.permission.denied", resource.androidUserPermissions(HIDDEN, 12, pkg).getMessage());
+        assertEquals("error.permission.denied", resource.changeAndroidUserPermissions(HIDDEN, 12, pkg, "scan", body).getMessage());
+        assertEquals(AndroidUsers.INVALID, resource.changeAndroidUserPermissions(VISIBLE, 0, pkg, "scan", body).getMessage());
+        assertEquals(UserAppOperations.CHANGED, resource.changeAndroidUserPermissions(VISIBLE, 12, pkg, "scan",
+                body.deepCopy().put("firstInstallTime", 123)).getMessage());
+        assertNull(resource.androidUserPermissions(VISIBLE, 12, pkg).getData());
+        assertEquals(Response.ResponseStatus.OK, resource.changeAndroidUserPermissions(VISIBLE, 12, pkg, "scan", body).getStatus());
+        assertEquals(vector.get("scan"), json.readTree(inserted.get(0).getPayload()));
+        assertEquals("device.androidUserAppPermissions", inserted.get(0).getRequiresCapability());
+        body.put("scanCommandId", 42).set("revision", vector.path("set").get("revision"));
+        body.set("changes", vector.path("set").get("changes"));
+        assertEquals("error.agent.androidUsers.permissionsStale", resource.changeAndroidUserPermissions(VISIBLE, 12, pkg, "set", body).getMessage());
+        ObjectNode snapshot = ((ObjectNode) vector.get("report")).deepCopy().put("reportedAt", System.currentTimeMillis()).put("commandId", 42);
+        snapshot.set("revision", body.get("revision"));
+        workPermissions = snapshot.toString();
+        assertEquals(Response.ResponseStatus.OK, resource.changeAndroidUserPermissions(VISIBLE, 12, pkg, "set", body).getStatus());
+        assertEquals(vector.get("set"), json.readTree(inserted.get(1).getPayload()));
+        login(Fakes.user(9, CUSTOMER, "devices"));
+        assertEquals(snapshot, resource.androidUserPermissions(VISIBLE, 12, pkg).getData());
+        assertNull(resource.androidUserPermissions(VISIBLE, 0, pkg).getData());
+        assertEquals("error.permission.denied", resource.changeAndroidUserPermissions(VISIBLE, 12, pkg, "set", body).getMessage());
     }
 
     @Test
@@ -600,7 +653,7 @@ public class AgentDeviceAccessTest {
         ObjectMapper json = new ObjectMapper();
         JsonNode vector = json.readTree(new java.io.File("../proto/vectors/android-users.json"));
         for (String type : Arrays.asList(" users.CREATE ", "USERS.remove", "users.remove", " users.apps.installExisting ",
-                "USERS.APPS.UNINSTALL", "users.apps.install")) {
+                "USERS.APPS.UNINSTALL", "users.apps.install", "users.apps.permissions.scan", "Users.Apps.Permissions.Set")) {
             AgentCommand cmd = new AgentCommand();
             cmd.setType(type);
             assertEquals("error.agent.command.serverOwned", resource.queueCommand(VISIBLE, cmd).getMessage());

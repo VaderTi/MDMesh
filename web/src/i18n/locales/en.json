@@ -324,6 +324,9 @@
   "device.locationAccess.title": {
     "defaultMessage": "Location"
   },
+  "device.locationAccess.unchanged": {
+    "defaultMessage": "No change"
+  },
   "device.locationAccess.unknown": {
     "defaultMessage": "Unknown"
   },
@@ -805,6 +808,156 @@
   },
   "device.users.owner": {
     "defaultMessage": "Owner"
+  },
+  "device.users.permissions.all": {
+    "defaultMessage": "All groups"
+  },
+  "device.users.permissions.appOp": {
+    "defaultMessage": "AppOps · {mode}"
+  },
+  "device.users.permissions.applied": {
+    "defaultMessage": "Applied"
+  },
+  "device.users.permissions.blocked": {
+    "defaultMessage": "Android or a policy blocked this change."
+  },
+  "device.users.permissions.changed": {
+    "defaultMessage": "A new report has arrived. Discard these pending changes to edit the new report."
+  },
+  "device.users.permissions.default": {
+    "defaultMessage": "Default releases admin control and may leave access unchanged. Use Deny to block access."
+  },
+  "device.users.permissions.discard": {
+    "defaultMessage": "Discard changes"
+  },
+  "device.users.permissions.drift": {
+    "defaultMessage": "The app or its requested permissions changed."
+  },
+  "device.users.permissions.effects": {
+    "defaultMessage": "Android can lock the entire permission group. Revoking access can restart the app."
+  },
+  "device.users.permissions.failed": {
+    "defaultMessage": "The permission change failed."
+  },
+  "device.users.permissions.failures": {
+    "defaultMessage": "{count, plural, one {# change failed} other {# changes failed}}. Review the results and scan again before editing."
+  },
+  "device.users.permissions.files": {
+    "defaultMessage": "Files and media"
+  },
+  "device.users.permissions.flag": {
+    "defaultMessage": "Grant flag · {flag, select, true {yes} false {no} other {unknown}}"
+  },
+  "device.users.permissions.group": {
+    "defaultMessage": "Group"
+  },
+  "device.users.permissions.hidden": {
+    "defaultMessage": "Applying will include {count, plural, one {# change hidden by the filter} other {# changes hidden by the filter}}."
+  },
+  "device.users.permissions.implicit": {
+    "defaultMessage": "Added by Android"
+  },
+  "device.users.permissions.kiosk": {
+    "defaultMessage": "Kiosk mode protects this app from permission changes."
+  },
+  "device.users.permissions.limit": {
+    "defaultMessage": "Apply or discard these 32 changes before adding more."
+  },
+  "device.users.permissions.managed": {
+    "defaultMessage": "Managed in Permissions"
+  },
+  "device.users.permissions.manual": {
+    "defaultMessage": "Manual"
+  },
+  "device.users.permissions.mismatch": {
+    "defaultMessage": "The admin policy differs from the saved rule. Select a value to reapply or release it."
+  },
+  "device.users.permissions.missing": {
+    "defaultMessage": "Couldn’t load the latest permission report for this installation."
+  },
+  "device.users.permissions.nearby": {
+    "defaultMessage": "Nearby devices"
+  },
+  "device.users.permissions.network": {
+    "defaultMessage": "Network"
+  },
+  "device.users.permissions.noGrant": {
+    "defaultMessage": "Android does not allow this admin to grant access."
+  },
+  "device.users.permissions.once": {
+    "defaultMessage": "One-time change"
+  },
+  "device.users.permissions.open": {
+    "defaultMessage": "Permissions"
+  },
+  "device.users.permissions.openOwner": {
+    "defaultMessage": "Open Permissions"
+  },
+  "device.users.permissions.other": {
+    "defaultMessage": "Other"
+  },
+  "device.users.permissions.otherSensors": {
+    "defaultMessage": "Sensors"
+  },
+  "device.users.permissions.owner": {
+    "defaultMessage": "Owner changes apply once. Configured permissions can only be edited on the Permissions tab."
+  },
+  "device.users.permissions.personal": {
+    "defaultMessage": "Contacts and calendar"
+  },
+  "device.users.permissions.phone": {
+    "defaultMessage": "Phone and messages"
+  },
+  "device.users.permissions.policy": {
+    "defaultMessage": "Admin policy (DPM)"
+  },
+  "device.users.permissions.protected": {
+    "defaultMessage": "Permission changes are blocked for this protected app."
+  },
+  "device.users.permissions.retry": {
+    "defaultMessage": "Check the app and user session, then scan again."
+  },
+  "device.users.permissions.rule": {
+    "defaultMessage": "User rule · {state}"
+  },
+  "device.users.permissions.save": {
+    "defaultMessage": "Apply {count, plural, one {# change} other {# changes}}"
+  },
+  "device.users.permissions.saved": {
+    "defaultMessage": "User rule"
+  },
+  "device.users.permissions.scanCommand": {
+    "defaultMessage": "Scan app permissions for user"
+  },
+  "device.users.permissions.search": {
+    "defaultMessage": "Permission name or group"
+  },
+  "device.users.permissions.secondary": {
+    "defaultMessage": "Grant and Deny save rules for this user. The agent reapplies them. Default removes the rule."
+  },
+  "device.users.permissions.sensors": {
+    "defaultMessage": "Camera, microphone and sensors"
+  },
+  "device.users.permissions.setCommand": {
+    "defaultMessage": "Change app permissions for user"
+  },
+  "device.users.permissions.sharedUid": {
+    "defaultMessage": "This app shares its Android identity with other apps. Changes could affect them too."
+  },
+  "device.users.permissions.stale": {
+    "defaultMessage": "The permission report has changed or expired. Scan again before making changes."
+  },
+  "device.users.permissions.system": {
+    "defaultMessage": "Android default"
+  },
+  "device.users.permissions.unavailable": {
+    "defaultMessage": "Read only. Scans and changes require device editing rights, an updated agent and a running, unlocked user."
+  },
+  "device.users.permissions.unconfirmed": {
+    "defaultMessage": "Android did not confirm the requested state."
+  },
+  "device.users.permissions.unknown": {
+    "defaultMessage": "Scan again to check the policy."
   },
   "device.users.queued": {
     "defaultMessage": "User command queued"

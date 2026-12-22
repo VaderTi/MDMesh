@@ -40,6 +40,7 @@ class CapabilityCollectorTest {
         fun advertised(): Boolean {
             val keys = collector.collect("test").capabilities.device
             assertEquals(DeviceAction.ANDROID_USERS_KEY in keys, DeviceAction.ANDROID_USER_APPS_KEY in keys)
+            assertEquals(DeviceAction.ANDROID_USERS_KEY in keys, DeviceAction.ANDROID_USER_APP_PERMISSIONS_KEY in keys)
             return DeviceAction.ANDROID_USERS_KEY in keys
         }
         assertFalse(advertised())

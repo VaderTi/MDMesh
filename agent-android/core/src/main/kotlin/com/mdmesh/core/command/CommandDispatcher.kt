@@ -48,10 +48,7 @@ class CommandDispatcher(
             return CommandResults.expired(command, NOT_RUN_WIPING)
         }
         // Legacy app handlers ignore extra JSON keys and would otherwise act on Owner.
-        if (command.type in LEGACY_APPS &&
-            (command.requiresCapability == "device.${DeviceAction.ANDROID_USER_APPS_KEY}" ||
-                USER_FIELDS.any { it in command.payload.orEmpty() })
-        ) {
+        if (command.type in LEGACY_APPS && misdirected(command)) {
             return CommandResults.failed(command, "User targeting requires a dedicated user app command")
         }
 
@@ -87,6 +84,12 @@ class CommandDispatcher(
             CommandResults.failed(command, it.message ?: "handler threw")
         }
 
+    private fun misdirected(command: CommandEnvelope): Boolean {
+        val keys = command.payload.orEmpty().keys
+        return command.requiresCapability in USER_APP_CAPABILITIES || USER_FIELDS.any(keys::contains) ||
+            (command.type == "apps.permissions" && PERMISSION_FIELDS.any(keys::contains))
+    }
+
     private fun isExpired(command: CommandEnvelope): Boolean {
         val ttl = command.ttlSeconds ?: return false
         if (ttl <= 0) return false
@@ -97,8 +100,15 @@ class CommandDispatcher(
     }
 
     companion object {
-        private val LEGACY_APPS = setOf("app.install", "app.uninstall")
+        private val LEGACY_APPS = setOf("app.install", "app.uninstall", "apps.permissions")
+        private val USER_APP_CAPABILITIES = setOf(
+            "device.${DeviceAction.ANDROID_USER_APPS_KEY}",
+            "device.${DeviceAction.ANDROID_USER_APP_PERMISSIONS_KEY}",
+        )
         private val USER_FIELDS = setOf("serialNumber", "sourceSerialNumber", "confirmSerialNumber")
+        private val PERMISSION_FIELDS = setOf(
+            "changes", "scanCommandId", "revision", "firstInstallTime", "signerSha256",
+        )
         const val NOT_RUN_WIPING = "not run: a factory reset is under way"
         val RUN_WHILE_WIPING = setOf(DeviceAction.WIPE, DeviceAction.CONFIG_APPLY, PolicyApplyHandler.TYPE)
     }

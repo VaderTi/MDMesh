@@ -1,17 +1,7 @@
 import { defineMessages, type IntlShape } from 'react-intl';
 import type { DevicePermissionApp } from '../api/deviceAppPermissions';
-import { managedAppPermissionLabel } from '../data/managedAppPermissions';
+import { managedAppPermissionLabel, type Permission } from '../data/managedAppPermissions';
 import { background, coarse, fine, isLocation, locationSummary } from './LocationAccess';
-
-export const appOps = ['allowed', 'foreground', 'ignored', 'errored', 'default'] as const;
-export type Permission = {
-  name: string;
-  granted?: boolean;
-  policy: string;
-  configured?: boolean;
-  appOp?: typeof appOps[number];
-  implicit?: boolean;
-};
 
 const labels = defineMessages({
   allowed: { id: 'device.permissions.allowed', defaultMessage: 'Allowed' },

@@ -1,0 +1,158 @@
+/* Copyright (C) 2026 the MDMesh contributors. Licensed under the Apache License, Version 2.0. */
+package com.mdmesh.core.users
+
+import android.Manifest.permission.CAMERA
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.content.pm.PermissionInfo
+import android.content.pm.Signature
+import android.content.pm.SigningInfo
+import android.os.UserManager
+import androidx.test.core.app.ApplicationProvider
+import com.mdmesh.core.command.RuntimePermissionPolicyTest.PolicyManager
+import com.mdmesh.core.store.InMemoryConfigStateStore
+import com.mdmesh.core.testing.noKiosk
+import com.mdmesh.policy.DeviceOwnerAppRuntimePermissions
+import com.mdmesh.policy.PermissionGrantLock
+import com.mdmesh.policy.wifi.DpmHandle
+import com.mdmesh.proto.CommandEnvelope
+import com.mdmesh.proto.CommandStatus
+import com.mdmesh.proto.ConfigAppPermissions
+import com.mdmesh.proto.DeviceAction
+import com.mdmesh.proto.ProtocolJson
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowSigningInfo
+import java.time.Instant
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], shadows = [PolicyManager::class])
+class UserAppPermissionsTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val admin = ComponentName(context, "TestAdmin")
+    private val handle = DpmHandle(context.getSystemService(DevicePolicyManager::class.java), admin,
+        context.getSystemService(UserManager::class.java))
+    private val policy = Shadow.extract<PolicyManager>(handle.dpm)
+    private val config = InMemoryConfigStateStore()
+    private val writer = DeviceOwnerAppRuntimePermissions(context, handle)
+    private val engine = UserAppPermissions(context, handle, writer, PermissionGrantLock(), noKiosk(), config)
+    private val signature = Signature(byteArrayOf(1, 2, 3))
+    private val target = UserAppRequest(12, "org.example.notes", 42, firstInstallTime = 5000,
+        signerSha256 = LocalUserApps.sha256(signature.toByteArray()))
+    private val scan = CommandEnvelope(commandId = "scan", issuedAt = Instant.now().toString(),
+        type = DeviceAction.USER_PERMISSIONS_SCAN, ttlSeconds = 900)
+    private val set = scan.copy(commandId = "set", type = DeviceAction.USER_PERMISSIONS_SET)
+
+    @Before fun setup() {
+        shadowOf(context.packageManager).addPermissionInfo(PermissionInfo().apply {
+            name = CAMERA
+            @Suppress("DEPRECATION")
+            protectionLevel = PermissionInfo.PROTECTION_DANGEROUS
+        })
+        install(target)
+    }
+
+    private fun install(request: UserAppRequest) {
+        shadowOf(context.packageManager).installPackage(PackageInfo().apply {
+            packageName = request.packageName
+            firstInstallTime = checkNotNull(request.firstInstallTime)
+            longVersionCode = request.versionCode
+            signingInfo = SigningInfo().also { Shadow.extract<ShadowSigningInfo>(it).setSignatures(arrayOf(signature)) }
+            requestedPermissions = arrayOf(CAMERA)
+            requestedPermissionsFlags = intArrayOf(0)
+            applicationInfo = ApplicationInfo().apply {
+                packageName = request.packageName
+                flags = ApplicationInfo.FLAG_INSTALLED
+                uid = 11345
+            }
+        })
+    }
+
+    private suspend fun report(request: UserAppRequest = target, command: CommandEnvelope = scan): JsonObject {
+        val result = engine.perform(command, request) { it == request.serialNumber }
+        assertEquals(result.detail, CommandStatus.DONE, result.status)
+        return ProtocolJson.json.parseToJsonElement(checkNotNull(result.detail)).jsonObject
+    }
+
+    private fun JsonObject.row() = getValue("permissions").jsonArray.single().jsonObject
+    private fun JsonObject.edit(state: String) = target.copy(
+        serialNumber = getValue("serialNumber").jsonPrimitive.content.toLong(),
+        revision = getValue("revision").jsonPrimitive.content,
+        changes = listOf(buildJsonObject { put("permission", CAMERA); put("state", state) }),
+    )
+
+    @Test fun `secondary denies survive upgrades but not a fresh installation`() = runTest {
+        policy.setProfileOwner(admin)
+        config.activeAppPermissions = listOf(ConfigAppPermissions(target.packageName, mapOf(CAMERA to "grant")))
+        val initial = report()
+        assertFalse(initial.toString(), initial.containsKey("readOnlyReason"))
+        assertFalse(initial.row().containsKey("configured"))
+        val denied = report(initial.edit("deny"), set)
+        assertEquals(denied.toString(), JsonPrimitive("deny"), denied.row()["rule"])
+        assertEquals(CommandStatus.FAILED, engine.perform(set, initial.edit("default")) { true }.status)
+        writer.set(target.packageName, CAMERA, "default")
+        val upgrade = target.copy(versionCode = 43)
+        install(upgrade)
+        engine.reconcile(12, null) { it == 12L }
+        assertEquals(JsonPrimitive("deny"), report(upgrade).row()["policy"])
+        writer.set(target.packageName, CAMERA, "default")
+        val reinstall = upgrade.copy(firstInstallTime = 6000)
+        install(reinstall)
+        engine.reconcile(12, target.packageName) { it == 12L }
+        assertFalse(report(reinstall).row().containsKey("rule"))
+        assertEquals(JsonPrimitive("default"), report(reinstall).row()["policy"])
+    }
+
+    @Test fun `failed release preserves deny then a confirmed default stops enforcement`() = runTest {
+        policy.setProfileOwner(admin)
+        val denied = report(report().edit("deny"), set)
+        policy.rejectWrites = true
+        val failed = report(denied.edit("default"), set)
+        assertEquals(JsonPrimitive("deny"), failed.row()["rule"])
+        assertEquals(JsonPrimitive("failed"), failed.getValue("results").jsonArray.single().jsonObject["status"])
+        policy.rejectWrites = false
+        val released = report(failed.edit("default"), set)
+        assertFalse(released.row().containsKey("rule"))
+        engine.reconcile(12, null) { it == 12L }
+        assertEquals(JsonPrimitive("default"), report().row()["policy"])
+    }
+
+    @Test fun `Owner configuration and stale or unauthorized writes cannot change Android`() = runTest {
+        policy.setDeviceOwner(admin)
+        val owner = target.copy(serialNumber = 0)
+        val original = report(owner)
+        config.activeAppPermissions = listOf(ConfigAppPermissions(owner.packageName, mapOf(CAMERA to "grant")))
+        val managed = report(owner)
+        assertEquals(JsonPrimitive(true), managed.row()["configured"])
+        assertEquals(CommandStatus.FAILED, engine.perform(set, original.edit("deny")) { true }.status)
+        val refused = report(managed.edit("deny"), set)
+        assertEquals(JsonPrimitive("blocked"), refused.getValue("results").jsonArray.single().jsonObject["reason"])
+        assertEquals(CommandStatus.FAILED, engine.perform(scan, target) { false }.status)
+        val replaced = owner.copy(signerSha256 = "f".repeat(64))
+        assertEquals(CommandStatus.FAILED, engine.perform(scan, replaced) { true }.status)
+        assertTrue(policy.writes.isEmpty())
+        config.activeAppPermissions = emptyList()
+        val actual = report(report(owner).edit("deny"), set)
+        assertEquals(JsonPrimitive("deny"), actual.row()["policy"])
+        assertFalse(actual.row().containsKey("rule"))
+    }
+}

@@ -321,6 +321,57 @@ public class DeviceImeiSearchQueriesTest {
     }
 
     @Test
+    public void userPermissionsAreBoundToOneDeliveredCommandAndOneInstallation() throws Exception {
+        int c = customer();
+        String number = "permissions-" + c;
+        int id = device(c, number, null, null);
+        AgentCommandDAO dao = injector.getInstance(AgentCommandDAO.class);
+        ObjectMapper json = new ObjectMapper();
+        JsonNode vector = json.readTree(new java.io.File("../proto/vectors/user-app-permissions.json"));
+        String pkg = vector.path("scan").get("packageName").textValue();
+        ObjectNode item = (ObjectNode) vector.path("scan").deepCopy();
+        item.remove("serialNumber");
+        item.remove("packageName");
+        item.put("pkg", pkg).put("label", "Notes");
+        ObjectNode inventory = json.createObjectNode().put("serialNumber", 12).put("collectedAt", 10);
+        inventory.putArray("apps").add(item);
+        DeviceState row = new DeviceState();
+        row.setDeviceNumber(number);
+        row.setUpdatedAt(10L);
+        row.setAndroidUsersAt(10L);
+        row.setAndroidUsersComplete(true);
+        row.setAndroidUsers("{\"users\":[{\"serialNumber\":0},{\"serialNumber\":12}]}");
+        row.setAndroidUserAppReports(json.createArrayNode().add(inventory).toString());
+        dao.upsertState(row);
+        AgentCommand cmd = new AgentCommand();
+        cmd.setType("users.apps.permissions.set");
+        cmd.setRequiresCapability("device.androidUserAppPermissions");
+        cmd.setAndroidUserApproved(true);
+        cmd.setDeviceNumber(number);
+        cmd.setStatus("pending");
+        cmd.setPayload(vector.path("set").toString());
+        cmd.setCreatedAt(10L);
+        assertTrue(dao.insertAppChange(cmd));
+        String detail = vector.path("report").toString();
+        dao.markResultWithTime(number, cmd.getId(), "done", detail, 11L);
+        assertNull(dao.userPermissions(id, 12, pkg));
+        dao.claimCheckedForDelivery(cmd, 12L, cmd.getPayload());
+        dao.markResultWithTime(number, cmd.getId(), "done", detail, 13L);
+        assertNull(dao.userPermissions(id, 0, pkg));
+        assertNull(dao.listHistory(number, 0L, 10).get(0).getDetail());
+        JsonNode saved = json.readTree(dao.userPermissions(id, 12, pkg));
+        assertEquals(cmd.getId().intValue(), saved.get("commandId").intValue());
+        assertEquals(12L, saved.get("reportedAt").longValue());
+        assertEquals(vector.path("report").path("permissions"), saved.path("permissions"));
+        item.put("firstInstallTime", 1750000000099L);
+        inventory.put("collectedAt", 14);
+        row.setAndroidUserAppReports(json.createArrayNode().add(inventory).toString());
+        dao.upsertState(row);
+        dao.markResultWithTime(number, cmd.getId(), "done", detail, 15L);
+        assertNull(dao.userPermissions(id, 12, pkg));
+    }
+
+    @Test
     public void userAppsPersistByEnrollmentAndSerialUntilReplacedOrTheUserLeaves() throws Exception {
         int c = customer();
         String number = "apps-" + c;

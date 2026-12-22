@@ -3,7 +3,7 @@ import { FormattedMessage, useIntl } from 'react-intl';
 import { changeAndroidUserApp, type AndroidUserApp, type AndroidUserApps } from '../api/androidUsers';
 import { appCategory, getVersions, listApplications, type ApplicationVersion } from '../api/applications';
 import type { CommandHistoryItem } from '../api/commands';
-import { matchesApp, readUserApps, uninstallable, verifiedApp, type Source } from '../data/androidUserApps';
+import { hasInstallIdentity, matchesApp, readUserApps, verifiedApp, type Source } from '../data/androidUserApps';
 import { byLabel, isAgentPackage } from '../data/deviceApps';
 import { CORE_PAGE_ACCESS } from '../ext/core/access';
 import { usePermission } from '../ext/permissions';
@@ -103,7 +103,7 @@ export function UserAppDialog({ number, target, sources, inventory, remove, allo
   const selectedVersion = versions?.find((v) => v.id === versionId);
   const save = () => {
     if (!current) return;
-    if (remove && uninstallable(remove)) {
+    if (remove && hasInstallIdentity(remove)) {
       return submit(() => changeAndroidUserApp(number, serial, {
         action: 'uninstall', packageName: remove.pkg, versionCode: remove.versionCode,
         signerSha256: remove.signerSha256, firstInstallTime: remove.firstInstallTime,

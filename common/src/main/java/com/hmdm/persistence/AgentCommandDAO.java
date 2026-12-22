@@ -6,6 +6,7 @@ package com.hmdm.persistence;
 
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.persistence.domain.AgentCommand;
 import com.hmdm.persistence.domain.DeviceEvent;
 import com.hmdm.persistence.domain.DeviceState;
@@ -15,6 +16,8 @@ import com.hmdm.persistence.mapper.AgentDeviceMapper;
 import com.hmdm.persistence.mapper.DeviceEventMapper;
 import com.hmdm.persistence.mapper.DeviceStateMapper;
 import com.hmdm.security.Actor;
+import com.hmdm.util.CommandPayloads;
+import com.hmdm.util.UserPermissionReport;
 import com.hmdm.util.ConfigReconcileDecision;
 
 import java.util.Collections;
@@ -119,9 +122,32 @@ public class AgentCommandDAO {
      * the row is only touched when it belongs to {@code deviceNumber}, and a genuinely terminal
      * done/failed/unsupported is never overwritten (device-reported results DO overwrite 'expired').
      */
+    @Transactional
     public void markResultWithTime(String deviceNumber, Integer commandId, String status,
                                    String detail, Long completedAt) {
-        mapper.markResultWithTime(deviceNumber, commandId, status, detail, completedAt);
+        // The normal result path is still one UPDATE. It excludes scoped reports, even for an expired command.
+        if (mapper.markResultWithTime(deviceNumber, commandId, status, detail, completedAt) != 0
+                || "accepted".equals(status)) return;
+        AgentCommand command = mapper.findByDeviceAndId(deviceNumber, commandId);
+        if (command == null || !CommandPayloads.userPermissionCommand(command.getType())
+                || !command.isAndroidUserApproved() || !"delivered".equals(command.getStatus())) return;
+        Integer serial = CommandPayloads.serialOf(command.getPayload());
+        String pkg = CommandPayloads.packageNameOf(command.getPayload());
+        if (serial == null || pkg == null) return;
+        ObjectNode report = "done".equals(status) ? UserPermissionReport.validated(command, detail) : null;
+        // A phone can buffer the report while offline. The server's delivery time bounds its age even after a long gap.
+        Long delivered = command.getDeliveredAt();
+        if (report != null && (delivered == null || delivered <= 0 || delivered > completedAt
+                || stateMapper.lockInstalledApp(deviceNumber, serial, UserPermissionReport.identity(report)) == null)) {
+            report = null;
+        }
+        String terminal = report == null && "done".equals(status) ? "failed" : status;
+        if (mapper.finishUserPermission(command, terminal, completedAt) != 1) return;
+        if (report != null) {
+            stateMapper.saveUserPermissions(deviceNumber, serial, pkg, commandId, delivered, report.toString());
+        } else {
+            stateMapper.discardUserPermissions(deviceNumber, serial, pkg, commandId);
+        }
     }
 
     /**
@@ -236,7 +262,10 @@ public class AgentCommandDAO {
         int written = DeviceGoneException.guard(state.getDeviceNumber(), () -> stateMapper.upsert(state));
         if (written == 1 && state.isAndroidUsersComplete() && state.getAndroidUsers() != null) {
             stateMapper.pruneUserApps(state);
-            if (state.getAndroidUserAppReports() != null) stateMapper.updateUserApps(state);
+            if (state.getAndroidUserAppReports() != null) {
+                stateMapper.updateUserApps(state);
+                stateMapper.pruneUserPermissions(state);
+            }
         }
     }
 
@@ -246,6 +275,10 @@ public class AgentCommandDAO {
 
     public String userApps(int deviceId, int serial) {
         return stateMapper.userApps(deviceId, serial);
+    }
+
+    public String userPermissions(int deviceId, int serial, String pkg) {
+        return stateMapper.userPermissions(deviceId, serial, pkg);
     }
 
     /** Current device-state snapshot, or null if none reported yet. */

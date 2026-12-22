@@ -70,7 +70,7 @@ advertises `tier: "none"` until the `:remote` module is implemented, so no `remo
 
 ### device
 Device actions (`DeviceAction.ADVERTISED_KEYS`). For each, the command type and the token are the same
-string, except `configApply`, `androidUsers`, `androidUserApps`, `locationOff` and `kioskClearPinLockout`.
+string, except `configApply`, `androidUsers`, `androidUserApps`, `androidUserAppPermissions`, `locationOff` and `kioskClearPinLockout`.
 
 | key | token | command |
 |-----|-------|---------|
@@ -87,6 +87,7 @@ string, except `configApply`, `androidUsers`, `androidUserApps`, `locationOff` a
 | `configApply` | `device.configApply` | `config.apply` |
 | `androidUsers` | `device.androidUsers` | `users.create`, `users.remove` (1.22, system Device Owner only) |
 | `androidUserApps` | `device.androidUserApps` | User-specific app commands (1.24, system Device Owner only) |
+| `androidUserAppPermissions` | `device.androidUserAppPermissions` | Runtime permissions in one Android user (1.25, system Device Owner only) |
 | `locationOff` | `device.locationOff` | `device.locationMode` with `mode: "off"` (1.4: the agent honours `off`; older agents read it as passive) |
 | `kioskClearPinLockout` | `device.kioskClearPinLockout` | `kiosk.clearPinLockout` (1.11, agent 0.5.0) |
 
@@ -109,6 +110,8 @@ can arrive first or alone. Agents must not rely on the order: each command stand
 | `users.apps.installExisting` | `device.androidUserApps` | Add device package to one user after checking the source. [Examples](vectors/user-app-commands.json) |
 | `users.apps.install` | `device.androidUserApps` | Install a verified library APK or split set. A shared version may change for all users. |
 | `users.apps.uninstall` | `device.androidUserApps` | Remove the specified installation and its local data in one user. |
+| `users.apps.permissions.scan` | `device.androidUserAppPermissions` | Read one user's runtime permissions for one installed app. [Examples](vectors/user-app-permissions.json) |
+| `users.apps.permissions.set` | `device.androidUserAppPermissions` | Apply up to 32 changes against a current scan and return a fresh report. |
 | `config.sync` | — | none (triggers a full reconcile); no console or server sender yet |
 | `config.apply` | `device.configApply` | desired-state document, see `payloads/config-apply.schema.json`; result detail is `payloads/config-apply-result.schema.json`; the `connectivity` section (1.5) sets the same modes as `device.powerMode` for a whole configuration |
 | `policy.apply` | `policy.<key>` (e.g. `policy.wifi`) | `{ policy: "wifi", value: false }` |

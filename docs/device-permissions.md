@@ -2,6 +2,35 @@
 
 Use **Devices → select a device → Permissions → Scan now** to inspect the Android user or profile in which the agent runs. Each profile reports separately. A scan covers all packages visible to the agent, including system services without launcher icons. The existing Apps tab and kiosk picker still list launchable apps.
 
+## Permissions in Users
+
+Open **Devices → select a device → Users**, click the non-system app count and choose **Permissions**
+next to the installed app. Check the user serial, package, version and last scan. **Scan now** asks the
+agent for just that installation. It also works for apps installed outside the MDMesh catalog.
+Existing device access controls apply to saved reports. Scanning and applying changes require device
+editing rights and a running, unlocked session. Stopped users keep the last saved report for viewing.
+MDMesh does not start sessions or queue changes for the next unlock.
+
+Choose up to 32 changes and apply them together. The Android permission flag, administrator policy,
+app operation mode (when available) and saved rule may differ. Android can restart the app when access
+is revoked. A fixed permission can also lock the user's controls for its group. After a partial failure,
+review each result and scan again. A scan expires for editing after 15 minutes or a change of installation.
+
+- In Owner, this dialog makes one-time changes. Use **Permissions** on the device for a managed rule.
+  Configuration, device overrides and kiosk behavior retain their existing priority.
+- In an affiliated secondary user created by MDMesh, **Grant** and **Deny** save an independent rule
+  inside that user. The agent checks it after unlock, package updates and successful app inventories.
+  Owner's configuration is not copied. A new installation, signer change or different user requires
+  fresh choices. Newly requested permissions do not gain access automatically. Recheck location when
+  the APK changes its requested location permissions.
+- **Default** removes the local rule and releases the Android policy. Existing access may stay granted.
+  Use **Deny** to block access. In Owner, baseline permissions can be granted again automatically.
+
+The agent, other active administrators, protected kiosk apps and packages sharing a UID are read-only.
+Android may forbid a sensor grant. Location options depend on the requested accuracy and background access.
+On GrapheneOS, Network and Sensors appear if Android reports them as runtime permissions. Contact Scopes
+and Storage Scopes are independent. This editor cannot assign special access such as Accessibility.
+
 ## Override a shared rule on one device
 
 Open **Devices → select a device → Permissions**. The managed list contains the apps set to **Install** in the

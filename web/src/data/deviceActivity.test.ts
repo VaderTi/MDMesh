@@ -12,6 +12,13 @@ const commands = [
 ];
 
 describe('eventDetail: commandResult', () => {
+  it('identifies a user permission command without exposing a scan in the activity feed', () => {
+    const report = JSON.stringify({ packageName: 'org.example.notes', permissions: [{ name: 'android.permission.CAMERA' }] });
+    const commands = [cmd({ id: 8, type: 'users.apps.permissions.scan', subject: 'org.example.notes', serialNumber: 0, detail: report })];
+    expect(eventDetail({ type: 'commandResult', detail: '8:done' }, { commands }))
+      .toBe('Scan app permissions for user: done · #0 · org.example.notes');
+  });
+
   it('names the install source policy before its failure reason', () => {
     const detail = JSON.stringify({ outcomes: { 'policies.appInstallSources': 'failed: blocked' } });
     const commands = [cmd({ id: 42, type: 'config.apply', status: 'failed', detail })];

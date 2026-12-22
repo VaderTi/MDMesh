@@ -3566,4 +3566,45 @@
         </rollback>
     </changeSet>
 
+    <changeSet id="26.12.22-android-user-app-permissions" author="mdmesh" context="common">
+        <comment>Keep one permission report per installed app. Serialize its commands with package and user changes.</comment>
+        <sql>
+            CREATE TABLE android_user_app_permissions (
+                deviceNumber VARCHAR(255) NOT NULL,
+                serialNumber INTEGER NOT NULL,
+                packageName VARCHAR(255) NOT NULL,
+                commandId INTEGER NOT NULL,
+                reportedAt BIGINT NOT NULL,
+                report JSONB NOT NULL,
+                PRIMARY KEY (deviceNumber, serialNumber, packageName),
+                FOREIGN KEY (deviceNumber, serialNumber) REFERENCES android_user_apps (deviceNumber, serialNumber)
+                    ON UPDATE CASCADE ON DELETE CASCADE
+            );
+            UPDATE agentCommand SET status = 'failed', completedAt = (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT,
+                detail = NULL WHERE type IN ('users.apps.permissions.scan', 'users.apps.permissions.set')
+                AND status IN ('pending', 'delivered');
+            DROP INDEX agentcommand_one_open_android_user;
+            CREATE UNIQUE INDEX agentcommand_one_open_android_user ON agentCommand (deviceNumber)
+                WHERE type IN ('users.create', 'users.remove', 'users.apps.install', 'users.apps.installExisting',
+                    'users.apps.uninstall', 'users.apps.permissions.scan', 'users.apps.permissions.set')
+                    AND status IN ('pending', 'delivered');
+            DROP INDEX agentcommand_one_open_app_install;
+            CREATE UNIQUE INDEX agentcommand_one_open_app_install ON agentCommand (deviceNumber, mdmesh_install_package(payload))
+                WHERE (type = 'app.install' OR type IN ('users.apps.install', 'users.apps.installExisting',
+                    'users.apps.uninstall', 'users.apps.permissions.scan', 'users.apps.permissions.set'))
+                    AND status IN ('pending', 'delivered');
+        </sql>
+        <rollback>
+            DROP TABLE android_user_app_permissions;
+            DROP INDEX agentcommand_one_open_android_user;
+            CREATE UNIQUE INDEX agentcommand_one_open_android_user ON agentCommand (deviceNumber)
+                WHERE type IN ('users.create', 'users.remove', 'users.apps.install',
+                    'users.apps.installExisting', 'users.apps.uninstall') AND status IN ('pending', 'delivered');
+            DROP INDEX agentcommand_one_open_app_install;
+            CREATE UNIQUE INDEX agentcommand_one_open_app_install ON agentCommand (deviceNumber, mdmesh_install_package(payload))
+                WHERE (type = 'app.install' OR type IN ('users.apps.install', 'users.apps.installExisting',
+                    'users.apps.uninstall')) AND status IN ('pending', 'delivered');
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

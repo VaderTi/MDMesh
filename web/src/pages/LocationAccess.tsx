@@ -17,6 +17,7 @@ export const locationMessages = defineMessages({
   precise: { id: 'device.locationAccess.precise', defaultMessage: 'Precise location' },
   approximate: { id: 'device.locationAccess.approximate', defaultMessage: 'Approximate location' },
   mixed: { id: 'device.locationAccess.mixed', defaultMessage: 'Custom settings' },
+  unchanged: { id: 'device.locationAccess.unchanged', defaultMessage: 'No change' },
   update: { id: 'device.locationAccess.update', defaultMessage: 'Update the agent and scan again' },
   denied: { id: 'device.locationAccess.denied', defaultMessage: 'Access denied' },
   unknown: { id: 'device.locationAccess.unknown', defaultMessage: 'Unknown' },
@@ -52,11 +53,14 @@ export function locationSummary(intl: IntlShape, access: Access, actual = false)
     : mode;
 }
 
-export function LocationAccess({ names, value, disabled, onChange, label, inherit = false, grantDisabled = false }: {
+export function LocationAccess({ names, value, disabled, onChange, label, inherit = false, grantDisabled = false,
+  canGrant = () => true, unchanged = false }: {
   names: string[];
   value: Access;
   disabled: boolean;
   grantDisabled?: boolean;
+  canGrant?: (name: string) => boolean;
+  unchanged?: boolean;
   onChange: (choice: Choice) => void;
   label?: string;
   /** The device editor removes an override to follow the configuration. */
@@ -65,25 +69,29 @@ export function LocationAccess({ names, value, disabled, onChange, label, inheri
   const intl = useIntl();
   const canAllow = names.includes(coarse) || names.includes(fine);
   const both = names.includes(coarse) && names.includes(fine);
+  const noForeground = grantDisabled || !canGrant(names.includes(coarse) ? coarse : fine);
   const precision = intl.formatMessage(locationMessages.precise);
   const named = (text: string) => label ? label + ' · ' + text : text;
   const reset = inherit ? 'inherit' : 'default';
   return <div className="v2-location-access">
-    <Select size="sm" aria-label={named(intl.formatMessage(locationMessages.title))} value={value.mode === 'default' ? reset : value.mode}
+    <Select size="sm" aria-label={named(intl.formatMessage(locationMessages.title))}
+      value={unchanged ? 'unchanged' : value.mode === 'default' ? reset : value.mode}
       disabled={disabled} onChange={e => {
         const mode = e.target.value === reset ? 'default' : e.target.value as Mode;
-        onChange({ mode, precise: allowed(mode) && names.includes(fine) && (!both || value.precise) });
+        onChange({ mode, precise: allowed(mode) && names.includes(fine) && canGrant(fine) && (!both || value.precise) });
       }}>
-      {value.mode === 'mixed' && <option disabled value="mixed">{intl.formatMessage(locationMessages.mixed)}</option>}
-      {canAllow && names.includes(background) && <option value="always" disabled={grantDisabled}>{intl.formatMessage(locationMessages.always)}</option>}
-      {canAllow && <option value="foreground" disabled={grantDisabled}>{intl.formatMessage(locationMessages.foreground)}</option>}
+      {unchanged ? <option disabled value="unchanged">{intl.formatMessage(locationMessages.unchanged)}</option>
+        : value.mode === 'mixed' && <option disabled value="mixed">{intl.formatMessage(locationMessages.mixed)}</option>}
+      {canAllow && names.includes(background) && <option value="always" disabled={noForeground || !canGrant(background)}>{intl.formatMessage(locationMessages.always)}</option>}
+      {canAllow && <option value="foreground" disabled={noForeground}>{intl.formatMessage(locationMessages.foreground)}</option>}
       <option value="deny" disabled={!names.length}>{intl.formatMessage(locationMessages.deny)}</option>
       <option value={reset}>{intl.formatMessage(locationMessages[reset])}</option>
     </Select>
     {both && <div className="v2-location-access__precision">
       <span>{precision}</span>
       <Toggle aria-label={named(precision)} showState={false} checked={allowed(value.mode) && value.precise}
-        disabled={disabled || grantDisabled || !allowed(value.mode)}
+        disabled={disabled || unchanged || noForeground || !allowed(value.mode) || (!canGrant(fine) && !value.precise) ||
+          (value.mode === 'always' && !canGrant(background))}
         onChange={precise => onChange({ mode: value.mode as Mode, precise })} />
     </div>}
   </div>;

@@ -43,14 +43,16 @@ class UserAppCommands @Inject constructor(
         override suspend fun handle(command: CommandEnvelope): CommandResult = withContext(Dispatchers.IO) {
             require(command.type == type && users.available())
             val request = UserAppRequest.parse(command)
-            if (request.packageName == context.packageName) {
+            if (request.targetsProtectedAgent(type, context.packageName)) {
                 return@withContext CommandResults.failed(command, "Protected package")
             }
             dispatch.once(command, pending::addNow) {
                 try {
                     deliver(command, request, route)
                 } finally {
-                    reports.invalidate(request.serialNumber, all = type == DeviceAction.USER_INSTALL)
+                    if (type !in PERMISSION_TYPES) {
+                        reports.invalidate(request.serialNumber, all = type == DeviceAction.USER_INSTALL)
+                    }
                 }
             }
         }
@@ -87,6 +89,9 @@ class UserAppCommands @Inject constructor(
         authorized: (Long) -> Boolean,
     ): CommandResult = withContext(Dispatchers.IO) {
         val request = UserAppRequest.parse(command, local = true)
+        if (request.targetsProtectedAgent(command.type, context.packageName)) {
+            return@withContext CommandResults.failed(command, "Protected package")
+        }
         val count = if (command.type == DeviceAction.USER_INSTALL) request.install().apkParts.size else 0
         require(files.size == count && request.signerSha256 != null)
         check(authorized(request.serialNumber))
@@ -96,6 +101,8 @@ class UserAppCommands @Inject constructor(
     }
 
     companion object {
-        val TYPES = setOf(DeviceAction.USER_INSTALL_EXISTING, DeviceAction.USER_INSTALL, DeviceAction.USER_UNINSTALL)
+        val PERMISSION_TYPES = setOf(DeviceAction.USER_PERMISSIONS_SCAN, DeviceAction.USER_PERMISSIONS_SET)
+        val TYPES = setOf(DeviceAction.USER_INSTALL_EXISTING, DeviceAction.USER_INSTALL, DeviceAction.USER_UNINSTALL) +
+            PERMISSION_TYPES
     }
 }

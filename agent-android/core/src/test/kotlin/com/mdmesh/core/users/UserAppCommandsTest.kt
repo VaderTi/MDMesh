@@ -13,12 +13,15 @@ import com.mdmesh.proto.DeviceAction
 import com.mdmesh.proto.ProtocolJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -33,12 +36,20 @@ import java.time.Instant
 @Config(sdk = [35])
 class UserAppCommandsTest {
     private val now = Instant.now()
+    private val permissions = protoVector("user-app-permissions.json")
     private val commands = protoVector("user-app-commands.json").getValue("commands").jsonArray.map {
         val type = it.jsonObject.getValue("type").jsonPrimitive.content
         CommandEnvelope(
             commandId = type, issuedAt = now.toString(), ttlSeconds = 900,
             requiresCapability = "device.androidUserApps", type = type,
             payload = it.jsonObject.getValue("payload").jsonObject,
+        )
+    } + listOf("scan", "set").map { operation ->
+        val type = "users.apps.permissions.$operation"
+        CommandEnvelope(
+            commandId = type, issuedAt = now.toString(), ttlSeconds = 900,
+            requiresCapability = "device.androidUserAppPermissions", type = type,
+            payload = permissions.getValue(operation).jsonObject,
         )
     }
 
@@ -80,6 +91,69 @@ class UserAppCommandsTest {
         rejected(DeviceAction.USER_INSTALL, "confirmSharedUpdate", JsonPrimitive(false))
         rejected(DeviceAction.USER_INSTALL, "sha256", JsonPrimitive("bad"))
         rejected(DeviceAction.USER_INSTALL, "localPath", JsonPrimitive("/data/file.apk"))
+        rejected(DeviceAction.USER_PERMISSIONS_SCAN, "firstInstallTime")
+        rejected(DeviceAction.USER_PERMISSIONS_SCAN, "versionCode", JsonPrimitive("42"))
+        rejected(DeviceAction.USER_PERMISSIONS_SCAN, "token", JsonPrimitive("not for IPC"))
+        rejected(DeviceAction.USER_PERMISSIONS_SCAN, "revision", JsonPrimitive("a".repeat(64)))
+        rejected(DeviceAction.USER_PERMISSIONS_SET, "revision", JsonPrimitive("bad"))
+        rejected(DeviceAction.USER_PERMISSIONS_SET, "firstInstallTime", JsonPrimitive(0))
+        rejected(DeviceAction.USER_PERMISSIONS_SET, "signerSha256")
+        rejected(DeviceAction.USER_PERMISSIONS_SET, "sourceSerialNumber", JsonPrimitive(1))
+    }
+
+    @Test fun `self scans are read only and require permission support in both processes`() {
+        for (command in commands) {
+            val request = UserAppRequest.parse(command)
+            assertEquals(command.type != DeviceAction.USER_PERMISSIONS_SCAN,
+                request.targetsProtectedAgent(command.type, request.packageName))
+            if (command.type !in UserAppCommands.PERMISSION_TYPES) continue
+            val local = request.local(command)
+            assertEquals(request, UserAppRequest.parse(local, local = true))
+            assertThrows(IllegalArgumentException::class.java) {
+                UserAppRequest.parse(command.copy(requiresCapability = "device.androidUserApps"))
+            }
+        }
+    }
+
+    @Test fun `nested changes must be bounded and unique and cannot include hidden fields`() {
+        val edit = command(DeviceAction.USER_PERMISSIONS_SET)
+        val body = checkNotNull(edit.payload)
+        val (single, location) = body.getValue("changes").jsonArray.map { it.jsonObject }
+        fun withChanges(rows: List<JsonObject>) = edit.copy(payload = JsonObject(body + ("changes" to JsonArray(rows))))
+        fun rejected(vararg rows: JsonObject) {
+            val invalid = withChanges(rows.toList())
+            for (local in listOf(false, true)) {
+                assertThrows(IllegalArgumentException::class.java) { UserAppRequest.parse(invalid, local) }
+            }
+        }
+        rejected()
+        rejected(single, single)
+        rejected(location, location)
+        rejected(JsonObject(single + ("url" to JsonPrimitive("https://private"))))
+        rejected(JsonObject(single + ("permission" to JsonPrimitive("android.permission.ACCESS_COARSE_LOCATION"))))
+        rejected(JsonObject(single + ("state" to JsonPrimitive("unknown"))))
+        rejected(JsonObject(location + ("precise" to JsonPrimitive("false"))))
+        rejected(JsonObject(location + ("permissions" to JsonArray(listOf(single.getValue("permission"))))))
+        val many = List(33) { index -> buildJsonObject { put("permission", "vendor.P$index"); put("state", "deny") } }
+        assertThrows(IllegalArgumentException::class.java) { UserAppRequest.parse(withChanges(many)) }
+        assertEquals(32, UserAppRequest.parse(withChanges(many.take(32))).changes.size)
+    }
+
+    @Test fun `permission receipts prevent duplicate writes without retaining private reports`() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val prefs = context.getSharedPreferences("permission_journal", Context.MODE_PRIVATE)
+        val edit = command(DeviceAction.USER_PERMISSIONS_SET)
+        val result = CommandResults.done(edit, permissions.getValue("report").toString())
+        assertEquals(result, UserAppJournal(prefs).once(edit) { result })
+        assertFalse(prefs.all.toString().contains("android.permission.CAMERA"))
+        val replay = UserAppJournal(prefs).once(edit) { error("must not write again") }
+        assertEquals(CommandStatus.FAILED, replay.status)
+        val collision = edit.copy(payload = JsonObject(edit.payload!! + ("serialNumber" to JsonPrimitive(0))))
+        val refused = UserAppJournal(prefs).once(collision) { error("must never fall back to Owner") }
+        assertEquals(CommandStatus.FAILED, refused.status)
+        val expired = edit.copy(ttlSeconds = 0)
+        val stale = UserAppJournal(prefs).once(expired) { error("must not issue expired operation") }
+        assertEquals(CommandStatus.EXPIRED, stale.status)
     }
 
     @Test fun `rechecks package identity against a live scan`() {

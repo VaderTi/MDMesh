@@ -16,9 +16,16 @@ public final class CommandPayloads {
     public static final String USER_INSTALL = "users.apps.install";
     public static final String USER_EXISTING = "users.apps.installExisting";
     public static final String USER_UNINSTALL = "users.apps.uninstall";
+    public static final String USER_PERMISSION_SCAN = "users.apps.permissions.scan";
+    public static final String USER_PERMISSION_SET = "users.apps.permissions.set";
+
+    public static boolean userPermissionCommand(String type) {
+        return USER_PERMISSION_SCAN.equals(type) || USER_PERMISSION_SET.equals(type);
+    }
 
     public static boolean userAppCommand(String type) {
-        return USER_INSTALL.equals(type) || USER_EXISTING.equals(type) || USER_UNINSTALL.equals(type);
+        return USER_INSTALL.equals(type) || USER_EXISTING.equals(type) || USER_UNINSTALL.equals(type)
+                || userPermissionCommand(type);
     }
 
     /** A history row must never expose an arbitrary payload, including library URLs. */

@@ -1,6 +1,7 @@
-import { getAndroidUserApps, type AndroidUser, type AndroidUserApp } from '../api/androidUsers';
+import { getAndroidUserApps, type AndroidUser, type AndroidUserApp, type InstalledUserApp, type UserPermissionReport } from '../api/androidUsers';
 import { SHA256_HEX } from './apps';
 import { byLabel, isAgentPackage, normaliseApps } from './deviceApps';
+import { validPermission } from './managedAppPermissions';
 
 export type Report = AndroidUser & { appCount: number; appsCollectedAt: number };
 export type Source = Report & { name: string; available: boolean };
@@ -19,8 +20,21 @@ export function verifiedApp(app: AndroidUserApp): app is VerifiedApp {
     typeof app.signerSha256 === 'string' && SHA256_HEX.test(app.signerSha256);
 }
 
-export function uninstallable(app: AndroidUserApp): app is VerifiedApp & { firstInstallTime: number } {
+export function hasInstallIdentity(app: AndroidUserApp): app is InstalledUserApp {
   return verifiedApp(app) && validTime(app.firstInstallTime);
+}
+
+export function validUserPermissionReport(r: UserPermissionReport, serial: number, app: InstalledUserApp) {
+  return r.serialNumber === serial && r.packageName === app.pkg && r.versionCode === app.versionCode &&
+    r.signerSha256 === app.signerSha256 && r.firstInstallTime === app.firstInstallTime &&
+    validTime(r.reportedAt) && Number.isSafeInteger(r.commandId) && r.commandId > 0 &&
+    typeof r.revision === 'string' && SHA256_HEX.test(r.revision) &&
+    (r.readOnlyReason === undefined || typeof r.readOnlyReason === 'string' && !!r.readOnlyReason) &&
+    Array.isArray(r.permissions) && r.permissions.every((p) => validPermission(p) && !!p.name &&
+      typeof p.canGrant === 'boolean' && (p.rule === undefined || p.rule === 'grant' || p.rule === 'deny')) &&
+    new Set(r.permissions.map((p) => p.name)).size === r.permissions.length &&
+    Array.isArray(r.results) && r.results.every((entry) => typeof entry?.permission === 'string' &&
+      ['applied', 'failed'].includes(entry.status) && (entry.reason === undefined || typeof entry.reason === 'string'));
 }
 
 /** Reuse the app inventory checks. Missing identity fields keep older agents' scans readable. */

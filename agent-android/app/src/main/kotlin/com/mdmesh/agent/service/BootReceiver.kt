@@ -22,7 +22,12 @@ import com.mdmesh.proto.EventType
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // BOOT_COMPLETED is delivered after this user's first unlock. A secondary never starts check-in.
-        if (secondaryUser(context)) return
+        if (secondaryUser(context)) {
+            if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                UserPermissionWorker.schedule(context)
+            }
+            return
+        }
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             runCatching { EventLog(context).record(EventType.BOOT) }
         }

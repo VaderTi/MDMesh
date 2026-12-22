@@ -14,10 +14,11 @@ export function policyLabel(intl: IntlShape, names: string[], rules: Rules) {
   return names.map(name => <div key={name}>{managedAppPermissionLabel(name)} · {ruleLabel(intl, rules[name])}</div>);
 }
 
-function ruleLabel(intl: IntlShape, rule?: Rules[string]) {
+export function ruleLabel(intl: IntlShape, rule?: string) {
   switch (rule) {
     case 'grant': return intl.formatMessage({ id: 'device.permissions.grant', defaultMessage: 'Grant' });
     case 'deny': return intl.formatMessage({ id: 'device.permissions.deny', defaultMessage: 'Deny' });
+    case 'unknown': return intl.formatMessage({ id: 'device.permissions.unknown', defaultMessage: 'Unknown' });
     default: return intl.formatMessage({ id: 'device.permissions.standard', defaultMessage: 'Default' });
   }
 }

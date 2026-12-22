@@ -7,11 +7,11 @@ import { classifyOutcome } from '../data/configOutcomes';
 import { isAgentPackage } from '../data/deviceApps';
 import { useDeviceAppPermissions } from './useDeviceAppPermissions';
 import { PermissionOverride, policyLabel } from './PermissionOverride';
-import { appOps, locationNotice, permissionAccess, type Permission } from './PermissionAccess';
+import { locationNotice, permissionAccess } from './PermissionAccess';
 import {
   isLocation, LocationAccess, locationMessages, locationPolicy, locationSummary, type Choice,
 } from './LocationAccess';
-import { managedAppPermissionLabel } from '../data/managedAppPermissions';
+import { managedAppPermissionLabel, validPermission, type Permission } from '../data/managedAppPermissions';
 import {
   Button, Callout, Card, CardHeader, Checkbox, IconSync, RelativeTime, SearchInput, Select,
   StickySaveBar, Table, useLeaveGuard, type Column,
@@ -41,12 +41,7 @@ export function decodePermissions(detail?: string | null): Snapshot | null {
       if (!app.pkg || typeof app.pkg !== 'string' || typeof app.label !== 'string' ||
           (app.versionCode !== undefined && (!Number.isSafeInteger(app.versionCode) || app.versionCode <= 0)) ||
           typeof app.system !== 'boolean' || !Array.isArray(app.permissions)) return null;
-      for (const p of app.permissions) {
-        if (typeof p.name !== 'string' || !['grant', 'deny', 'default', 'unknown'].includes(p.policy) ||
-            (p.appOp !== undefined && !appOps.includes(p.appOp)) ||
-            (p.implicit !== undefined && typeof p.implicit !== 'boolean') ||
-            (p.granted !== undefined && typeof p.granted !== 'boolean')) return null;
-      }
+      if (!app.permissions.every(validPermission)) return null;
     }
     return data;
   } catch { return null; }

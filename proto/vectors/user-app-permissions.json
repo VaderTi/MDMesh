@@ -1,0 +1,88 @@
+{
+  "scan": {
+    "serialNumber": 12,
+    "packageName": "org.example.notes",
+    "versionCode": 42,
+    "firstInstallTime": 1750000000000,
+    "signerSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "set": {
+    "serialNumber": 12,
+    "packageName": "org.example.notes",
+    "versionCode": 42,
+    "firstInstallTime": 1750000000000,
+    "signerSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "revision": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "changes": [
+      {
+        "permission": "android.permission.CAMERA",
+        "state": "deny"
+      },
+      {
+        "locationMode": "foreground",
+        "precise": false,
+        "permissions": [
+          "android.permission.ACCESS_COARSE_LOCATION",
+          "android.permission.ACCESS_FINE_LOCATION",
+          "android.permission.ACCESS_BACKGROUND_LOCATION"
+        ]
+      }
+    ]
+  },
+  "report": {
+    "serialNumber": 12,
+    "packageName": "org.example.notes",
+    "versionCode": 42,
+    "firstInstallTime": 1750000000000,
+    "signerSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "permissions": [
+      {
+        "name": "android.permission.CAMERA",
+        "granted": false,
+        "policy": "deny",
+        "canGrant": true,
+        "rule": "deny"
+      },
+      {
+        "name": "android.permission.ACCESS_COARSE_LOCATION",
+        "granted": true,
+        "policy": "grant",
+        "appOp": "foreground",
+        "canGrant": true,
+        "rule": "grant"
+      },
+      {
+        "name": "android.permission.ACCESS_FINE_LOCATION",
+        "granted": false,
+        "policy": "deny",
+        "canGrant": true,
+        "rule": "deny"
+      },
+      {
+        "name": "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "granted": false,
+        "policy": "deny",
+        "canGrant": true,
+        "rule": "deny"
+      },
+      {
+        "name": "android.permission.OTHER_SENSORS",
+        "granted": true,
+        "implicit": true,
+        "policy": "default",
+        "canGrant": true
+      }
+    ],
+    "results": [
+      {
+        "permission": "android.permission.CAMERA",
+        "status": "applied"
+      },
+      {
+        "permission": "location",
+        "status": "applied"
+      }
+    ]
+  }
+}

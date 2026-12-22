@@ -9,6 +9,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.rest.resource.support.AndroidUsers;
 import com.hmdm.rest.resource.support.AndroidUserApps;
 import com.hmdm.rest.resource.support.UserAppOperations;
+import com.hmdm.rest.resource.support.UserPermissionChanges;
+import com.hmdm.util.UserPermissionReport;
 import com.hmdm.util.CommandPayloads;
 import com.hmdm.persistence.ApplicationDAO;
 
@@ -355,7 +357,7 @@ public class AgentAdminResource {
             return deviceGone(deviceId, "queue command");
         }
         if (command == null) {
-            if ("app.uninstall".equals(type)) return Response.ERROR(AndroidUsers.BUSY);
+            if ("app.uninstall".equals(type) || "apps.permissions".equals(type)) return Response.ERROR(AndroidUsers.BUSY);
             logger.info("Agent command {} for device {} not queued: another install of the app (a check-in, a rollout or "
                     + "another console install) was queued at the same moment", type, deviceId);
             return Response.ERROR(INSTALL_QUEUED_MEANWHILE);
@@ -462,7 +464,7 @@ public class AgentAdminResource {
         command.setRequiresCapability(requiresCapability);
         command.setStatus("pending");
         command.setCreatedAt(System.currentTimeMillis());
-        if (CommandPayloads.userAppCommand(type) || "app.uninstall".equals(type)) {
+        if (CommandPayloads.userAppCommand(type) || "app.uninstall".equals(type) || "apps.permissions".equals(type)) {
             if (!commandDAO.insertAppChange(command)) return null;
         } else if (!InstallIntegrity.INSTALL_TYPE.equals(type)) {
             commandDAO.insert(command);
@@ -727,6 +729,31 @@ public class AgentAdminResource {
         });
     }
 
+    @GET
+    @Path("/devices/{deviceId}/android-users/{serial:[0-9]+}/apps/{pkg}/permissions")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response androidUserPermissions(@PathParam("deviceId") String number, @PathParam("serial") int serial,
+                                           @PathParam("pkg") String pkg) {
+        return withAndroidDevice(number, device ->
+                Response.OK(AndroidUserApps.detail(commandDAO.userPermissions(device.getId(), serial, pkg))));
+    }
+
+    @POST
+    @Path("/devices/{deviceId}/android-users/{serial:[0-9]+}/apps/{pkg}/permissions/{action:scan|set}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response changeAndroidUserPermissions(@PathParam("deviceId") String number, @PathParam("serial") int serial,
+                                                 @PathParam("pkg") String pkg, @PathParam("action") String action,
+                                                 JsonNode body) {
+        if (!canEditDevices("manage Android user app permissions")) return Response.PERMISSION_DENIED();
+        String type = "users.apps.permissions." + action;
+        if (serial < 0 || !CommandPayloads.userPermissionCommand(type) || body == null || !body.isObject()
+                || body.size() != ("set".equals(action) ? 7 : 4)
+                || AndroidUsers.serial(body.get("confirmSerialNumber")) != serial) return Response.ERROR(AndroidUsers.INVALID);
+        ObjectNode change = ((ObjectNode) body).deepCopy().put("packageName", pkg);
+        return withAndroidDevice(number, device -> queueUserApp(device, serial, type, change));
+    }
+
     @POST
     @Path("/devices/{deviceId}/android-users/{serial:[0-9]+}/apps/{action:installExisting|install|uninstall}")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -738,7 +765,8 @@ public class AgentAdminResource {
         if (CommandPayloads.USER_INSTALL.equals(type) && !SecurityContext.get().hasPermission("applications")) {
             return Response.PERMISSION_DENIED();
         }
-        if (serial < 0 || !CommandPayloads.userAppCommand(type) || body == null || !body.isObject()
+        if (serial < 0 || !CommandPayloads.userAppCommand(type) || CommandPayloads.userPermissionCommand(type)
+                || body == null || !body.isObject()
                 || AndroidUsers.serial(body.get("confirmSerialNumber")) != serial) return Response.ERROR(AndroidUsers.INVALID);
         return withAndroidDevice(number, device -> queueUserApp(device, serial, type, body));
     }
@@ -746,7 +774,8 @@ public class AgentAdminResource {
     private Response queueUserApp(Device device, int serial, String type, JsonNode body) {
         String number = device.getNumber();
         if (AdminCommandPolicy.refusalFor(device) != null) return Response.ERROR(AdminCommandPolicy.WIPED);
-        if (!UserAppOperations.available(userRoster(device, true), serial, type, body)) return Response.ERROR(AndroidUsers.UNAVAILABLE);
+        if (!UserAppOperations.available(userRoster(device, true), serial, type, body)
+                || !reportsCapability(device, UserAppOperations.capability(type))) return Response.ERROR(AndroidUsers.UNAVAILABLE);
         try {
             ObjectNode payload;
             if (CommandPayloads.USER_INSTALL.equals(type)) {
@@ -762,8 +791,13 @@ public class AgentAdminResource {
             }
             Response response = configReconciler.withAppPolicy(device, (current, policy, apps) -> {
                 if (AdminCommandPolicy.refusalFor(current) != null) return Response.ERROR(AdminCommandPolicy.WIPED);
+                if (CommandPayloads.USER_PERMISSION_SET.equals(type)) {
+                    String saved = commandDAO.userPermissions(current.getId(), serial, payload.get("packageName").textValue());
+                    String error = UserPermissionChanges.validate(payload, body, saved, System.currentTimeMillis(), true);
+                    if (error != null) return Response.ERROR(error);
+                }
                 if (!UserAppOperations.allowed(type, payload, policy, apps)) return Response.ERROR(UserAppOperations.PROTECTED);
-                AgentCommand queued = enqueue(device, type, payload.toString(), UserAppOperations.CAPABILITY, false, true);
+                AgentCommand queued = enqueue(device, type, payload.toString(), UserAppOperations.capability(type), false, true);
                 return queued == null ? Response.ERROR(AndroidUsers.BUSY)
                         : Response.OK(CommandHistoryView.from(queued, Actor.loginsVisible()));
             });
@@ -781,11 +815,15 @@ public class AgentAdminResource {
     }
 
     private ObjectNode userRoster(Device device, boolean available) {
-        boolean supported = available && reportsCapability(device, AndroidUsers.CAPABILITY);
+        Set<String> tokens = AgentCapabilityTokens.flatten(commandDAO.getDeviceCapabilities(device.getNumber()));
+        boolean supported = available && tokens.contains(AndroidUsers.CAPABILITY);
         ObjectNode view = AndroidUsers.view(commandDAO.getState(device.getNumber()), supported, System.currentTimeMillis());
-        if (!view.path("canManage").booleanValue() || !reportsCapability(device, UserAppOperations.CAPABILITY)
-                || !SecurityContext.get().hasPermission("edit_devices")) {
-            for (JsonNode user : view.path("users")) ((ObjectNode) user).remove("canManageApps");
+        boolean editable = view.path("canManage").booleanValue() && SecurityContext.get().hasPermission("edit_devices");
+        for (JsonNode user : view.path("users")) {
+            if (editable && user.path("canManageApps").booleanValue() && tokens.contains(UserPermissionReport.CAPABILITY)) {
+                ((ObjectNode) user).put("canManageAppPermissions", true);
+            }
+            if (!editable || !tokens.contains(UserAppOperations.CAPABILITY)) ((ObjectNode) user).remove("canManageApps");
         }
         return view;
     }

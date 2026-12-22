@@ -1,19 +1,21 @@
 import { useEffect, useState } from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
-import { androidUserAccessDenied, type AndroidUserApp, type AndroidUserApps } from '../api/androidUsers';
+import { androidUserAccessDenied, type AndroidUserApp, type AndroidUserApps, type InstalledUserApp } from '../api/androidUsers';
 import type { CommandHistoryItem } from '../api/commands';
-import { matchesApp, readUserApps, uninstallable, type Report, type Source } from '../data/androidUserApps';
+import { hasInstallIdentity, matchesApp, readUserApps, type Report, type Source } from '../data/androidUserApps';
 import { commandDetail, commandName } from '../data/deviceActivity';
 import {
-  Badge, Button, Callout, EmptyState, IconApps, IconPlus, IconSync, IconTrash, Modal, RelativeTime,
+  Badge, Button, Callout, EmptyState, IconApps, IconPlus, IconShield, IconSync, IconTrash, Modal, RelativeTime,
   SearchInput, SkeletonRows, StatusPill, Table, type Column,
 } from '../ui';
 import { appColumns } from './DeviceDetailApps';
 import { commandStatus } from './deviceDetailFormat';
 import { UserAppDialog } from './UserAppDialog';
+import { UserAppPermissions } from './UserAppPermissions';
 
 type Props = {
   number: string; user: Report; name: string; saved: boolean;
+  now: number; permissionCommands: CommandHistoryItem[];
   management?: {
     sources: Source[]; pending: boolean; last?: CommandHistoryItem; saved: (command?: CommandHistoryItem) => void;
   };
@@ -38,13 +40,14 @@ export function UserApps(props: Props) {
   </>;
 }
 
-function AppList({ number, user, name, saved, close, management }: Props & { close: () => void }) {
+function AppList({ number, user, name, saved, close, management, permissionCommands, now }: Props & { close: () => void }) {
   const intl = useIntl();
   const { serialNumber, appsCollectedAt, appCount } = user;
   const [query, setQuery] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [report, setReport] = useState<AndroidUserApps | 'denied' | 'missing' | 'failed'>();
   const [dialog, setDialog] = useState<{ target: Source; remove?: AndroidUserApp }>();
+  const [permissions, setPermissions] = useState<{ app: InstalledUserApp; name: string }>();
 
   // Only an open list needs package details. Refresh if polling finds a new scan, keeping the search intact.
   useEffect(() => {
@@ -69,21 +72,26 @@ function AppList({ number, user, name, saved, close, management }: Props & { clo
   const status = last && commandStatus(last.status);
   // The result and the new inventory can arrive in one check-in. Completion on the server follows the scan.
   const waiting = last?.status === 'done' && (last.deliveredAt ?? last.createdAt ?? 0) > appsCollectedAt;
-  const available = !!target?.available && !saved && inventory?.collectedAt === appsCollectedAt &&
-    inventory.apps.length === appCount;
+  const current = !saved && inventory?.collectedAt === appsCollectedAt && inventory.apps.length === appCount;
+  const available = !!target?.available && current;
   const busy = management?.pending || waiting;
   const columns: Column<AndroidUserApp>[] = appColumns(intl);
-  if (target && available) columns.push({
-    key: 'uninstall', shrink: true, headerHidden: true, align: 'right',
+  if (inventory?.apps.some(hasInstallIdentity)) columns.push({
+    key: 'actions', shrink: true, headerHidden: true, align: 'right',
     header: intl.formatMessage({ id: 'device.users.actions', defaultMessage: 'Actions' }),
-    cell: (app) => uninstallable(app) && <Button variant="danger" size="sm" icon={<IconTrash />}
-      disabled={busy} onClick={() => setDialog({ target, remove: app })} aria-haspopup="dialog">
-      <FormattedMessage id="device.users.apps.uninstall" defaultMessage="Uninstall"
-        description="DESTRUCTIVE: Removes this app and its local data for one user." />
-    </Button>,
+    cell: (app) => hasInstallIdentity(app) && <div className="v2-device-users__actions">
+      <Button size="sm" icon={<IconShield />} onClick={() => setPermissions({ app, name })} aria-haspopup="dialog">
+        <FormattedMessage id="device.users.permissions.open" defaultMessage="Permissions" />
+      </Button>
+      {target && available && <Button variant="danger" size="sm" icon={<IconTrash />}
+        disabled={busy} onClick={() => setDialog({ target, remove: app })} aria-haspopup="dialog">
+        <FormattedMessage id="device.users.apps.uninstall" defaultMessage="Uninstall"
+          description="DESTRUCTIVE: Removes this app and its local data for one user." />
+      </Button>}
+    </div>,
   });
 
-  return <Modal open onClose={close} size="lg" title={title}
+  return <Modal open onClose={close} size="lg" title={title} className="v2-user-app-list"
     description={intl.formatMessage({ id: 'device.users.target', defaultMessage: '{device} · {user} · Serial {serial}' },
       { device: number, user: name, serial: String(serialNumber) })}>
     {!report ? <SkeletonRows count={4} label={title} />
@@ -131,6 +139,13 @@ function AppList({ number, user, name, saved, close, management }: Props & { clo
         {dialog && management && <UserAppDialog number={number} {...dialog} sources={management.sources}
           inventory={inventory} close={() => setDialog(undefined)} saved={management.saved}
           allowed={available && !busy && target?.name === dialog.target.name && dialog.target.appsCollectedAt === appsCollectedAt} />}
+        {permissions && <UserAppPermissions number={number} serial={serialNumber} {...permissions} now={now}
+          command={permissionCommands.find((c) => c.subject === permissions.app.pkg)}
+          sameInstall={permissions.name === name && inventory.apps.some((a) => a.pkg === permissions.app.pkg &&
+            a.versionCode === permissions.app.versionCode && a.firstInstallTime === permissions.app.firstInstallTime &&
+            a.signerSha256 === permissions.app.signerSha256)}
+          canManage={current && user.canManageAppPermissions === true}
+          pending={!!busy} saved={management?.saved} close={() => setPermissions(undefined)} />}
       </div> : <Callout role="alert" tone="warn">
         {report === 'denied'
           ? <FormattedMessage id="device.users.apps.denied" defaultMessage="You don’t have access to this user’s apps." />

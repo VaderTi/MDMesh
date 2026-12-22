@@ -158,7 +158,7 @@ public class AgentEventIngestPgTest {
     @Before
     public void emptyTables() throws Exception {
         sql("TRUNCATE " + schema + ".device_event, " + schema + ".device_state, " + schema + ".agentCommand, "
-                        + schema + ".android_user_apps",
+                        + schema + ".android_user_apps, " + schema + ".android_user_app_permissions",
                 "UPDATE " + schema + ".devices SET lastUpdate = 0");
     }
 
@@ -309,7 +309,7 @@ public class AgentEventIngestPgTest {
      * empty table: the upsert keeps an earlier revision when a check-in reports none it can store.
      */
     private static String storedState(Field field, String value) throws Exception {
-        sql("TRUNCATE " + schema + ".device_state, " + schema + ".android_user_apps");
+        sql("TRUNCATE " + schema + ".device_state, " + schema + ".android_user_apps, " + schema + ".android_user_app_permissions");
         AgentDeviceState state = new AgentDeviceState();
         field.setAccessible(true);
         field.set(state, value);

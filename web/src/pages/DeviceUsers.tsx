@@ -145,9 +145,13 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
       cell: (user) => <RelativeTime value={user.lastActivityAt} /> },
     { key: 'apps', header: intl.formatMessage({ id: 'device.users.apps', defaultMessage: 'Non-system apps' }),
       cell: (user) => hasAppReport(user) ? <UserApps number={number} user={user} name={displayName(intl, user)}
+        now={now} permissionCommands={commands.filter((c) => c.serialNumber === user.serialNumber &&
+          c.type.startsWith('users.apps.permissions.'))}
         management={canEdit ? { sources, pending: pending || !loaded, saved,
-          last: commands.find((c) => c.serialNumber === user.serialNumber && c.type.startsWith('users.apps.')) } : undefined}
-        saved={!fresh || user.sessionState === 'stopped' || (user.sessionState === 'unknown' && !user.canManageApps) ||
+          last: commands.find((c) => c.serialNumber === user.serialNumber && c.type.startsWith('users.apps.') &&
+            !c.type.startsWith('users.apps.permissions.')) } : undefined}
+        saved={!fresh || user.sessionState === 'stopped' ||
+          (user.sessionState === 'unknown' && !user.canManageApps && !user.canManageAppPermissions) ||
           now - user.appsCollectedAt >= maxAge} /> : <span className="v2-device-meta">
           <FormattedMessage id="device.users.apps.missing" defaultMessage="No report" />
         </span> },

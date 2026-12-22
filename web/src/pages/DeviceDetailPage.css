@@ -151,7 +151,11 @@
 }
 .v2 .v2-device-users__stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
+}
+.v2 .v2-modal.v2-user-app-list {
+  max-width: 920px;
 }
 .v2 .v2-device-maps {
   align-self: flex-start;

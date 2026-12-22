@@ -25,6 +25,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UserAppMessageTest {
@@ -68,9 +69,24 @@ class UserAppMessageTest {
         for (count in listOf(-1, 0, 129)) {
             assertThrows(IllegalArgumentException::class.java) { UserAppMessage.request(bytes(catalog), 27, count) }
         }
-        for (type in listOf(DeviceAction.USER_UNINSTALL, DeviceAction.USER_INSTALL_EXISTING)) {
+        val noFiles = listOf(
+            DeviceAction.USER_UNINSTALL, DeviceAction.USER_INSTALL_EXISTING,
+            DeviceAction.USER_PERMISSIONS_SCAN, DeviceAction.USER_PERMISSIONS_SET,
+        )
+        for (type in noFiles) {
             val command = bytes(request.copy(type = type))
             assertThrows(IllegalArgumentException::class.java) { UserAppMessage.request(command, 27, 1) }
+        }
+    }
+
+    @Test fun `a permission report survives double JSON escaping without truncation`() {
+        val detail = """{"permissions":[""" + "\"x\",".repeat(12_000) + "\"end\"]}"
+        val done = CommandResults.done(request.copy(type = DeviceAction.USER_PERMISSIONS_SET), detail)
+        val reply = bytes(done)
+        assertTrue(reply.size > UserAppMessage.MAX_BYTES)
+        assertEquals(done, UserAppMessage.response(reply, request.commandId))
+        assertThrows(IllegalArgumentException::class.java) {
+            UserAppMessage.response(ByteArray(128 * 1024 + 1), request.commandId)
         }
     }
 

@@ -530,6 +530,12 @@ This update does not enable logging. Review the
 [Android enterprise user guide](https://developer.android.com/work/dpc/dedicated-devices/multiple-users)
 if you rely on isolation between managed users.
 
+For **Users → Non-system apps → Permissions**, update all server nodes and the console before installing
+the protocol 1.25 agent. Liquibase creates a table for the latest per-installation permission report and
+extends the command indexes. Unlock existing MDMesh users once after the update and wait for a fresh
+app list. No additional enrollment or factory reset is required. Review the
+[scope and persistence of these changes](device-permissions.md#permissions-in-users) before granting access.
+
 For **Users → Non-system apps → Install app / Uninstall**, update the server nodes and console before the
 protocol 1.24 agent. Liquibase extends the two open-command indexes to serialize changes to users and apps.
 Wait for a new scan after unlocking each managed user, including users created before this upgrade.

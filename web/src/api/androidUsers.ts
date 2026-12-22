@@ -1,6 +1,7 @@
 import { defineMessages, type IntlShape, type MessageDescriptor } from 'react-intl';
 import { apiClient, ApiError } from './client';
 import type { AppInfo } from './deviceApps';
+import type { Permission } from '../data/managedAppPermissions';
 import { commandErrorText, type CommandHistoryItem } from './commands';
 
 export interface AndroidUser {
@@ -12,6 +13,7 @@ export interface AndroidUser {
   lastActivityAt?: number;
   canRemove: boolean;
   canManageApps?: boolean;
+  canManageAppPermissions?: boolean;
   appCount?: number;
   appsCollectedAt?: number;
 }
@@ -25,6 +27,25 @@ export interface AndroidUserApps {
   serialNumber: number;
   collectedAt: number;
   apps: AndroidUserApp[];
+}
+
+export type InstalledUserApp = AndroidUserApp & { signerSha256: string; versionCode: number; firstInstallTime: number };
+export type UserPermission = Permission & { canGrant: boolean; rule?: 'grant' | 'deny' };
+export type UserPermissionChange =
+  | { permission: string; state: 'default' | 'grant' | 'deny' }
+  | { locationMode: 'default' | 'deny' | 'foreground' | 'always'; precise: boolean; permissions: string[] };
+export interface UserPermissionReport {
+  commandId: number;
+  reportedAt: number;
+  serialNumber: number;
+  packageName: string;
+  versionCode: number;
+  firstInstallTime: number;
+  signerSha256: string;
+  revision: string;
+  readOnlyReason?: string;
+  permissions: UserPermission[];
+  results: { permission: string; status: 'applied' | 'failed'; reason?: string }[];
 }
 
 export interface AndroidUsers {
@@ -42,6 +63,20 @@ export const getAndroidUsers = (number: string, signal: AbortSignal) =>
 
 export const getAndroidUserApps = (number: string, serial: number, signal: AbortSignal) =>
   apiClient.get<AndroidUserApps>(`${endpoint(number)}/${serial}/apps`, signal);
+
+const permissionsPath = (number: string, serial: number, pkg: string) =>
+  `${endpoint(number)}/${serial}/apps/${encodeURIComponent(pkg)}/permissions`;
+
+export const getUserAppPermissions = (number: string, serial: number, pkg: string, signal: AbortSignal) =>
+  apiClient.get<UserPermissionReport | null>(permissionsPath(number, serial, pkg), signal);
+
+export function queueUserAppPermissions(number: string, serial: number, app: InstalledUserApp,
+  update?: { scanCommandId: number; revision: string; changes: UserPermissionChange[] }) {
+  const { pkg, versionCode, firstInstallTime, signerSha256 } = app;
+  return apiClient.post<CommandHistoryItem>(`${permissionsPath(number, serial, pkg)}/${update ? 'set' : 'scan'}`, {
+    confirmSerialNumber: serial, versionCode, firstInstallTime, signerSha256, ...update,
+  });
+}
 
 type AppChange = { packageName: string; versionCode: number } & (
   | { action: 'installExisting'; sourceSerialNumber: number; signerSha256: string }
@@ -87,6 +122,9 @@ const errors: Record<string, MessageDescriptor> = defineMessages({
   },
   'error.agent.androidUsers.appVersion': {
     id: 'device.users.apps.invalidVersion', defaultMessage: 'This version cannot be installed. Check the version code, CPU architecture and APK checksums in the library.',
+  },
+  'error.agent.androidUsers.permissionsStale': {
+    id: 'device.users.permissions.stale', defaultMessage: 'The permission report has changed or expired. Scan again before making changes.',
   },
 });
 

@@ -1,23 +1,16 @@
 package com.mdmesh.core.command.handlers
 
-import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION as BACKGROUND
-import android.Manifest.permission.ACCESS_COARSE_LOCATION as COARSE
-import android.Manifest.permission.ACCESS_FINE_LOCATION as FINE
-import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.os.Build
 import com.mdmesh.core.command.CommandHandler
 import com.mdmesh.core.command.CommandResults
 import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.policy.AppPermissionOutcome
 import com.mdmesh.policy.AppRuntimePermissions
-import com.mdmesh.policy.PermissionAppOp
 import com.mdmesh.policy.PermissionGrantLock
 import com.mdmesh.policy.isRuntimePermission
-import com.mdmesh.policy.permissionAppOp
 import com.mdmesh.policy.wifi.DpmHandle
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
@@ -47,12 +40,13 @@ internal data class PermissionChange(val pkg: String, val name: String, val stat
 @Suppress("DEPRECATION")
 class AppPermissionsHandler(
     private val context: Context,
-    private val handle: DpmHandle,
+    handle: DpmHandle,
     private val writer: AppRuntimePermissions,
     private val lock: PermissionGrantLock,
-    private val store: ConfigStateStore,
+    store: ConfigStateStore,
 ) : CommandHandler {
     override val type = "apps.permissions"
+    private val reader = AppPermissionReader(context, handle, store)
     private val pm get() = context.packageManager
 
     override suspend fun handle(command: CommandEnvelope): CommandResult = runCatching {
@@ -70,48 +64,24 @@ class AppPermissionsHandler(
         CommandResults.done(command, snapshot().toString())
     }.getOrElse { CommandResults.failed(command, it.message ?: "Permission scan failed") }
 
-    private fun configured(): Set<Pair<String, String>> {
-        val latest = (store.delivered ?: store.load())?.appPermissions.orEmpty()
-        return (store.activeAppPermissions + latest)
-            .flatMap { rule -> rule.permissions.keys.map { rule.packageName to it } }.toSet()
-    }
-
     private fun changeLocation(change: LocationChange) {
         val pkg = change.pkg
         require(pkg != context.packageName) { "The management agent is protected" }
         val info = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS)
         val runtime = info.requestedPermissions.orEmpty()
             .filterTo(mutableSetOf()) { pm.isRuntimePermission(it) == true }
-        val plan = change.plan(runtime, configured())
+        val plan = change.plan(runtime, reader.configured())
         applyLocation(
             plan,
-            { name -> locationState(info, name, plan.keys) },
+            { name -> reader.locationState(info, name, plan.keys) },
             { name, state -> applyChange(PermissionChange(pkg, name, state)) },
         )
-    }
-
-    private fun locationState(info: PackageInfo, name: String, group: Set<String>): LocationState {
-        fun granted(permission: String) =
-            pm.checkPermission(permission, info.packageName) == PackageManager.PERMISSION_GRANTED
-        val flag = granted(name)
-        // Background location may be enforced by the modes of the foreground permissions alone.
-        val blocked = when {
-            !flag -> false
-            context.permissionAppOp(info.applicationInfo, name)?.blocked == true -> true
-            name == BACKGROUND -> {
-                val modes = listOf(COARSE, FINE).filter { it in group && granted(it) }
-                    .map { context.permissionAppOp(info.applicationInfo, it) }
-                modes.isNotEmpty() && modes.all { it == PermissionAppOp.FOREGROUND || it?.blocked == true }
-            }
-            else -> false
-        }
-        return LocationState(policy(info.packageName, name), flag, blocked)
     }
 
     private fun applyChange(change: PermissionChange) {
         val (pkg, name, state) = change
         require(pkg != context.packageName) { "The management agent is protected" }
-        require((pkg to name) !in configured()) { "Edit this permission on the device or in its configuration" }
+        require((pkg to name) !in reader.configured()) { "Edit this permission on the device or in its configuration" }
         when (val result = writer.set(pkg, name, state)) {
             AppPermissionOutcome.Applied -> Unit
             AppPermissionOutcome.NotInstalled -> error("App no longer installed")
@@ -121,39 +91,8 @@ class AppPermissionsHandler(
         }
     }
 
-    private fun policy(pkg: String, name: String) = runCatching {
-        when (handle.dpm.getPermissionGrantState(handle.admin, pkg, name)) {
-            DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED -> "grant"
-            DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED -> "deny"
-            DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT -> "default"
-            else -> "unknown"
-        }
-    }.getOrDefault("unknown")
-
-    private fun permission(info: PackageInfo, index: Int, name: String, managed: Boolean) = buildJsonObject {
-        put("name", name)
-        val flags = info.requestedPermissionsFlags?.getOrNull(index)
-        val granted = flags?.let { it and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0 }
-        if (granted != null) put("granted", granted)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-            flags != null && flags and PackageInfo.REQUESTED_PERMISSION_IMPLICIT != 0
-        ) put("implicit", true)
-        val state = policy(info.packageName, name)
-        put("policy", state)
-        if (managed) put("configured", true)
-        reportedAppOp(info.applicationInfo, name, granted, state)?.let { put("appOp", it) }
-    }
-
-    // Keep ordinary grants and denials compact. Preserve all three readings if policy and flag disagree.
-    private fun reportedAppOp(app: ApplicationInfo?, name: String, granted: Boolean?, state: String): String? {
-        if (granted == false && state != "grant") return null
-        val conflict = granted == true && state == "deny" || granted == false && state == "grant"
-        return context.permissionAppOp(app, name)
-            ?.takeIf { conflict || it.blocked || it == PermissionAppOp.FOREGROUND }?.code
-    }
-
     private fun snapshot() = buildJsonObject {
-        val managed = lock.withLock { configured() }
+        val managed = lock.withLock { reader.configured() }
         val types = mutableMapOf<String, Boolean>()
         put("agent", context.packageName)
         put("locationModes", true)
@@ -172,7 +111,7 @@ class AppPermissionsHandler(
                     put("permissions", buildJsonArray {
                         info.requestedPermissions?.forEachIndexed { index, name ->
                             if (types.getOrPut(name) { pm.isRuntimePermission(name) == true }) {
-                                add(permission(info, index, name, (info.packageName to name) in managed))
+                                add(reader.permission(info, index, name, (info.packageName to name) in managed))
                             }
                         }
                     })

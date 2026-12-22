@@ -219,6 +219,30 @@ administrator checks its identity and Android restrictions again before acting. 
 may report an unknown outcome. Re-read the inventory before issuing a new command. A library install
 invalidates scans across users because the APK is shared. Other operations prioritize the target scan.
 
+### Permissions for one user's installed app
+
+From 1.25, the system Device Owner can advertise `device.androidUserAppPermissions`. The console uses
+`GET /private/agent/v1/devices/{number}/android-users/{serial}/apps/{pkg}/permissions` to read the last
+report for that installation. A read does not enqueue a scan. The server adds `commandId` and
+`reportedAt` (server delivery time in epoch ms) to the [agent report](vectors/user-app-permissions.json).
+The history row has a serial and package but omits the detailed report.
+
+Device editors can POST to the same path with `/scan` or `/set` appended. Both requests confirm
+`confirmSerialNumber`, `versionCode`, `signerSha256` and `firstInstallTime`. Set also needs the report's
+`scanCommandId`, `revision` and 1–32 distinct `changes`. A location edit lists the entire requested group,
+with `locationMode` (`foreground`, `always`, `deny` or `default`) and a `precise` boolean. Use false for
+deny and default. Each other edit contains `permission` and `state` (`grant`, `deny` or `default`).
+The report must be current, less than 15 minutes old and free of failed edits.
+
+On the wire the server uses `users.apps.permissions.scan` or `users.apps.permissions.set`, includes the
+verified installation identity, and sends `changes` and the opaque revision only for a write. Never
+forward a targeted request to `apps.permissions`. The local administrator compares a new scan with the
+revision under its permission lock. The JSON string in a successful command's `detail` contains the
+fresh report for this package only (up to 256 permissions, 48 KiB). A command can finish with individual
+failures. Check each element of `results` for `applied` or `failed`. For a scan this array is empty.
+Re-scan after a partial failure or lost response. A secondary's optional `rule` reflects the last
+confirmed local rule. Owner's `configured` pairs are reserved for the existing configuration editor.
+
 ### Permission results after installation
 
 From protocol 1.21, `deferred: app not installed` in a `config.apply` result leaves the rule active without
