@@ -113,10 +113,13 @@ class PendingResults(private val backup: Backup = Backup.None) {
      * piled up offline) never turns into one request the server refuses and the agent resends forever.
      */
     @Synchronized
-    fun drain(): List<CommandResult> {
+    fun drain(priority: Set<String> = emptySet()): List<CommandResult> {
         load()
         // Check-ins are serialized. Never append a new request to an unacknowledged batch.
         check(inFlight.isEmpty()) { "Previous results still in flight" }
+        // A Users result must fit in the immediate request even behind a large offline backlog.
+        // Stable ordering keeps the remaining acks in order, including for partial acceptance.
+        if (priority.isNotEmpty()) buffer.sortBy { it.commandId !in priority }
         val batch = mutableListOf<CommandResult>()
         var chars = 0
         for (result in buffer) {

@@ -121,13 +121,19 @@ describe('Device Owner users', () => {
     expect(writes()).toHaveLength(0);
   });
 
-  it('shows the command result but waits for a new report before permitting another change', async () => {
+  it.each([
+    { type: 'users.create', deliveryKnown: true },
+    { type: 'users.remove', deliveryKnown: true },
+    { type: 'users.create', deliveryKnown: false },
+  ])('waits for the first fresh roster after $type (delivery known: $deliveryKnown)', async ({ type, deliveryKnown }) => {
     const data = structuredClone(snapshot);
-    const completedAt = data.reportedAt! + 1;
-    await open(data, [{ id: 8, type: 'users.create', status: 'done', completedAt }]);
+    const completedAt = Date.now();
+    data.reportedAt = completedAt - 100;
+    const deliveredAt = deliveryKnown ? data.reportedAt : undefined;
+    await open(data, [{ id: 8, type, status: 'done', deliveredAt, completedAt }]);
     expect(screen.getByText(/Waiting for the next user list/, { selector: ':not([hidden])' })).toBeTruthy();
     expect(usable(button('Add user'))).toBe(false);
-    data.reportedAt = completedAt + 1;
+    data.reportedAt = deliveryKnown ? completedAt - 1 : completedAt;
     fireEvent(document, new Event('visibilitychange'));
     await waitFor(() => expect(usable(button('Add user'))).toBe(true));
     expect(screen.queryByText(/Waiting for the next user list/)).toBeNull();

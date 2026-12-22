@@ -88,6 +88,8 @@ class FakeMdmApi : MdmApi {
         ResponseEnvelope(status = "OK", data = AgentEnrollResponse(deviceId = "srv-1", deviceSecret = "sek-1"))
     var checkInResponse: ResponseEnvelope<AgentCheckInResponse> =
         ResponseEnvelope(status = "OK", data = AgentCheckInResponse())
+    /** One-shot responses, then fall back to [checkInResponse]. */
+    val checkInReplies = ArrayDeque<AgentCheckInResponse>()
     var checkInThrows: Throwable? = null
 
     /** When set, calls suspend until the gate completes — lets tests hold a request in flight. */
@@ -126,6 +128,7 @@ class FakeMdmApi : MdmApi {
         checkInRequests += request
         checkInGate?.await()
         checkInThrows?.let { throw it }
-        return checkInResponse
+        val reply = checkInReplies.removeFirstOrNull() ?: return checkInResponse
+        return ResponseEnvelope(status = "OK", data = reply)
     }
 }

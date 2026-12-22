@@ -35,11 +35,16 @@ import com.mdmesh.core.command.handlers.DeviceRebootHandler
 import com.mdmesh.core.config.AppPermissionsSection
 import com.mdmesh.core.install.InstallIntegrityPolicy
 import com.mdmesh.core.install.PendingInstalls
+import com.mdmesh.core.telemetry.TelemetrySource
 import com.mdmesh.proto.AgentCheckInResponse
 import com.mdmesh.proto.AgentDeviceStateDto
+import com.mdmesh.proto.AndroidUsersSnapshot
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
 import com.mdmesh.proto.CommandStatus
+import com.mdmesh.proto.DeviceAction
+import com.mdmesh.proto.DynamicState
+import com.mdmesh.proto.TelemetrySnapshot
 import com.mdmesh.core.net.ResponseEnvelope
 import com.mdmesh.policy.factoryreset.FactoryResetWipeHold
 import kotlinx.coroutines.CompletableDeferred
@@ -129,6 +134,7 @@ class CheckInCoordinatorTest {
         pendingInstalls: PendingInstalls = PendingInstalls(),
         config: ConfigApplier? = null,
         stateSource: DeviceStateSource = DeviceStateSource { null },
+        telemetry: TelemetrySource = TelemetrySource { null },
     ): CheckInCoordinator {
         val eventSink = events ?: object : com.mdmesh.core.telemetry.EventSink {
             override fun record(type: String, detail: String?) {}
@@ -149,7 +155,7 @@ class CheckInCoordinatorTest {
             pending = pending,
             stateSource = stateSource,
             config = config,
-            telemetrySource = { null },
+            telemetrySource = telemetry,
             eventSink = eventSink,
             syncStatus = syncStatus,
             installIntegrity = installIntegrity,
@@ -738,6 +744,150 @@ class CheckInCoordinatorTest {
     }
 
     private fun ack(id: String) = CommandResult(commandId = id, status = CommandStatus.DONE, completedAt = "t")
+
+    @Test
+    fun `each Users action sends its result and a fresh snapshot in the same run`() = runTest {
+        val types = listOf(
+            DeviceAction.USERS_CREATE, DeviceAction.USERS_REMOVE, DeviceAction.USER_INSTALL_EXISTING,
+            DeviceAction.USER_INSTALL, DeviceAction.USER_UNINSTALL, DeviceAction.USER_PERMISSIONS_SCAN,
+            DeviceAction.USER_PERMISSIONS_SET,
+        )
+        for (type in types) {
+            val api = FakeMdmApi().apply {
+                checkInReplies += AgentCheckInResponse(commands = listOf(cmd("1", type)))
+            }
+            val pending = PendingResults()
+            val ran = mutableListOf<String>()
+            val telemetry = TelemetrySource {
+                TelemetrySnapshot(
+                    DynamicState(50, "good", 25.0, 4000, "none", 1, 1, "wifi",
+                        screenOn = true, locked = false, kioskActive = false, uptimeMs = 1, lastBootAt = 1),
+                    androidUsers = AndroidUsersSnapshot(true, ran.size.toLong(), emptyList()),
+                )
+            }
+            coordinator(api, pending, telemetry = telemetry,
+                extraHandlers = listOf(Recorder(type, PendingInstalls(), ran))).runOnce()
+
+            assertEquals(type, listOf("1 []"), ran)
+            assertEquals(type, listOf("Bearer sek-1", "Bearer sek-1"), api.checkInAuth)
+            assertEquals(type, listOf(0L, 1L), api.checkInRequests.map { it.telemetry?.androidUsers?.collectedAt })
+            val result = api.checkInRequests.last().results.single()
+            assertEquals(type, "1", result.commandId)
+            assertEquals(type, CommandStatus.DONE, result.status)
+            assertTrue(type, pending.drain().isEmpty())
+        }
+    }
+
+    @Test
+    fun `Users errors share one immediate check-in after the batch with an arriving heartbeat`() = runTest {
+        val gate = GateHandler()
+        val pending = PendingResults()
+        val api = FakeMdmApi().apply {
+            checkInReplies += AgentCheckInResponse(commands = listOf(
+                cmd("1", DeviceAction.USERS_CREATE),
+                cmd("2", DeviceAction.USER_PERMISSIONS_SCAN).copy(issuedAt = "2001-01-01T00:00:00Z", ttlSeconds = 1),
+                cmd("3", DeviceAction.USER_UNINSTALL, "com.a"),
+                cmd("4", gate.type),
+            ))
+            checkInReplies += AgentCheckInResponse(commands = listOf(command("5")))
+        }
+        val fail = Recorder(DeviceAction.USER_UNINSTALL, PendingInstalls(), mutableListOf(), setOf("com.a"))
+        val sync = coordinator(api, pending, gate = gate, extraHandlers = listOf(fail))
+        val running = launch { sync.runOnce() }
+        testScheduler.advanceUntilIdle()
+        val heartbeat = async { sync.runOrHandOff() }
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, api.checkInRequests.size)
+        gate.gate.complete(Unit)
+        running.join()
+        assertEquals(CheckInOutcome.SERVED, heartbeat.await())
+        assertEquals(3, api.checkInRequests.size)
+        val statuses = listOf(
+            CommandStatus.UNSUPPORTED, CommandStatus.EXPIRED, CommandStatus.FAILED, CommandStatus.DONE,
+        )
+        assertEquals(statuses, api.checkInRequests[1].results.map { it.status })
+        assertEquals("5", api.checkInRequests[2].results.single().commandId)
+    }
+
+    @Test
+    fun `a partial ack takes the durable Users result first despite a full backlog`() = runTest {
+        val backlog = (1..PendingResults.MAX_BATCH_RESULTS).map { ack("old-$it") }
+        val pending = PendingResults().apply { add(backlog) }
+        val handler = object : CommandHandler {
+            override val type = DeviceAction.USER_PERMISSIONS_SCAN
+            override suspend fun handle(command: CommandEnvelope): CommandResult {
+                pending.addNow(CommandResults.failed(command, "unknown"))
+                return CommandResults.done(command, "final report").also(pending::addNow)
+            }
+        }
+        val api = FakeMdmApi().apply {
+            checkInReplies += AgentCheckInResponse(commands = listOf(cmd("scan", handler.type)), resultsAccepted = 0)
+            checkInReplies += AgentCheckInResponse(resultsAccepted = 1)
+        }
+        coordinator(api, pending, extraHandlers = listOf(handler)).runOrHandOff()
+        assertEquals(2, api.checkInRequests.size)
+        val sent = api.checkInRequests.last().results
+        assertEquals(PendingResults.MAX_BATCH_RESULTS, sent.size)
+        assertEquals("scan", sent.first().commandId)
+        assertEquals("final report", sent.first().detail)
+        assertEquals(backlog, pending.drain())
+    }
+
+    @Test
+    fun `a Users acknowledgement cannot push config apply out of the follow-up check-in`() = runTest {
+        val backlog = (1 until PendingResults.MAX_BATCH_RESULTS).map { ack("old-$it") }
+        val pending = PendingResults().apply { add(backlog) }
+        val api = FakeMdmApi().apply {
+            checkInReplies += AgentCheckInResponse(
+                commands = listOf(
+                    cmd("config", DeviceAction.CONFIG_APPLY), cmd("scan", DeviceAction.USER_PERMISSIONS_SCAN),
+                ),
+                resultsAccepted = 0,
+            )
+        }
+        coordinator(api, pending).runOnce()
+        val sent = api.checkInRequests.last().results
+        assertEquals(listOf("config", "scan"), sent.take(2).map { it.commandId })
+        assertEquals(backlog, sent.drop(2) + pending.drain())
+    }
+
+    @Test
+    fun `an offline immediate check-in keeps the Users result for retry without rerunning the action`() = runTest {
+        val backup = FakeBackup()
+        val api = FakeMdmApi()
+        val handler = object : CommandHandler {
+            override val type = DeviceAction.USER_INSTALL
+            override suspend fun handle(command: CommandEnvelope): CommandResult {
+                api.checkInThrows = IOException("offline")
+                return CommandResults.done(command)
+            }
+        }
+        api.checkInReplies += AgentCheckInResponse(commands = listOf(cmd("1", handler.type)))
+        val sync = coordinator(api, PendingResults(backup), extraHandlers = listOf(handler))
+        assertTrue(runCatching { sync.runOnce() }.exceptionOrNull() is IOException)
+        assertEquals("1", PendingResults(backup).drain().single().commandId)
+        api.checkInThrows = null
+        sync.runOnce()
+        assertEquals(3, api.checkInRequests.size)
+        assertEquals(api.checkInRequests[1].results, api.checkInRequests[2].results)
+        assertNull(backup.raw)
+    }
+
+    @Test
+    fun `a server continually returning Users work cannot hold the check-in lock indefinitely`() = runTest {
+        val api = FakeMdmApi().apply {
+            repeat(CheckInCoordinator.MAX_TRAILING_CYCLES + 1) {
+                checkInReplies += AgentCheckInResponse(commands = listOf(cmd("u$it", DeviceAction.USERS_REMOVE)))
+            }
+        }
+        val pending = PendingResults()
+        val sync = coordinator(api, pending)
+        sync.runOnce()
+        assertEquals(CheckInCoordinator.MAX_TRAILING_CYCLES + 1, api.checkInRequests.size)
+        sync.runOnce()
+        val lastSent = api.checkInRequests.last().results.single()
+        assertEquals("u${CheckInCoordinator.MAX_TRAILING_CYCLES}", lastSent.commandId)
+    }
 
     @Test
     fun `a backlog beyond one batch waits for the next check-in`() = runTest {

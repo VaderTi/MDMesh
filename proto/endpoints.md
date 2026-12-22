@@ -171,6 +171,12 @@ device and checks it against the delivering check-in. Both commands require `dev
 `issuedAt` and a 900-second TTL. The agent records the command ID before invoking Android and checks the target
 again at execution. If the result is uncertain, check a new complete list before issuing another command.
 
+After a batch containing a Users command (including the app and permission operations below), the agent
+immediately starts a follow-up check-in with those results first. It shares the check-in with any waiting
+heartbeat and processes the response normally. At most three follow-up cycles run per trigger. A complete
+roster received after command delivery can accompany its result in the same request, so its server timestamp
+can precede the time the server recorded completion.
+
 #### Non-system apps per Android user
 
 From 1.23 a row in a complete `telemetry.androidUsers.users` list can include an optional `appInventory`.

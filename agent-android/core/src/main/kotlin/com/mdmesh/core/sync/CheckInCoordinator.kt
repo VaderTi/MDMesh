@@ -13,6 +13,7 @@ import com.mdmesh.core.store.DeviceIdentity
 import com.mdmesh.core.telemetry.EventLog
 import com.mdmesh.core.telemetry.EventSink
 import com.mdmesh.core.telemetry.TelemetrySource
+import com.mdmesh.core.users.UserAppCommands
 import com.mdmesh.proto.AgentCheckInRequest
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
@@ -45,7 +46,7 @@ import javax.inject.Singleton
  *  2. drain the next batch of pending command acks and of buffered events, and POST them with the fresh capabilities
  *     (results and events beyond one batch, or that the server did not take, wait for the next check-in);
  *  3. dispatch each returned (capability-gated) command;
- *  4. buffer the new results for delivery on the next cycle.
+ *  4. buffer the new results. A Users command starts the next cycle immediately after the batch.
  *
  * [runOnce] is single-flight process-wide (singleton + mutex): the periodic worker, the one-shot
  * worker, the foreground service, the doze heartbeat and WebSocket wakes all race into it, and a
@@ -147,10 +148,9 @@ class CheckInCoordinator @Inject constructor(
     }
 
     /**
-     * Caller holds the lock. One cycle, then one trailing cycle per batch of hand-offs still waiting (requests that
-     * arrived after a cycle sent, or joined one that then ran commands; several share one), at most
-     * [MAX_TRAILING_CYCLES]. Requests past that, and those of a cycle that failed before sending or was cancelled,
-     * are let go unserved; the next trigger covers them.
+     * Caller holds the lock. Users results and waiting hand-offs share the same trailing check-in. Finish the
+     * whole batch first: a check-in can claim new work and would interrupt an outstanding config.apply.
+     * Bound both triggers together, even if every response delivers more commands.
      */
     private suspend fun holderCycles() {
         synchronized(handOffLock) {
@@ -158,12 +158,12 @@ class CheckInCoordinator @Inject constructor(
             currentSent = false
         }
         try {
-            servedCycle()
+            var priority = servedCycle(emptySet())
             var trailing = 0
             while (true) {
                 val proceed = synchronized(handOffLock) {
                     when {
-                        handOff.isEmpty() -> false
+                        handOff.isEmpty() && priority.isEmpty() -> false
                         trailing >= MAX_TRAILING_CYCLES -> false // let go: the finally releases them unserved
                         else -> {
                             current += handOff // the next cycle serves them, and anyone who asks before it sends
@@ -175,7 +175,7 @@ class CheckInCoordinator @Inject constructor(
                 }
                 if (!proceed) return
                 trailing++
-                servedCycle()
+                priority = servedCycle(priority)
             }
         } finally {
             synchronized(handOffLock) {
@@ -189,17 +189,21 @@ class CheckInCoordinator @Inject constructor(
 
     /**
      * One cycle, then its joined requests: served if it ran no commands; moved on to the next cycle if it did (that
-     * one reports their results); on a failure, served only if the request had gone out.
+     * one reports their results); on a failure, served only if the request had gone out. Returns the result
+     * IDs to send first in an immediate check-in.
      */
-    private suspend fun servedCycle() {
+    private suspend fun servedCycle(priority: Set<String>): Set<String> {
         var made = false
         var ranCommands = false
         try {
-            ranCommands = recordedCycle()
+            val commands = cycle(priority)
+            ranCommands = commands.isNotEmpty()
             made = true
+            return immediateResults(commands)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
+            syncStatus.recordFailure(t)
             made = synchronized(handOffLock) { currentSent }
             throw t
         } finally {
@@ -217,18 +221,16 @@ class CheckInCoordinator @Inject constructor(
     /** From here on this cycle's request is (being) sent: later hand-offs need a cycle of their own. */
     private fun sending() = synchronized(handOffLock) { currentSent = true }
 
-    /** Returns whether the cycle ran commands. */
-    private suspend fun recordedCycle(): Boolean {
-        try {
-            return cycle()
-        } catch (t: Throwable) {
-            if (t !is CancellationException) syncStatus.recordFailure(t)
-            throw t
-        }
+    private fun immediateResults(commands: List<CommandEnvelope>): Set<String> {
+        if (commands.none { it.type in USER_COMMANDS }) return emptySet()
+        // Never displace this batch's config.apply behind a backlog: the server could mark it interrupted.
+        return commands.filter { it.type in USER_COMMANDS || it.type == DeviceAction.CONFIG_APPLY }
+            .mapTo(mutableSetOf()) { it.commandId }
     }
 
     companion object {
-        /** Trailing cycles one holder runs for hand-offs before it lets go. */
+        private val USER_COMMANDS = UserAppCommands.TYPES + setOf(DeviceAction.USERS_CREATE, DeviceAction.USERS_REMOVE)
+        /** Trailing cycles one holder runs before it lets go. */
         const val MAX_TRAILING_CYCLES = 3
         private const val PROGRESS_TIMEOUT_MS = 5_000L
         private const val HAND_OFF_RETRY_MS = 10L
@@ -251,7 +253,7 @@ class CheckInCoordinator @Inject constructor(
         }
     }
 
-    private suspend fun cycle(): Boolean {
+    private suspend fun cycle(priority: Set<String>): List<CommandEnvelope> {
         wipeHold.expireIfDue()
         val deviceId = enrollment.ensureEnrolled()
         val authorization = "Bearer ${identity.secret().orEmpty()}"
@@ -259,7 +261,7 @@ class CheckInCoordinator @Inject constructor(
         val permissions = config?.permissionOutcomes()
         val report: PermissionOutcomes?
         val telemetry: TelemetrySnapshot?
-        val acks = pending.drain()
+        val acks = pending.drain(priority)
         var bufferedEvents: List<TelemetryEventDto>? = null
         val data = try {
             bufferedEvents = eventSink.drain(eventBatch)
@@ -307,7 +309,7 @@ class CheckInCoordinator @Inject constructor(
         }
         // A new document or an install may have superseded the report while the request was in flight.
         if (report != null && data.permissionOutcomesAccepted != false) config?.acknowledgePermissions(report)
-        return data.commands.isNotEmpty()
+        return data.commands
     }
 
     private suspend fun runCommands(commands: List<CommandEnvelope>, report: suspend (CommandResult) -> Unit) {

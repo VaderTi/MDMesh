@@ -95,11 +95,12 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
   const pending = commands.some((c) => ['pending', 'delivered', 'accepted'].includes(c.status));
   const users = data?.users ?? [];
   const collected = data?.collectedAt;
-  const reported = data?.reportedAt;
+  const reported = data?.reportedAt ?? 0;
   const stale = !reported || now - reported >= maxAge;
-  // Only a roster change needs a new roster. Each app dialog waits for its own user's next scan.
+  // The delivery check-in still has the old roster. The next one can carry both the new roster
+  // and the result, with reportedAt just before completedAt. App dialogs track their own scans.
   const awaiting = !pending && commands.some((c) => !c.type.startsWith('users.apps.') &&
-    c.status === 'done' && (c.completedAt ?? 0) > (reported ?? 0));
+    c.status === 'done' && (c.deliveredAt != null ? reported <= c.deliveredAt : reported < (c.completedAt ?? 0)));
   const fresh = !failed && !!collected && data?.complete === true && data.canManage === true && !stale && !awaiting;
   const manage = canEdit && fresh;
   const reason = awaiting

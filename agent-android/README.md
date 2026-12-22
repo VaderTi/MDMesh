@@ -174,6 +174,11 @@ and scripts.
 The agent keeps command results until the check-in carrying them is acknowledged. If preparing the event log
 fails, the next attempt retries the same results in order. A partial acknowledgement applies only to that request.
 
+After a batch that creates or removes an Android user, installs or removes a user's app, or scans or changes its
+permissions, the agent checks in again immediately. This reports the result and refreshes the inventory without
+waiting for the next heartbeat or **Sync now**. A long-running command in the same batch can still delay the
+report. If the device loses connectivity, the agent keeps the result for retry.
+
 The device must satisfy Android's Device Owner setup requirements (typically a newly set up or factory-reset device,
 with no accounts added). Use the release APK and keep using the same release signing key for later updates.
 
