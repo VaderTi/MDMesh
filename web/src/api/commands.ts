@@ -39,7 +39,7 @@ export const BULK_FORBIDDEN_TEXT = 'Wipe, passcode reset, app uninstall and Andr
 /** Only the dedicated Android user routes validate inventory and confirmation. */
 export function isAndroidUserCommand(type: string): boolean {
   const command = type.trim().toLowerCase();
-  return command === 'users.create' || command === 'users.remove';
+  return command === 'users.create' || command === 'users.remove' || command.startsWith('users.apps.');
 }
 
 const commandMessages: Record<string, string> = {
@@ -312,8 +312,9 @@ export interface DeviceState {
 export interface CommandHistoryItem {
   id: number | string; type: string; status: string;
   detail?: string | null; createdAt?: number; deliveredAt?: number; completedAt?: number;
-  /** Server-derived package name for app.install / app.uninstall; absent otherwise. Payloads are never returned. */
+  /** Server-derived package name and Android user serial. Payloads are never returned. */
   subject?: string | null;
+  serialNumber?: number | null;
   /** A `kiosk.enter` sent as Return to configured kiosk (the server builds it from the configuration). */
   configured?: boolean;
   /** Who created it (absent before 0.7.0). Logins come only to users with the settings permission. */

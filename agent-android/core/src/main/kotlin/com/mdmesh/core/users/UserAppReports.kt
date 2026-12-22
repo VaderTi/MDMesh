@@ -24,6 +24,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+fun interface UserAppScanner {
+    suspend fun scan(serial: Long): AndroidUserApps?
+}
+
 /**
  * The check-in may poll every five seconds. Scan only due users, and resume where the last byte or
  * attempt budget ran out. No installed apps, labels or package names are kept between check-ins.
@@ -32,11 +36,22 @@ class UserAppReports(
     private val now: () -> Long = SystemClock::elapsedRealtime,
     private val scan: suspend (Long) -> AndroidUserApps?,
 ) {
-    private data class Probe(val session: String, val activity: Long?, val next: Long)
+    private data class Probe(val session: String, val activity: Long?, val next: Long, val reachable: Boolean)
 
     private val probes = mutableMapOf<Long, Probe>()
     private val mutex = Mutex()
     private var cursor = OWNER
+    private var priority: Long? = null
+
+    /** A command needs the source's live identity even when periodic inventory is on cooldown. */
+    internal suspend fun live(serial: Long): AndroidUserApps? = mutex.withLock { scan(serial) }
+
+    /** The next check-in carries the result and a fresh scan. Library installs can update every user. */
+    @Synchronized
+    fun invalidate(serial: Long, all: Boolean) {
+        if (all) probes.clear() else probes.remove(serial)
+        priority = serial
+    }
 
     suspend fun collect(census: AndroidUsersSnapshot): AndroidUsersSnapshot = mutex.withLock {
         if (!census.complete) return@withLock census
@@ -57,7 +72,10 @@ class UserAppReports(
                 included[serial] = apps
             }
         }
-        census.copy(users = census.users.map { it.copy(appInventory = included[it.serialNumber]) })
+        census.copy(users = census.users.map { row ->
+            val scan = included[row.serialNumber]
+            row.copy(appInventory = scan, canManageApps = scan != null || reachable(row))
+        })
     }
 
     /** A refused bind or failed package query leaves other users and the census intact. */
@@ -71,12 +89,19 @@ class UserAppReports(
 
     /** A successful HTTP exchange starts the longer interval. Offline, the shorter retry interval stands. */
     fun delivered(census: AndroidUsersSnapshot) {
-        census.users.filter { it.appInventory != null }.forEach { remember(it, INTERVAL_MS) }
+        census.users.filter { it.appInventory != null }.forEach { remember(it, INTERVAL_MS, true) }
     }
 
     @Synchronized
-    private fun remember(row: AndroidUser, delay: Long) {
-        probes[row.serialNumber] = Probe(row.sessionState, row.lastActivityAt, now() + delay)
+    private fun remember(row: AndroidUser, delay: Long, reachable: Boolean = false) {
+        if (priority == row.serialNumber) priority = null
+        probes[row.serialNumber] = Probe(row.sessionState, row.lastActivityAt, now() + delay, reachable)
+    }
+
+    @Synchronized
+    private fun reachable(row: AndroidUser): Boolean {
+        val probe = probes[row.serialNumber] ?: return false
+        return !newSession(row) && probe.reachable && now() < probe.next
     }
 
     @Synchronized
@@ -92,7 +117,8 @@ class UserAppReports(
         return active.filter { row ->
             newSession(row) || probes.getValue(row.serialNumber).next <= now()
         }.sortedWith(
-            compareByDescending<AndroidUser> { it.sessionState == "foreground" && newSession(it) }
+            compareByDescending<AndroidUser> { it.serialNumber == priority }
+                .thenByDescending { it.sessionState == "foreground" && newSession(it) }
                 .thenBy { it.serialNumber < cursor }.thenBy { it.serialNumber },
         )
             .take(MAX_SCANS)

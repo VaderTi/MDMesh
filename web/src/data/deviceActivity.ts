@@ -33,6 +33,12 @@ const COMMAND_NAMES: Record<string, string> = {
 const userCommands: Record<string, MessageDescriptor> = defineMessages({
   'users.create': { id: 'device.users.createCommand', defaultMessage: 'Create Android user' },
   'users.remove': { id: 'device.users.removeCommand', defaultMessage: 'Delete Android user', description: 'DESTRUCTIVE: Removes a user and all user data.' },
+  'users.apps.installExisting': { id: 'device.users.apps.existingCommand', defaultMessage: 'Install on-device app for user' },
+  'users.apps.install': { id: 'device.users.apps.installCommand', defaultMessage: 'Install library app for user' },
+  'users.apps.uninstall': {
+    id: 'device.users.apps.uninstallCommand', defaultMessage: 'Uninstall app for user',
+    description: 'DESTRUCTIVE: Removes the selected app and its local data for one Android user.',
+  },
 });
 
 export function commandName(type: string, intl?: IntlShape): string {
@@ -71,8 +77,12 @@ export function commandBy(c: CommandHistoryItem): CommandBy {
  * The detail line for a command: JSON results are summarised (config.apply outcomes, app scans, icon batches);
  * everything else is the agent's text. App commands lead with their package.
  */
-export function commandDetail(c: CommandHistoryItem): string | undefined {
+export function commandDetail(c: CommandHistoryItem, intl?: IntlShape): string | undefined {
   const parts: string[] = [];
+  if (c.serialNumber != null && Number.isSafeInteger(c.serialNumber) && c.serialNumber >= 0) {
+    const serial = String(c.serialNumber);
+    parts.push(intl ? intl.formatMessage({ id: 'devices.event.userSerial', defaultMessage: 'User serial {serial}' }, { serial }) : `#${serial}`);
+  }
   if (c.subject) parts.push(c.subject);
   const d = c.detail?.trim();
   if (d) {
@@ -220,7 +230,7 @@ export function eventDetail(
       const c = commands?.find((x) => String(x.id) === r.id);
       if (!c) return `Command #${r.id}: ${step}`;
       // The history holds the command's last result: its detail belongs to this event only when this is that step.
-      const more = c.status === status ? commandDetail(c) : c.subject || undefined;
+      const more = commandDetail(c.status === status ? c : { ...c, detail: undefined }, intl);
       return `${commandName(c.type, intl)}: ${step}${more ? ` · ${more}` : ''}`;
     }
     case 'appInstalled':

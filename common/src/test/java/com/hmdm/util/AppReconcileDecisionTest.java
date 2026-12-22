@@ -99,6 +99,17 @@ public class AppReconcileDecisionTest {
         assertEquals(QUEUE, decide(4, history(uninstall("com.a", "done"),
                 install("com.a", 4, "failed", NOW - 3 * MIN, NOW - 2 * MIN))));
     }
+    @Test public void only_an_approved_owner_removal_invalidates_an_earlier_install() {
+        AgentCommand installed = install("com.a", 4, "done", NOW - MIN, NOW);
+        AgentCommand removed = uninstall("com.a", "done");
+        removed.setType(CommandPayloads.USER_UNINSTALL);
+        removed.setPayload("{\"packageName\":\"com.a\",\"serialNumber\":0}");
+        assertEquals(INSTALLED, decide(4, history(removed, installed)));
+        removed.setAndroidUserApproved(true);
+        assertEquals(QUEUE, decide(4, history(removed, installed)));
+        removed.setPayload("{\"packageName\":\"com.a\",\"serialNumber\":12}");
+        assertEquals(INSTALLED, decide(4, history(removed, installed)));
+    }
     @Test public void unreadable_payloads_are_ignored() {
         AgentCommand junk = new AgentCommand();
         junk.setType("app.install"); junk.setStatus("done"); junk.setPayload("not json");

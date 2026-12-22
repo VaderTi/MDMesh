@@ -108,7 +108,7 @@ public final class AppReconcileDecision {
         return ids;
     }
 
-    /** A device's app.install and app.uninstall commands, read once and grouped by package. */
+    /** Owner install/removal history, read once and grouped by package. Secondary membership is independent. */
     public static final class History {
         private final Map<String, List<Entry>> byPackage = new HashMap<String, List<Entry>>();
 
@@ -119,7 +119,9 @@ public final class AppReconcileDecision {
                 JsonNode p = c == null ? null : payload(c);
                 String pkg = p == null ? null : p.path("packageName").asText(null);
                 if (pkg == null) continue;
-                boolean uninstall = UNINSTALL_TYPE.equals(c.getType());
+                boolean uninstall = UNINSTALL_TYPE.equals(c.getType()) || (CommandPayloads.USER_UNINSTALL.equals(c.getType())
+                        && c.isAndroidUserApproved() && "done".equals(c.getStatus())
+                        && Integer.valueOf(0).equals(CommandPayloads.serialOf(c.getPayload())));
                 if (!uninstall && !InstallIntegrity.INSTALL_TYPE.equals(c.getType())) continue;
                 List<Entry> list = h.byPackage.get(pkg);
                 if (list == null) h.byPackage.put(pkg, list = new ArrayList<Entry>());

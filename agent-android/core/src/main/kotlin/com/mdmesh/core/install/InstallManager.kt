@@ -32,7 +32,9 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.content.pm.VersionedPackage
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -47,8 +49,10 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.InputStream
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.Collections
+import java.util.concurrent.ThreadLocalRandom
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -187,6 +191,22 @@ class InstallManager @Inject constructor(
                 )
         }
 
+        return withVerifiedApks(req, { InstallOutcome.Failure(null, it) }) { files ->
+            val parts = files.map { file -> SessionPart(file.length()) { file.inputStream() } }
+            runCatching { commitInstall(req.packageName, parts) }
+                .getOrElse {
+                    if (it is CancellationException) throw it
+                    InstallOutcome.Failure(null, "install session error: ${it.message}")
+                }
+        }
+    }
+
+    /** Keep downloads protected from the cache sweep until the last consumer (possibly another user) finishes. */
+    internal suspend fun <T> withVerifiedApks(
+        req: InstallRequest,
+        failure: (String) -> T,
+        consume: suspend (List<File>) -> T,
+    ): T {
         // 2. Obtain every part (single APK, or base + splits of a bundle), verifying each
         // part's checksum. All parts install together in one session (step 3).
         val parts = req.apkParts
@@ -196,34 +216,21 @@ class InstallManager @Inject constructor(
         val downloaded: MutableList<File> = Collections.synchronizedList(mutableListOf())
         var fetchMs = 0L
         Log.i(TAG, "install ${req.packageName}: fetching ${parts.size} part(s)")
-        try {
+        return try {
             for (part in parts) {
                 val partStarted = SystemClock.elapsedRealtime()
-                val file = runCatching { obtainPart(part, downloaded) }
-                    .getOrElse {
-                        if (it is CancellationException) throw it
-                        val what = if (part.localPath != null) "read" else "fetch"
-                        return InstallOutcome.Failure(null, "apk $what failed: ${it.message}")
-                    }
+                val file = verifiedPart(part, downloaded).getOrElse {
+                    return failure(it.message ?: "APK verification failed")
+                }
                 fetchMs += SystemClock.elapsedRealtime() - partStarted
                 fetched += file
-                part.sha256?.trim()?.let { expected ->
-                    val actual = sha256Of(file)
-                    if (!actual.equals(expected, ignoreCase = true)) {
-                        return InstallOutcome.Failure(null, "checksum mismatch: expected $expected got $actual")
-                    }
-                }
             }
 
             // 3. Create + write EVERY part into ONE session + commit, awaiting the broadcast result.
-            // Downloaded bytes only (a caller-provided APK is already on the device); fetchMs leaves out the hashing.
+            // Downloaded bytes only (a caller-provided APK is already on the device).
             val bytes = synchronized(downloaded) { downloaded.sumOf { it.length() } }
             Log.i(TAG, "install ${req.packageName}: downloaded $bytes bytes in $fetchMs ms, committing")
-            return runCatching { commitInstall(req.packageName, fetched) }
-                .getOrElse {
-                    if (it is CancellationException) throw it
-                    return InstallOutcome.Failure(null, "install session error: ${it.message}")
-                }
+            consume(fetched)
         } finally {
             synchronized(downloaded) { downloaded.forEach(downloads::release) }
         }
@@ -245,15 +252,17 @@ class InstallManager @Inject constructor(
 
     /** Silently uninstalls [packageName], awaiting the platform's result. */
     @SuppressLint("MissingPermission") // Device Owner holds DELETE_PACKAGES (declared in the app)
-    suspend fun uninstall(packageName: String): InstallOutcome {
+    suspend fun uninstall(packageName: String, version: Long? = null): InstallOutcome {
         if (installedVersionCode(packageName) == null) {
             return InstallOutcome.Skipped("not installed: $packageName")
         }
-        // Reuse a stable session id derived from the package so the PendingIntent is unique.
-        val sessionId = -(packageName.hashCode() and 0x7fff_ffff) - 1
+        // A late uninstall callback must never satisfy a subsequent request for the same package.
+        val sessionId = ThreadLocalRandom.current().nextInt(Int.MIN_VALUE, -1)
         return try {
             resultBus.expect(sessionId)
-            packageInstaller.uninstall(packageName, resultSender(sessionId).intentSender)
+            val sender = resultSender(sessionId).intentSender
+            if (version == null) packageInstaller.uninstall(packageName, sender)
+            else packageInstaller.uninstall(VersionedPackage(packageName, version), sender)
             resultBus.await(sessionId, UNINSTALL_TIMEOUT_MS)?.let(::mapResult)
                 ?: InstallOutcome.Failure(null, "uninstall result timed out")
         } catch (e: CancellationException) {
@@ -265,16 +274,51 @@ class InstallManager @Inject constructor(
 
     // --- internals -----------------------------------------------------------------
 
+    private class SessionPart(val size: Long, val sha: String? = null, val open: () -> InputStream)
+
+    /** The caller owns the read-only descriptors. Check the bytes actually written in the target user. */
+    internal suspend fun installForUser(
+        request: InstallRequest,
+        files: List<ParcelFileDescriptor>,
+        beforeCommit: () -> Unit,
+    ): InstallOutcome {
+        val parts = request.apkParts
+        require(request.integrityProblem == null && parts.size == files.size)
+        val apks = files.mapIndexed { index, file ->
+            require(file.statSize > 0)
+            SessionPart(file.statSize, parts[index].sha256) {
+                ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(file.fileDescriptor))
+            }
+        }
+        return commitInstall(request.packageName, apks, beforeCommit)
+    }
+
+    private fun writePart(session: PackageInstaller.Session, index: Int, apk: SessionPart) {
+        val digest = apk.sha?.let { MessageDigest.getInstance("SHA-256") }
+        apk.open().use { input ->
+            val stream = if (digest == null) input else DigestInputStream(input, digest)
+            session.openWrite("part_$index.apk", 0, apk.size).use { output ->
+                check(stream.copyTo(output, bufferSize = 64 * 1024) == apk.size)
+                session.fsync(output)
+            }
+        }
+        if (digest != null) check(digest.digest().hex().equals(apk.sha, ignoreCase = true))
+    }
+
     /**
      * Writes ALL [apks] into a single install session and commits once. One apk installs a whole
      * app; several install a split set (base + config/feature splits) atomically — the platform
      * validates on commit that they share package, version, and signing cert.
      */
-    private suspend fun commitInstall(packageName: String, apks: List<File>): InstallOutcome =
+    private suspend fun commitInstall(
+        packageName: String,
+        apks: List<SessionPart>,
+        beforeCommit: () -> Unit = {},
+    ): InstallOutcome =
         withContext(Dispatchers.IO) {
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(packageName)
-                setSize(apks.sumOf { it.length() })
+                setSize(apks.sumOf { it.size })
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     setInstallReason(PackageManager.INSTALL_REASON_POLICY) // API 26+ (advisory metadata)
                 }
@@ -284,19 +328,17 @@ class InstallManager @Inject constructor(
             }
 
             val sessionId = packageInstaller.createSession(params)
-            packageInstaller.openSession(sessionId).use { session ->
-                // Each split needs a distinct name within the session; the platform reads the real
-                // split identity from each APK's manifest, so index-based names are fine.
-                apks.forEachIndexed { i, apk ->
-                    FileInputStream(apk).use { input ->
-                        session.openWrite("part_$i.apk", 0, apk.length()).use { output ->
-                            input.copyTo(output, bufferSize = 64 * 1024)
-                            session.fsync(output)
-                        }
-                    }
+            var submitted = false
+            try {
+                packageInstaller.openSession(sessionId).use { session ->
+                    apks.forEachIndexed { index, apk -> writePart(session, index, apk) }
+                    beforeCommit()
+                    resultBus.expect(sessionId)
+                    session.commit(resultSender(sessionId).intentSender)
+                    submitted = true
                 }
-                resultBus.expect(sessionId)
-                session.commit(resultSender(sessionId).intentSender)
+            } finally {
+                if (!submitted) runCatching { packageInstaller.abandonSession(sessionId) }
             }
 
             resultBus.await(sessionId, RESULT_TIMEOUT_MS)?.let(::mapResult) ?: run {
@@ -400,6 +442,18 @@ class InstallManager @Inject constructor(
         }
     }
 
+    private suspend fun verifiedPart(part: ApkPart, downloaded: MutableList<File>): Result<File> {
+        val file = runCatching { obtainPart(part, downloaded) }.getOrElse {
+            if (it is CancellationException) throw it
+            val what = if (part.localPath != null) "read" else "fetch"
+            return Result.failure(IllegalStateException("apk $what failed: ${it.message}", it))
+        }
+        val expected = part.sha256?.trim()
+        val actual = expected?.let { sha256Of(file) }
+        return if (actual.equals(expected, ignoreCase = true)) Result.success(file)
+        else Result.failure(IllegalStateException("checksum mismatch: expected $expected got $actual"))
+    }
+
     /** Reads the whole APK (can be hundreds of MB), so never on the caller's thread. */
     private suspend fun sha256Of(file: File): String = withContext(Dispatchers.IO) {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -411,8 +465,10 @@ class InstallManager @Inject constructor(
                 digest.update(buffer, 0, read)
             }
         }
-        digest.digest().joinToString("") { "%02x".format(it) }
+        digest.digest().hex()
     }
+
+    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
     private fun statusName(status: Int): String = when (status) {
         PackageInstaller.STATUS_FAILURE -> "FAILURE_UNKNOWN"

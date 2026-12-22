@@ -2,7 +2,10 @@ package com.hmdm.rest.resource;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.hmdm.rest.json.agent.CommandHistoryView;
 import com.hmdm.rest.resource.support.AndroidUsers;
+import com.hmdm.rest.resource.support.UserAppOperations;
 import com.google.inject.Guice;
 import com.hmdm.extension.ConfigurationExtensionValidator;
 import com.hmdm.extension.DesiredConfigContributor;
@@ -82,6 +85,8 @@ public class AgentDeviceAccessTest {
     private FakeMapper<DeviceMapper> deviceMapper;
     private AgentAdminResource resource;
     private DeviceState androidState;
+    private String ownerApps;
+    private boolean appBusy;
     private RolloutResource rollouts;
     private Map<Class<?>, Object> deps;
     private int configurationReads;
@@ -144,6 +149,9 @@ public class AgentDeviceAccessTest {
         UnsecureDAO unsecureDAO = new UnsecureDAO(null, null, null, new FakeMapper<>(CommonMapper.class).mapper, null,
                 null, null, null, null, null, null, null, null, null, "files", 2, "launcher") {
             @Override public Device getDeviceByNumber(String number) { return devices.get(number); }
+            @Override public <T> T withLockedPolicy(String number, java.util.function.Function<Device, T> action) {
+                return action.apply(devices.get(number));
+            }
             @Override public Device getDeviceById(Integer id) {
                 return devices.values().stream().filter(d -> d.getId().equals(id)).findFirst().orElse(null);
             }
@@ -188,7 +196,12 @@ public class AgentDeviceAccessTest {
                 return "{\"0\":{\"appCount\":0,\"appsCollectedAt\":234}}";
             }
             @Override public String userApps(int deviceId, int serial) {
+                if (ownerApps != null && serial == 0) return ownerApps;
                 return serial == 0 ? "{\"serialNumber\":0,\"collectedAt\":234,\"apps\":[]}" : null;
+            }
+            @Override public boolean insertAppChange(AgentCommand cmd) {
+                if (!appBusy) insert(cmd);
+                return !appBusy;
             }
             @Override public boolean renameAndroidUser(String number, int serial, String alias, long since) {
                 sideEffects.add("rename " + number + "/" + serial + " " + alias);
@@ -513,10 +526,81 @@ public class AgentDeviceAccessTest {
     }
 
     @Test
+    public void legacyInstallAndUninstallDoNotAcceptUserTargets() {
+        for (String type : Arrays.asList("app.install", "app.uninstall")) {
+            AgentCommand cmd = new AgentCommand();
+            cmd.setType(type);
+            for (String field : Arrays.asList("serialNumber", "sourceSerialNumber", "confirmSerialNumber")) {
+                cmd.setPayload("{\"" + field + "\":12}");
+                assertEquals("error.agent.command.serverOwned", resource.queueCommand(VISIBLE, cmd).getMessage());
+                if ("app.install".equals(type)) {
+                    assertEquals("error.agent.command.serverOwned", bulk(cmd, VISIBLE_ID).getMessage());
+                }
+            }
+            cmd.setPayload("{}");
+            cmd.setRequiresCapability(UserAppOperations.CAPABILITY);
+            assertEquals("error.agent.command.serverOwned", resource.queueCommand(VISIBLE, cmd).getMessage());
+        }
+        assertTrue(sideEffects.isEmpty());
+    }
+
+    @Test
+    public void userAppChangesNeedAVisibleManagedTargetAndBindTheReviewedInstall() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        JsonNode commands = json.readTree(new java.io.File("../proto/vectors/user-app-commands.json")).get("commands");
+        ObjectNode vector = (ObjectNode) json.readTree(new java.io.File("../proto/vectors/android-users.json"));
+        for (JsonNode row : vector.path("androidUsers").path("users")) ((ObjectNode) row).put("canManageApps", true);
+        ((ObjectNode) vector.path("androidUsers").path("users").get(1)).put("sessionState", "background");
+        androidState = new DeviceState();
+        androidState.setAndroidUsers(AndroidUsers.snapshot(vector).toString());
+        androidState.setAndroidUsersComplete(true);
+        androidState.setAndroidUsersAt(System.currentTimeMillis());
+        JsonNode uninstall = commands.get(1).get("payload");
+        ObjectNode report = json.createObjectNode().put("serialNumber", 0);
+        report.putArray("apps").addObject().put("pkg", uninstall.get("packageName").asText())
+                .put("versionCode", 42).put("signerSha256", uninstall.get("signerSha256").asText())
+                .put("firstInstallTime", uninstall.get("firstInstallTime").longValue());
+        ownerApps = report.toString();
+        ObjectNode request = json.createObjectNode().put("confirmSerialNumber", 0).put("packageName", "org.example.notes")
+                .put("versionCode", 42).put("firstInstallTime", uninstall.get("firstInstallTime").longValue())
+                .put("signerSha256", uninstall.get("signerSha256").asText()).put("url", "https://example.invalid/ignore");
+        deviceCapabilities = "{\"device\":[\"androidUsers\"]}";
+        assertEquals(AndroidUsers.UNAVAILABLE, resource.changeAndroidUserApp(VISIBLE, 0, "uninstall", request).getMessage());
+        deviceCapabilities = "{\"device\":[\"androidUsers\",\"androidUserApps\"]}";
+        assertTrue(((JsonNode) resource.androidUsers(VISIBLE).getData()).path("users").get(0).path("canManageApps").booleanValue());
+        assertEquals("error.permission.denied", resource.changeAndroidUserApp(HIDDEN, 0, "uninstall", request).getMessage());
+        assertEquals("error.permission.denied", resource.changeAndroidUserApp(VISIBLE, 0, "install", request).getMessage());
+        assertEquals(AndroidUsers.INVALID, resource.changeAndroidUserApp(VISIBLE, 12, "uninstall", request).getMessage());
+        assertEquals(UserAppOperations.CHANGED, resource.changeAndroidUserApp(VISIBLE, 0, "uninstall",
+                request.deepCopy().put("firstInstallTime", 123)).getMessage());
+        assertEquals(UserAppOperations.CHANGED, resource.changeAndroidUserApp(VISIBLE, 0, "uninstall",
+                request.deepCopy().put("signerSha256", "changed")).getMessage());
+        login(Fakes.user(9, CUSTOMER, "devices"));
+        assertEquals("error.permission.denied", resource.changeAndroidUserApp(VISIBLE, 0, "uninstall", request).getMessage());
+        login(false);
+        appBusy = true;
+        assertEquals(AndroidUsers.BUSY, resource.changeAndroidUserApp(VISIBLE, 0, "uninstall", request).getMessage());
+        appBusy = false;
+        assertTrue(sideEffects.isEmpty());
+        CommandHistoryView history = (CommandHistoryView) resource.changeAndroidUserApp(VISIBLE, 0, "uninstall", request).getData();
+        assertEquals(Integer.valueOf(0), history.getSerialNumber());
+        assertEquals("org.example.notes", history.getSubject());
+        assertEquals(uninstall, json.readTree(inserted.get(0).getPayload()));
+        assertTrue(inserted.get(0).isAndroidUserApproved());
+        assertEquals(UserAppOperations.CAPABILITY, inserted.get(0).getRequiresCapability());
+        request.put("confirmSerialNumber", 12).put("sourceSerialNumber", 0);
+        assertEquals(Response.ResponseStatus.OK, resource.changeAndroidUserApp(VISIBLE, 12, "installExisting", request).getStatus());
+        assertEquals(commands.get(0).get("payload"), json.readTree(inserted.get(1).getPayload()));
+        androidState.setAndroidUsersComplete(false);
+        assertEquals(AndroidUsers.UNAVAILABLE, resource.changeAndroidUserApp(VISIBLE, 12, "installExisting", request).getMessage());
+    }
+
+    @Test
     public void androidUsersUseDedicatedSingleDeviceRoutesOnly() throws Exception {
         ObjectMapper json = new ObjectMapper();
         JsonNode vector = json.readTree(new java.io.File("../proto/vectors/android-users.json"));
-        for (String type : Arrays.asList(" users.CREATE ", "USERS.remove", "users.remove")) {
+        for (String type : Arrays.asList(" users.CREATE ", "USERS.remove", "users.remove", " users.apps.installExisting ",
+                "USERS.APPS.UNINSTALL", "users.apps.install")) {
             AgentCommand cmd = new AgentCommand();
             cmd.setType(type);
             assertEquals("error.agent.command.serverOwned", resource.queueCommand(VISIBLE, cmd).getMessage());

@@ -1,16 +1,18 @@
 import { useEffect, useId, useState } from 'react';
 import { defineMessages, FormattedMessage, useIntl, type IntlShape } from 'react-intl';
 import {
-  androidUserAccessDenied, androidUserError, createAndroidUser, getAndroidUsers, removeAndroidUser, renameAndroidUser,
+  androidUserAccessDenied, createAndroidUser, getAndroidUsers, removeAndroidUser, renameAndroidUser,
   type AndroidUser, type AndroidUsers,
 } from '../api/androidUsers';
-import { isAndroidUserCommand, mayHaveBeenQueued, type CommandHistoryItem } from '../api/commands';
+import { isAndroidUserCommand, type CommandHistoryItem } from '../api/commands';
 import {
   Button, Callout, Card, CardHeader, Field, IconPencil, IconPlus, IconTrash, Input, Modal,
-  RelativeTime, SkeletonRows, StatusPill, Table, useToast, type Column,
+  RelativeTime, SkeletonRows, StatusPill, Table, type Column,
 } from '../ui';
 import { CommandsCard } from './DeviceDetailControl';
-import { hasAppReport, UserApps } from './DeviceUserApps';
+import { hasAppReport } from '../data/androidUserApps';
+import { UserApps } from './DeviceUserApps';
+import { useUserChange } from './useUserChange';
 
 const session = defineMessages({
   foreground: { id: 'device.users.foreground', defaultMessage: 'Foreground' },
@@ -95,7 +97,9 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
   const collected = data?.collectedAt;
   const reported = data?.reportedAt;
   const stale = !reported || now - reported >= maxAge;
-  const awaiting = !pending && commands.some((c) => c.status === 'done' && (c.completedAt ?? 0) > (reported ?? 0));
+  // Only a roster change needs a new roster. Each app dialog waits for its own user's next scan.
+  const awaiting = !pending && commands.some((c) => !c.type.startsWith('users.apps.') &&
+    c.status === 'done' && (c.completedAt ?? 0) > (reported ?? 0));
   const fresh = !failed && !!collected && data?.complete === true && data.canManage === true && !stale && !awaiting;
   const manage = canEdit && fresh;
   const reason = awaiting
@@ -110,6 +114,17 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
     (change?.kind === 'rename' || (!pending && canDelete(confirmTarget))));
   const title = intl.formatMessage({ id: 'device.users.title', defaultMessage: 'Android users' });
   const current = fresh && users.find((u) => u.sessionState === 'foreground');
+  const saved = (command?: CommandHistoryItem) => {
+    if (command) setQueued(command);
+    reload();
+    refresh();
+  };
+  // Older secondary users may lack a recorded switch event. The agent proves access independently.
+  const sources = users.filter(hasAppReport).map((u) => ({
+    ...u, name: displayName(intl, u),
+    available: fresh && u.canManageApps === true && u.sessionState !== 'stopped' &&
+      now - u.appsCollectedAt < maxAge,
+  }));
   const columns: Column<AndroidUser>[] = [
     { key: 'name', header: intl.formatMessage({ id: 'device.users.name', defaultMessage: 'User' }),
       className: 'v2-device-users__name', cell: (user) => <>
@@ -130,7 +145,9 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
       cell: (user) => <RelativeTime value={user.lastActivityAt} /> },
     { key: 'apps', header: intl.formatMessage({ id: 'device.users.apps', defaultMessage: 'Non-system apps' }),
       cell: (user) => hasAppReport(user) ? <UserApps number={number} user={user} name={displayName(intl, user)}
-        saved={!fresh || user.sessionState === 'stopped' || user.sessionState === 'unknown' ||
+        management={canEdit ? { sources, pending: pending || !loaded, saved,
+          last: commands.find((c) => c.serialNumber === user.serialNumber && c.type.startsWith('users.apps.')) } : undefined}
+        saved={!fresh || user.sessionState === 'stopped' || (user.sessionState === 'unknown' && !user.canManageApps) ||
           now - user.appsCollectedAt >= maxAge} /> : <span className="v2-device-meta">
           <FormattedMessage id="device.users.apps.missing" defaultMessage="No report" />
         </span> },
@@ -186,12 +203,7 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
     {awaiting && <Callout role="status">{reason}</Callout>}
     {!!commands.length && <CommandsCard title={intl.formatMessage({ id: 'device.users.history', defaultMessage: 'User commands' })}
       items={commands} now={now} loaded={loaded} />}
-    {change && <UserDialog number={number} change={change} allowed={allowed} close={() => setChange(undefined)}
-      saved={(command) => {
-        if (command) setQueued(command);
-        reload();
-        refresh();
-      }} />}
+    {change && <UserDialog number={number} change={change} allowed={allowed} close={() => setChange(undefined)} saved={saved} />}
   </>;
 }
 
@@ -199,43 +211,22 @@ function UserDialog({ change, number, allowed, close, saved }: {
   change: Change; number: string; allowed: boolean; close: () => void; saved: (command?: CommandHistoryItem) => void;
 }) {
   const intl = useIntl();
-  const toast = useToast();
+  const { busy, error, submit } = useUserChange(number, close, saved);
   const formId = useId();
   const deleting = change.kind === 'remove';
   const editing = change.kind === 'rename';
   const [input, setInput] = useState(editing ? change.user.alias ?? '' : '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const text = input.trim();
   const invalid = !deleting && (text.length > 64 || /[\p{Cc}\p{Cs}]/u.test(input));
   const valid = deleting ? input === String(change.user.serialNumber)
     : !invalid && (editing ? text !== (change.user.alias ?? '') : !!text);
-  const save = async () => {
-    if (!allowed || !valid || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      if (change.kind === 'rename') {
-        await renameAndroidUser(number, change.user.serialNumber, text);
-        toast.push('ok', intl.formatMessage({ id: 'device.users.renamed', defaultMessage: 'User alias saved' }), number);
-        saved();
-      } else {
-        const command = change.kind === 'create' ? await createAndroidUser(number, text)
-          : await removeAndroidUser(number, change.user.serialNumber, Number(input));
-        toast.push('ok', intl.formatMessage({ id: 'device.users.queued', defaultMessage: 'User command queued' }), number);
-        saved(command);
-      }
-      close();
-    } catch (e) {
-      if (!editing && mayHaveBeenQueued(e)) {
-        toast.push('warn', intl.formatMessage({ id: 'device.users.uncertain', defaultMessage: 'Check Activity before retrying. The command may have been queued.' }), number);
-        saved();
-        close();
-      } else {
-        setError(androidUserError(intl, e));
-        setBusy(false);
-      }
-    }
+  const save = () => {
+    if (!allowed || !valid) return;
+    return submit(() => {
+      if (change.kind === 'rename') return renameAndroidUser(number, change.user.serialNumber, text);
+      if (change.kind === 'create') return createAndroidUser(number, text);
+      return removeAndroidUser(number, change.user.serialNumber, Number(input));
+    }, editing);
   };
   return <Modal open onClose={() => { if (!busy) close(); }} title={intl.formatMessage(actions[change.kind])}
     role={deleting ? 'alertdialog' : 'dialog'} description={change.kind === 'create' ? number :

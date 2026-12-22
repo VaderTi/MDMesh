@@ -20,27 +20,19 @@ import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.ServiceConnection
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
-import android.os.Process
-import android.os.UserHandle
 import com.mdmesh.core.users.LocalUserApps
-import com.mdmesh.policy.OwnerUser
 import com.mdmesh.proto.AndroidUserApps
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val DESCRIPTOR = "com.mdmesh.agent.userApps.v1"
-private const val REQUEST = IBinder.FIRST_CALL_TRANSACTION
-private const val CHUNK = REQUEST + 1
 internal const val CHUNK_BYTES = 32 * 1024
 private const val TIMEOUT_MS = 2_000L
 
@@ -51,8 +43,7 @@ class UserAppInventoryService : Service() {
 
     private val endpoint = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-            val caller = Binder.getCallingUid()
-            if (code != REQUEST || !OwnerUser.isCurrent(caller) || !OwnerUser.sameApp(caller, Process.myUid())) {
+            if (code != USER_APP_REQUEST || !calledByOwner()) {
                 return false
             }
             data.enforceInterface(DESCRIPTOR)
@@ -84,7 +75,7 @@ class UserAppInventoryService : Service() {
         val bytes = checkNotNull(LocalUserApps.encode(apps))
         check(access.canServe(serial))
         for (offset in bytes.indices step CHUNK_BYTES) {
-            callback.send(CHUNK, serial) {
+            callback.sendReply(DESCRIPTOR, serial) {
                 writeInt(bytes.size)
                 writeInt(offset)
                 writeByteArray(bytes, offset, minOf(CHUNK_BYTES, bytes.size - offset))
@@ -96,67 +87,16 @@ class UserAppInventoryService : Service() {
 /** Only an affiliated full secondary user can be resolved. Binding starts its service, never a user session. */
 internal class UserAppClient(private val context: Context) {
     private val access = UserAppAccess(context)
-    private val component = ComponentName(context, UserAppInventoryService::class.java)
+    private val endpoint = UserAppEndpoint(ComponentName(context, UserAppInventoryService::class.java), DESCRIPTOR)
 
     suspend fun scan(serial: Long): AndroidUserApps? {
         check(access.owner())
         if (serial == 0L) return LocalUserApps.scan(context)
-        check(access.prepare())
-        val target = checkNotNull(access.target(serial))
-        val connection = InventoryConnection(component, serial, target)
-        val bytes = try {
-            val bound = access.dpm.bindDeviceAdminServiceAsUser(
-                access.admin, Intent().setComponent(component), connection, Context.BIND_AUTO_CREATE, target,
-            )
-            if (bound) withTimeoutOrNull(TIMEOUT_MS) { connection.bytes.await() } else null
-        } finally {
-            // DPM allocated its dispatcher even when Android refused to start a service in a stopped session.
-            runCatching { context.unbindService(connection) }
-            connection.bytes.cancel()
-        }
-        check(bytes != null && access.target(serial) == target)
-        return LocalUserApps.decode(bytes)
+        val chunks = InventoryChunks()
+        return access.exchange(serial, endpoint, TIMEOUT_MS) {
+            chunks.append(readInt(), readInt(), checkNotNull(createByteArray()))
+        }?.let(LocalUserApps::decode)
     }
-}
-
-private class InventoryConnection(
-    private val expected: ComponentName,
-    private val serial: Long,
-    private val user: UserHandle,
-) : ServiceConnection {
-    val bytes = CompletableDeferred<ByteArray?>()
-
-    private val receiver = object : Binder() {
-        private val chunks = InventoryChunks()
-
-        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-            val expectedApp = Binder.getCallingUserHandle() == user &&
-                OwnerUser.sameApp(Binder.getCallingUid(), Process.myUid())
-            if (!bytes.isActive || code != CHUNK || !expectedApp) return false
-            runCatching {
-                data.enforceInterface(DESCRIPTOR)
-                check(data.readLong() == serial)
-                val total = data.readInt()
-                val offset = data.readInt()
-                val chunk = checkNotNull(data.createByteArray())
-                check(data.dataAvail() == 0)
-                chunks.append(total, offset, chunk)?.let { bytes.complete(it) }
-            }.onFailure { bytes.complete(null) }
-            return true
-        }
-    }
-
-    override fun onServiceConnected(name: ComponentName, service: IBinder) {
-        if (!bytes.isActive) return
-        runCatching {
-            check(name == expected)
-            service.send(REQUEST, serial) { writeStrongBinder(receiver) }
-        }.onFailure { bytes.complete(null) }
-    }
-
-    override fun onServiceDisconnected(name: ComponentName) { bytes.complete(null) }
-    override fun onNullBinding(name: ComponentName) { bytes.complete(null) }
-    override fun onBindingDied(name: ComponentName) { bytes.complete(null) }
 }
 
 /** One receiver per connection. A gap, duplicate or interrupted stream can never produce a partial report. */
@@ -173,17 +113,5 @@ internal class InventoryChunks {
         part.copyInto(all, position)
         position += part.size
         return all.takeIf { position == total }
-    }
-}
-
-private inline fun IBinder.send(code: Int, serial: Long, write: Parcel.() -> Unit) {
-    val data = Parcel.obtain()
-    try {
-        data.writeInterfaceToken(DESCRIPTOR)
-        data.writeLong(serial)
-        data.write()
-        check(transact(code, data, null, IBinder.FLAG_ONEWAY))
-    } finally {
-        data.recycle()
     }
 }

@@ -51,7 +51,7 @@ class CapabilityCollector(
                 appManagement = if (deviceOwner) details.deviceOwnerAppManagementKeys else emptyList(),
                 packageAccess = details.perUserPackageAccessKeys(),
                 device = if (deviceOwner && details.androidUsersAvailable()) {
-                    details.deviceActionKeys + DeviceAction.ANDROID_USERS_KEY
+                    details.deviceActionKeys + DeviceAction.ANDROID_USERS_KEY + DeviceAction.ANDROID_USER_APPS_KEY
                 } else details.deviceActionKeys,
                 remoteControl = remoteControl(),
                 oem = oem(),

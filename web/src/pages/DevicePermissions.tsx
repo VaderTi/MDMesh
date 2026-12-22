@@ -4,6 +4,7 @@ import type { CommandHistoryItem, QueueCommandRequest } from '../api/commands';
 import { appInstallPause, appInstallWait, configResult, waitsForApp, type ConfigStatus } from '../api/configSync';
 import type { DevicePermissionApp } from '../api/deviceAppPermissions';
 import { classifyOutcome } from '../data/configOutcomes';
+import { isAgentPackage } from '../data/deviceApps';
 import { useDeviceAppPermissions } from './useDeviceAppPermissions';
 import { PermissionOverride, policyLabel } from './PermissionOverride';
 import { appOps, locationNotice, permissionAccess, type Permission } from './PermissionAccess';
@@ -137,8 +138,7 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
     scan.completedAt < Math.max(statusCurrent?.appliedAt ?? 0, completedApply ?? 0);
   const change = draft && draft.id === scan?.id ? draft : undefined;
   const editable = canEdit && (!!policy || denied);
-  const protectedApp = (pkg: string) =>
-    [data?.agent, 'com.mdmesh.agent', 'com.mdmesh.agent.debug', import.meta.env.VITE_AGENT_PACKAGE].includes(pkg);
+  const protectedApp = (pkg: string) => isAgentPackage(pkg, data?.agent);
 
   async function send(payload?: string) {
     setSending(true);

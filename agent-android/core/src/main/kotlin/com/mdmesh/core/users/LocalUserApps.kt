@@ -19,11 +19,13 @@ package com.mdmesh.core.users
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.os.UserManager
 import com.mdmesh.proto.AndroidUserApp
 import com.mdmesh.proto.AndroidUserApps
 import com.mdmesh.proto.ProtocolJson
 import kotlinx.serialization.encodeToString
+import java.security.MessageDigest
 
 /** Always use this process's own PackageManager. Launcher visibility is irrelevant to installed apps. */
 object LocalUserApps {
@@ -41,7 +43,7 @@ object LocalUserApps {
         val users = context.getSystemService(UserManager::class.java)
         check(users.isUserUnlocked)
         val pm = context.packageManager
-        val packages = pm.getInstalledPackages(0)
+        val packages = pm.getInstalledPackages(PackageManager.GET_SIGNING_CERTIFICATES)
         // The agent must be visible to itself, even when it is a system app. An empty PM reply isn't a scan.
         check(packages.any { it.packageName == context.packageName })
         val result = collect(packages) { pm.getApplicationLabel(it).toString() }
@@ -61,11 +63,23 @@ object LocalUserApps {
                 label = title.ifBlank { pkg.take(MAX_LABEL) },
                 versionName = info.versionName?.clean(MAX_VERSION)?.takeIf { it.isNotBlank() },
                 versionCode = info.longVersionCode.takeIf { it in 0..MAX_VERSION_CODE },
+                signerSha256 = signer(info),
+                firstInstallTime = info.firstInstallTime.takeIf { it > 0 },
             )
         }.take(MAX_APPS + 1).toList()
         check(apps.size <= MAX_APPS && apps.distinctBy { it.pkg }.size == apps.size)
         return AndroidUserApps(System.currentTimeMillis(), apps.sortedBy { it.pkg })
     }
+
+    /** Match the current signer set, independent of order. Never use a past rotated key as current. */
+    internal fun signer(info: PackageInfo): String? {
+        val signers = info.signingInfo?.apkContentsSigners?.takeIf { it.isNotEmpty() } ?: return null
+        val digests = signers.map { sha256(it.toByteArray()) }.sorted()
+        return digests.singleOrNull() ?: sha256(digests.joinToString("").encodeToByteArray())
+    }
+
+    internal fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     /** Bound every string by UTF-16 units, without emitting a split surrogate pair. */
     private fun String.clean(limit: Int): String = buildString {

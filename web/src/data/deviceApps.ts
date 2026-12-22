@@ -3,6 +3,10 @@
 import type { CommandHistoryItem } from '../api/commands';
 import type { AppInfo } from '../api/deviceApps';
 
+export function isAgentPackage(pkg: string, agent?: string) {
+  return [agent, 'com.mdmesh.agent', 'com.mdmesh.agent.debug', import.meta.env.VITE_AGENT_PACKAGE].includes(pkg);
+}
+
 export interface AppScan {
   apps: AppInfo[];
   /** The server's completion time of the scan command. */

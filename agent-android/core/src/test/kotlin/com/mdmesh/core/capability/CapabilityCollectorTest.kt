@@ -37,7 +37,11 @@ class CapabilityCollectorTest {
         var owner = false
         var system = true
         val collector = collector(androidUsersAvailable = { system }) { owner }
-        fun advertised() = DeviceAction.ANDROID_USERS_KEY in collector.collect("test").capabilities.device
+        fun advertised(): Boolean {
+            val keys = collector.collect("test").capabilities.device
+            assertEquals(DeviceAction.ANDROID_USERS_KEY in keys, DeviceAction.ANDROID_USER_APPS_KEY in keys)
+            return DeviceAction.ANDROID_USERS_KEY in keys
+        }
         assertFalse(advertised())
         owner = true
         assertTrue(advertised())

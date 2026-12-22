@@ -1,0 +1,35 @@
+{
+  "commands": [
+    {
+      "type": "users.apps.installExisting",
+      "payload": {
+        "serialNumber": 12,
+        "sourceSerialNumber": 0,
+        "packageName": "org.example.notes",
+        "versionCode": 42,
+        "signerSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "type": "users.apps.uninstall",
+      "payload": {
+        "serialNumber": 0,
+        "packageName": "org.example.notes",
+        "versionCode": 42,
+        "firstInstallTime": 1750000000000,
+        "signerSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "type": "users.apps.install",
+      "payload": {
+        "serialNumber": 12,
+        "packageName": "org.example.notes",
+        "versionCode": 43,
+        "confirmSharedUpdate": true,
+        "url": "https://mdm.example/apps/notes.apk",
+        "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    }
+  ]
+}

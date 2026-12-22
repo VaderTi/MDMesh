@@ -73,7 +73,10 @@ class UserAppReportsTest {
         reports.delivered(reports.collect(base))
         assertEquals(2, calls)
         now += 299_999
-        assertEquals(base, reports.collect(base))
+        val cached = reports.collect(base)
+        assertTrue(cached.users.first().canManageApps)
+        assertFalse(cached.users.last().canManageApps)
+        assertNull(cached.users.first().appInventory)
         now++
         assertNotNull(reports.collect(base).users.first().appInventory)
         assertEquals(3, calls)
@@ -93,7 +96,9 @@ class UserAppReportsTest {
         val afterUnlock = reports.collect(active)
         assertEquals(empty, afterUnlock.users.single().appInventory)
         reports.delivered(afterUnlock)
-        assertEquals(active, reports.collect(active))
+        val cached = reports.collect(active).users.single()
+        assertTrue(cached.canManageApps)
+        assertNull(cached.appInventory)
         val switched = active.copy(users = listOf(active.users.single().copy(lastActivityAt = now)))
         assertEquals(empty, reports.collect(switched).users.single().appInventory)
     }
@@ -115,6 +120,21 @@ class UserAppReportsTest {
         val tooBig = big.copy(apps = big.apps.map { it.copy(versionName = "語".repeat(120)) })
         val over = UserAppReports({ 1 }) { tooBig }
         assertEquals(users, over.collect(users))
+    }
+
+    @Test fun `prioritizes the target and refreshes other users after APK writes`() = runTest {
+        val rows = base.copy(users = base.users.map { it.copy(sessionState = "background") })
+        val scanned = mutableListOf<Long>()
+        val reports = UserAppReports({ 1L }) { scanned += it; empty }
+        reports.delivered(reports.collect(rows))
+        scanned.clear()
+        reports.invalidate(12, all = false)
+        reports.delivered(reports.collect(rows))
+        assertEquals(listOf(12L), scanned)
+        scanned.clear()
+        reports.invalidate(12, all = true)
+        reports.collect(rows)
+        assertEquals(listOf(12L, 0L), scanned)
     }
 
     @Test fun `concurrent probes cannot scan one user twice and refusal is isolated`() = runTest {

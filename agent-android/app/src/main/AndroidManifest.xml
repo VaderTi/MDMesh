@@ -214,6 +214,10 @@
             android:name=".service.UserAppInventoryService"
             android:exported="false"
             android:permission="android.permission.BIND_DEVICE_ADMIN" />
+        <service
+            android:name=".service.UserAppOperationService"
+            android:exported="false"
+            android:permission="android.permission.BIND_DEVICE_ADMIN" />
 
         <!-- PackageInstaller commit results land here (explicit, non-exported). -->
         <receiver

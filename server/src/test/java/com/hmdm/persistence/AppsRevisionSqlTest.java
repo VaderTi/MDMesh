@@ -40,7 +40,9 @@ public class AppsRevisionSqlTest {
     @Test
     public void theHistoryIsTheDevicesOwnAppCommands() {
         String where = Fakes.whereOf(Fakes.sqlOf(AgentCommandMapper.class, "listLatestAppCommands"));
-        assertTrue(where, where.contains("where devicenumber = #{devicenumber} and type in ('app.install','app.uninstall')"));
+        assertTrue(where, where.contains("where devicenumber = #{devicenumber} and (type in ('app.install','app.uninstall')"));
+        assertTrue(where, where.contains("type = 'users.apps.uninstall' and androiduserapproved and status = 'done'"));
+        assertTrue(where, where.contains("(payload::json -> 'serialnumber')::text = '0' else false end)"));
         assertTrue(where, where.contains("order by id desc limit #{limit}"));
     }
 

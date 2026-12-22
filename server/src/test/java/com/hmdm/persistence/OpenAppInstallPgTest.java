@@ -128,6 +128,29 @@ public class OpenAppInstallPgTest {
     }
 
     @Test
+    public void scopedRemovalConflictsWithRolloutUserDeletionAndLegacyCommands() throws Exception {
+        devices("oi-scoped");
+        AgentCommandDAO commands = DB.get(AgentCommandDAO.class);
+        AgentCommand scoped = command("oi-scoped", "{\"packageName\":\"com.example.pos\",\"serialNumber\":12}");
+        scoped.setType("users.apps.uninstall");
+        scoped.setAndroidUserApproved(true);
+        assertTrue(commands.insertAppChange(scoped));
+        assertFalse(commands.insertNewestInstall(command("oi-scoped", install("com.example.pos", 2))));
+        assertFalse(DB.get(RolloutDAO.class).insertIfNotInFlight(command("oi-scoped", install("com.example.pos", 3))));
+        AgentCommand legacy = command("oi-scoped", "{\"packageName\":\"com.example.pos\"}");
+        legacy.setType("app.uninstall");
+        assertFalse(commands.insertAppChange(legacy));
+        try {
+            row("oi-scoped", "users.remove", "{\"serialNumber\":12}", "pending");
+            fail("user deletion and a user app change must not both be open");
+        } catch (SQLException e) {
+            assertEquals("23505", e.getSQLState());
+        }
+        assertEquals("pending|-", status(scoped.getId()));
+        assertTrue(commands.insertNewestInstall(command("oi-scoped", install("com.example.maps", 1))));
+    }
+
+    @Test
     public void aNewerInstallFromTheConsoleReplacesTheOpenOne() throws Exception {
         devices("oi-3");
         int open = row("oi-3", "app.install", install("com.example.pos", 1), "delivered");

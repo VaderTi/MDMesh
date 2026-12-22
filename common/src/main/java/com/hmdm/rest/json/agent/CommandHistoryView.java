@@ -28,8 +28,9 @@ public class CommandHistoryView {
     private Long createdAt;
     private Long deliveredAt;
     private Long completedAt;
-    /** The package an {@code app.install}/{@code app.uninstall} targets; null for every other type. */
+    /** The package an app operation targets. */
     private String subject;
+    private Integer serialNumber;
     /** Who created it ({@link Actor}): {@code user}, {@code support} or {@code server}; absent on rows from before
      *  0.7.0. Logins only when {@code showLogins}; {@code support} reads as {@code user} without them. */
     private String origin;
@@ -51,6 +52,7 @@ public class CommandHistoryView {
         v.setDeliveredAt(c.getDeliveredAt());
         v.setCompletedAt(c.getCompletedAt());
         v.setSubject(subjectOf(c.getType(), c.getPayload()));
+        if (CommandPayloads.userAppCommand(c.getType())) v.setSerialNumber(CommandPayloads.serialOf(c.getPayload()));
         if (c.isConfigured()) v.setConfigured(true);
         boolean support = Actor.SUPPORT.equals(c.getOrigin());
         v.setOrigin(support && !showLogins ? Actor.USER : c.getOrigin());
@@ -69,12 +71,12 @@ public class CommandHistoryView {
     }
 
     /**
-     * The history label for a command: its target package for {@code app.install}/{@code app.uninstall}
+     * The history label for a command: its target package for install or uninstall commands
      * (exact type match — command types are exact strings across the protocol), null for every other type.
      * Never throws; the payload parsing rules live in {@link CommandPayloads#packageNameOf}.
      */
     public static String subjectOf(String type, String payloadJson) {
-        if (!"app.install".equals(type) && !"app.uninstall".equals(type)) return null;
+        if (!"app.install".equals(type) && !"app.uninstall".equals(type) && !CommandPayloads.userAppCommand(type)) return null;
         return CommandPayloads.packageNameOf(payloadJson);
     }
 }

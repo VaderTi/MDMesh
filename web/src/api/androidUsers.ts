@@ -11,14 +11,20 @@ export interface AndroidUser {
   sessionState: 'foreground' | 'background' | 'stopped' | 'unknown';
   lastActivityAt?: number;
   canRemove: boolean;
+  canManageApps?: boolean;
   appCount?: number;
   appsCollectedAt?: number;
+}
+
+export interface AndroidUserApp extends AppInfo {
+  signerSha256?: string;
+  firstInstallTime?: number;
 }
 
 export interface AndroidUserApps {
   serialNumber: number;
   collectedAt: number;
-  apps: AppInfo[];
+  apps: AndroidUserApp[];
 }
 
 export interface AndroidUsers {
@@ -36,6 +42,17 @@ export const getAndroidUsers = (number: string, signal: AbortSignal) =>
 
 export const getAndroidUserApps = (number: string, serial: number, signal: AbortSignal) =>
   apiClient.get<AndroidUserApps>(`${endpoint(number)}/${serial}/apps`, signal);
+
+type AppChange = { packageName: string; versionCode: number } & (
+  | { action: 'installExisting'; sourceSerialNumber: number; signerSha256: string }
+  | { action: 'install'; applicationId: number; versionId: number; confirmSharedUpdate: true }
+  | { action: 'uninstall'; firstInstallTime: number; signerSha256: string }
+);
+
+export const changeAndroidUserApp = (number: string, serial: number, { action, ...params }: AppChange) =>
+  apiClient.post<CommandHistoryItem>(`${endpoint(number)}/${serial}/apps/${action}`, {
+    confirmSerialNumber: serial, ...params,
+  });
 
 export const androidUserAccessDenied = (error: unknown) =>
   error instanceof ApiError && (error.message === 'error.permission.denied' || [401, 403].includes(error.httpStatus));
@@ -61,6 +78,15 @@ const errors: Record<string, MessageDescriptor> = defineMessages({
   },
   'error.agent.androidUsers.unsafe': {
     id: 'device.users.unsafe', defaultMessage: 'Android cannot safely remove this user. Return to Owner, sync and check the serial number.',
+  },
+  'error.agent.androidUsers.appChanged': {
+    id: 'device.users.apps.changed', defaultMessage: 'The app or its installation has changed. Check the latest app reports and try again.',
+  },
+  'error.agent.androidUsers.appProtected': {
+    id: 'device.users.apps.protected', defaultMessage: 'This app is protected or managed by policy. Check the device configuration.',
+  },
+  'error.agent.androidUsers.appVersion': {
+    id: 'device.users.apps.invalidVersion', defaultMessage: 'This version cannot be installed. Check the version code, CPU architecture and APK checksums in the library.',
   },
 });
 

@@ -13,6 +13,25 @@ public final class CommandPayloads {
 
     private CommandPayloads() {}
 
+    public static final String USER_INSTALL = "users.apps.install";
+    public static final String USER_EXISTING = "users.apps.installExisting";
+    public static final String USER_UNINSTALL = "users.apps.uninstall";
+
+    public static boolean userAppCommand(String type) {
+        return USER_INSTALL.equals(type) || USER_EXISTING.equals(type) || USER_UNINSTALL.equals(type);
+    }
+
+    /** A history row must never expose an arbitrary payload, including library URLs. */
+    public static Integer serialOf(String payloadJson) {
+        try {
+            JsonNode serial = MAPPER.readTree(payloadJson).path("serialNumber");
+            return serial.isIntegralNumber() && serial.canConvertToInt() && serial.intValue() >= 0
+                    ? serial.intValue() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /**
      * The payload's top-level {@code packageName} exactly as the agent receives it (NOT trimmed: the agent does
      * not trim either, so {@code " com.a "} and {@code "com.a"} are different targets), or null when the payload

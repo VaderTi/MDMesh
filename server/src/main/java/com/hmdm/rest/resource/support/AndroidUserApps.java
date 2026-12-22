@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 /** Only whole, bounded lists replace the last successful scan. An explicitly empty list is meaningful. */
 public final class AndroidUserApps {
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9_.]*");
+    private static final Pattern SIGNER = Pattern.compile("[a-f0-9]{64}");
     private static final int MAX_APPS = 1024;
     private static final int MAX_BYTES = 512 * 1024;
     private static final long MAX_VERSION = 9007199254740991L;
@@ -56,6 +57,12 @@ public final class AndroidUserApps {
             if (pkg == null || !PACKAGE.matcher(pkg).matches() || !seen.add(pkg)
                     || label == null || label.isEmpty() || app.path("system").asBoolean(false)) return null;
             ObjectNode row = accepted.addObject().put("pkg", pkg).put("label", label);
+            if (SIGNER.matcher(app.path("signerSha256").asText("")).matches()) {
+                row.put("signerSha256", app.get("signerSha256").textValue());
+            }
+            if (AndroidUsers.timestamp(app.path("firstInstallTime"))) {
+                row.put("firstInstallTime", app.get("firstInstallTime").longValue());
+            }
             if (app.hasNonNull("versionName")) {
                 String name = AndroidUsers.printable(app.get("versionName"), 128);
                 if (name == null) return null;

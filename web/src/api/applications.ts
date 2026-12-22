@@ -39,6 +39,8 @@ export interface ApplicationVersion {
   version?: string;
   versionCode?: number;
   url?: string;
+  urlArmeabi?: string;
+  urlArm64?: string;
   apkHash?: string;
   arch?: string | null;
   /** Split-bundle parts as a raw JSON string `[{url,sha256,name}]`; present only for bundle versions. */

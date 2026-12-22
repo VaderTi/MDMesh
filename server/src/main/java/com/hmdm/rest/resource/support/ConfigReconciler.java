@@ -88,13 +88,23 @@ public class ConfigReconciler {
 
     /** Read after any concurrent edit commits and hold the registration lock through the pending command update. */
     public AgentCommand withDeliveryPolicy(Device device, Function<DesiredConfig, AgentCommand> claim) {
+        return withAppPolicy(device, (current, policy, apps) -> claim.apply(policy));
+    }
+
+    @FunctionalInterface
+    public interface AppPolicyAction<T> {
+        T apply(Device current, DesiredConfig policy, List<Application> apps);
+    }
+
+    /** A package operation needs the configuration's exact Install pins as well as the policy document. */
+    public <T> T withAppPolicy(Device device, AppPolicyAction<T> action) {
         return unsecureDAO.withLockedPolicy(device.getNumber(), current -> {
             if (current == null || !current.getId().equals(device.getId())) {
                 throw new DeviceGoneException(device.getNumber(), null);
             }
-            if (current.getConfigurationId() == null) return claim.apply(null);
+            if (current.getConfigurationId() == null) return action.apply(current, null, Collections.emptyList());
             Snapshot s = snapshot(current);
-            return s == null ? null : claim.apply(prepare(s).forDevice(s.overrides));
+            return s == null ? null : action.apply(current, prepare(s).forDevice(s.overrides), s.apps);
         });
     }
 

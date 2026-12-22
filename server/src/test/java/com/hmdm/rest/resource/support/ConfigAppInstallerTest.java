@@ -91,7 +91,9 @@ public class ConfigAppInstallerTest {
             return s;
         }
         @Override public void insert(AgentCommand command) { inserted.add(command); }
+        boolean conflict;
         @Override public boolean insertNewestInstall(AgentCommand command) {
+            if (conflict) return false;
             inserted.add(command);
             newest.add(command);
             return true;
@@ -149,6 +151,15 @@ public class ConfigAppInstallerTest {
 
     private JsonNode payload(int i) throws Exception {
         return M.readTree(commands.inserted.get(i).getPayload());
+    }
+
+    @Test
+    public void aConflictingUserAppChangeIsNotCountedAsAnInstall() {
+        commands.conflict = true;
+        configApp(10, "com.a", "http://mdm.lan:8080/files/a.apk", null);
+        ConfigAppInstaller.Queued result = installer.enqueueConfigApps(device);
+        assertEquals(0, result.getQueued());
+        assertEquals(1, result.getFailed());
     }
 
     @Test

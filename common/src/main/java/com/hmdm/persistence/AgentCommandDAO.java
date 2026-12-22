@@ -57,6 +57,17 @@ public class AgentCommandDAO {
         DeviceGoneException.guard(command.getDeviceNumber(), () -> mapper.insert(command));
     }
 
+    /** The install and user-operation indexes guard rollouts, configuration installs and users.remove too. */
+    @Transactional
+    public boolean insertAppChange(AgentCommand command) {
+        if (mapper.lockAppChanges(command.getDeviceNumber()) == null) {
+            throw new DeviceGoneException(command.getDeviceNumber(), null);
+        }
+        if (mapper.appChangePending(command)) return false;
+        insert(command);
+        return true;
+    }
+
     /** The reason an open app.install ends with when a newer install of the same app replaces it. */
     public static final String SUPERSEDED_INSTALL = "superseded by a newer install of this app";
     static final Set<String> ONE_OPEN_INSTALL = Collections.singleton("agentcommand_one_open_app_install");
@@ -249,7 +260,7 @@ public class AgentCommandDAO {
 
     public static boolean androidUserCommandBusy(RuntimeException error) {
         return SqlErrors.violates(error, SqlErrors.UNIQUE_VIOLATION,
-                Collections.singleton("agentcommand_one_open_android_user"));
+                Set.of("agentcommand_one_open_android_user", "agentcommand_one_open_app_install"));
     }
 
     /** Baseline the agent version for config resync (see ConfigReconciler). */

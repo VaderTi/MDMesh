@@ -11,6 +11,7 @@ import com.mdmesh.agent.BuildConfig
 import com.mdmesh.agent.UserSetupState
 import com.mdmesh.agent.admin.AdminReceiver
 import com.mdmesh.agent.service.UserAppClient
+import com.mdmesh.agent.service.UserAppRouter
 import com.mdmesh.core.capability.CapabilityCollector
 import com.mdmesh.core.capability.CapabilityDetails
 import com.mdmesh.core.capability.AgentIdentity
@@ -83,7 +84,9 @@ import com.mdmesh.core.telemetry.TelemetryAssembler
 import com.mdmesh.core.telemetry.TelemetrySource
 import com.mdmesh.core.users.AndroidUserCommands
 import com.mdmesh.core.users.AndroidUsers
+import com.mdmesh.core.users.UserAppCommands
 import com.mdmesh.core.users.UserAppReports
+import com.mdmesh.core.users.UserAppScanner
 import com.mdmesh.proto.AppManagement
 import com.mdmesh.proto.DeviceAction
 import com.mdmesh.proto.EventType
@@ -123,6 +126,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import dagger.multibindings.ElementsIntoSet
 import dagger.multibindings.IntoSet
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -309,15 +313,24 @@ object AgentModule {
         dynamic: DynamicStateCollector,
         security: SecurityCollector,
         androidUsers: AndroidUsers,
-        @ApplicationContext context: Context,
+        userApps: UserAppReports,
     ): TelemetrySource = TelemetryAssembler(
         hardware = { deviceInfo.collect() },
         identity = { identity.collect() },
         dynamic = { dynamic.collect() },
         security = { security.collect() },
         androidUsers = androidUsers::snapshot,
-        userApps = UserAppReports(scan = UserAppClient(context)::scan),
+        userApps = userApps,
     )
+
+    @Provides
+    @Singleton
+    fun provideUserAppScanner(@ApplicationContext context: Context): UserAppScanner =
+        UserAppScanner(UserAppClient(context)::scan)
+
+    @Provides
+    @Singleton
+    fun provideUserAppReports(scanner: UserAppScanner): UserAppReports = UserAppReports(scan = scanner::scan)
 
     @Provides
     @Singleton
@@ -346,6 +359,16 @@ object AgentModule {
     @IntoSet
     fun provideRemoveUserHandler(commands: AndroidUserCommands): CommandHandler =
         commands.handler(DeviceAction.USERS_REMOVE)
+
+    @Provides
+    @ElementsIntoSet
+    fun provideUserAppHandlers(
+        @ApplicationContext context: Context,
+        commands: UserAppCommands,
+    ): Set<CommandHandler> {
+        val router = UserAppRouter(context, commands)
+        return UserAppCommands.TYPES.mapTo(mutableSetOf()) { commands.handler(it, router::route) }
+    }
 
     @Provides
     @IntoSet

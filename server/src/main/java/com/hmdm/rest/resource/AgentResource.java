@@ -33,6 +33,8 @@ import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.rest.resource.support.PermissionReports;
 import com.hmdm.rest.resource.support.AndroidUsers;
 import com.hmdm.rest.resource.support.AndroidUserApps;
+import com.hmdm.rest.resource.support.UserAppOperations;
+import com.hmdm.util.CommandPayloads;
 import com.hmdm.util.AgentCapabilityTokens;
 import com.hmdm.util.ConfigReconcileDecision;
 import com.hmdm.util.CryptoUtil;
@@ -641,6 +643,34 @@ public class AgentResource {
         }
         List<com.hmdm.rest.json.agent.AgentCommand> commands = new ArrayList<>();
         for (AgentCommand stored : pending) {
+            if (UserAppOperations.misdirected(stored.getType(), stored.getPayload(), stored.getRequiresCapability())) {
+                refuse(deviceNumber, stored, "A user-targeted change requires the Users action", now);
+                continue;
+            }
+            if (CommandPayloads.userAppCommand(stored.getType())) {
+                try {
+                    ObjectNode payload = capsJson != null && deviceTokens.contains(UserAppOperations.CAPABILITY)
+                            ? UserAppOperations.delivery(stored, androidUsers, now, id -> commandDAO.userApps(device.getId(), id))
+                            : null;
+                    if (payload == null || pending.stream().anyMatch(c -> WIPE_COMMAND.equals(c.getType()))) {
+                        refuse(deviceNumber, stored, "User app command expired, inaccessible or changed. Refresh Users.", now);
+                        continue;
+                    }
+                    AgentCommand claimed = configReconciler.withAppPolicy(device, (current, policy, apps) -> {
+                        if (current.getWipedAt() != null || !UserAppOperations.allowed(stored.getType(), payload, policy, apps)) {
+                            refuse(stored.getDeviceNumber(), stored, "User app change conflicts with device policy", now);
+                            return null;
+                        }
+                        return commandDAO.claimCheckedForDelivery(stored, now, stored.getPayload());
+                    });
+                    if (claimed != null) commands.add(toWire(claimed));
+                } catch (DeviceGoneException e) {
+                    throw e;
+                } catch (RuntimeException e) {
+                    logger.warn("User app command {} held back: {}", stored.getId(), e.getClass().getSimpleName());
+                }
+                continue;
+            }
             if (AndroidUsers.command(stored.getType())) {
                 if (!AndroidUsers.deliverable(stored, androidUsers, now)) {
                     refuse(deviceNumber, stored, "User command expired or no longer safe for this inventory", now);
@@ -998,7 +1028,7 @@ public class AgentResource {
         wire.setCommandId(stored.getId() == null ? null : String.valueOf(stored.getId()));
         wire.setType(stored.getType());
         wire.setRequiresCapability(stored.getRequiresCapability());
-        if (AndroidUsers.command(stored.getType())) {
+        if (AndroidUsers.command(stored.getType()) || CommandPayloads.userAppCommand(stored.getType())) {
             wire.setIssuedAt(java.time.Instant.ofEpochMilli(stored.getCreatedAt()).toString());
             wire.setTtlSeconds(AndroidUsers.TTL_SECONDS);
         } else if (stored.getCreatedAt() != null) {

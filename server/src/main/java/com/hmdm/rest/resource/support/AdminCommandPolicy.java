@@ -63,7 +63,7 @@ public final class AdminCommandPolicy {
     public static boolean isServerOwned(String type) {
         String normalized = normalize(type);
         return DesiredConfigBuilder.COMMAND_TYPE.toLowerCase(Locale.ROOT).equals(normalized)
-                || AndroidUsers.command(normalized);
+                || AndroidUsers.command(normalized) || normalized.startsWith("users.apps.");
     }
 
     private static String normalize(String type) {

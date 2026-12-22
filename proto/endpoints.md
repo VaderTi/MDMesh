@@ -190,6 +190,35 @@ The existing Android users GET adds optional `appCount` and `appsCollectedAt` to
 `serialNumber`, `collectedAt` and `apps`. Missing reports return `error.agent.androidUsers.unavailable`.
 These reads do not wake the device or start any user.
 
+### Per-user app changes
+
+From 1.24 a complete roster can mark a user `canManageApps` after a successful scan in this session.
+Absence means false. Each app can carry `firstInstallTime` (epoch ms) and `signerSha256` (lowercase
+SHA-256 of the current certificate, or SHA-256 of the concatenated sorted hex digests for multiple signers).
+Stored reports survive session end. The admin checks availability separately from the last saved count.
+
+With device edit permission, POST to
+`/private/agent/v1/devices/{number}/android-users/{serial}/apps/{action}`. Include `confirmSerialNumber`
+equal to the target, including zero for Owner. The response is a command history item.
+
+| Action | Additional request fields |
+|---|---|
+| `installExisting` | `sourceSerialNumber`, `packageName`, `versionCode`, `signerSha256` from another managed user's report |
+| `install` | `applicationId`, `versionId`, `packageName`, `versionCode`, `confirmSharedUpdate: true`. Requires library access. |
+| `uninstall` | `packageName`, `versionCode`, `signerSha256`, `firstInstallTime` from the target report |
+
+These are the only administrative routes that queue the [three user app commands](vectors/user-app-commands.json).
+The server supplies the certificate digest or constructs the APK payload from the permitted version.
+For splits, replace `url` and `sha256` with `parts`, an array of 1–128 objects containing those two fields.
+Every file requires its own SHA-256. The receiving agent must advertise `device.androidUserApps`.
+The 900-second TTL limits when an operation can start. Serialize with user creation and deletion, and with
+conflicting package changes. Never translate to legacy `app.install` or `app.uninstall`.
+
+Owner checks the source package live or stages the APKs and routes the operation by serial. The local
+administrator checks its identity and Android restrictions again before acting. An interrupted operation
+may report an unknown outcome. Re-read the inventory before issuing a new command. A library install
+invalidates scans across users because the APK is shared. Other operations prioritize the target scan.
+
 ### Permission results after installation
 
 From protocol 1.21, `deferred: app not installed` in a `config.apply` result leaves the rule active without

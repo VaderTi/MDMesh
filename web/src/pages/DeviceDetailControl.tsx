@@ -907,7 +907,7 @@ export function CommandsCard({
       header: 'Command',
       className: 'v2-device-cmds__cmd',
       cell: (c) => {
-        const detail = commandDetail(c);
+        const detail = commandDetail(c, intl);
         return (
           <>
             <span className="v2-device-cmds__name" title={c.type}>

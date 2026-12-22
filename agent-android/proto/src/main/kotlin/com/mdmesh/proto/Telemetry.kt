@@ -31,6 +31,8 @@ data class AndroidUser(
     val canRemove: Boolean,
     /** A complete local scan only. Absence preserves any previous successful scan for this serial. */
     val appInventory: AndroidUserApps? = null,
+    /** A recent scan in this session reached the local administrator. Rechecked at execution. */
+    val canManageApps: Boolean = false,
 )
 
 @Serializable
@@ -45,6 +47,8 @@ data class AndroidUserApp(
     val label: String,
     val versionName: String? = null,
     val versionCode: Long? = null,
+    val signerSha256: String? = null,
+    val firstInstallTime: Long? = null,
 )
 
 @Serializable

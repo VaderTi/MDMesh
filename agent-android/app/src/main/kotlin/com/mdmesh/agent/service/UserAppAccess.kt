@@ -28,7 +28,7 @@ import java.security.MessageDigest
 import java.util.Base64
 
 /** Only the local DPC may join the device's affiliation. No enrollment credentials cross the user boundary. */
-internal class UserAppAccess(context: Context) {
+internal class UserAppAccess(val context: Context) {
     val admin = AdminReceiver.componentName(context)
     val dpm = context.getSystemService(DevicePolicyManager::class.java)
     private val users = context.getSystemService(UserManager::class.java)

@@ -8,6 +8,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.rest.resource.support.AndroidUsers;
 import com.hmdm.rest.resource.support.AndroidUserApps;
+import com.hmdm.rest.resource.support.UserAppOperations;
+import com.hmdm.util.CommandPayloads;
+import com.hmdm.persistence.ApplicationDAO;
 
 import com.hmdm.persistence.DeviceGoneException;
 import com.hmdm.persistence.AgentCommandDAO;
@@ -97,6 +100,7 @@ public class AgentAdminResource {
     private ConfigReconciler configReconciler;
     private InstallHashes installHashes;
     private KioskCommandImages kioskImages;
+    @Inject private ApplicationDAO applicationDAO;
 
     /**
      * <p>A constructor required by Swagger.</p>
@@ -331,7 +335,7 @@ public class AgentAdminResource {
 
         final String payload;
         try {
-            payload = payloadToQueue(type, body.getPayload(), customerId.get());
+            payload = payloadToQueue(type, body.getPayload(), body.getRequiresCapability(), customerId.get());
         } catch (CommandRejectedException e) {
             return e.response;
         }
@@ -351,6 +355,7 @@ public class AgentAdminResource {
             return deviceGone(deviceId, "queue command");
         }
         if (command == null) {
+            if ("app.uninstall".equals(type)) return Response.ERROR(AndroidUsers.BUSY);
             logger.info("Agent command {} for device {} not queued: another install of the app (a check-in, a rollout or "
                     + "another console install) was queued at the same moment", type, deviceId);
             return Response.ERROR(INSTALL_QUEUED_MEANWHILE);
@@ -387,7 +392,10 @@ public class AgentAdminResource {
      * is checked ({@link com.hmdm.util.KioskExitPin#enterCommandProblem}). Single and bulk commands both come through
      * here.
      */
-    private String payloadToQueue(String type, String payload, int customerId) throws CommandRejectedException {
+    private String payloadToQueue(String type, String payload, String capability, int customerId) throws CommandRejectedException {
+        if (UserAppOperations.misdirected(type, payload, capability)) {
+            throw new CommandRejectedException(Response.ERROR(AdminCommandPolicy.SERVER_OWNED));
+        }
         // A kiosk PIN sent by the client follows the configurations' rule. The configured kiosk's PIN is never sent:
         // the payload asks for it, and forDevice fills it in from each device's own configuration.
         String pinProblem = com.hmdm.util.KioskExitPin.enterCommandProblem(type, payload);
@@ -454,13 +462,16 @@ public class AgentAdminResource {
         command.setRequiresCapability(requiresCapability);
         command.setStatus("pending");
         command.setCreatedAt(System.currentTimeMillis());
-        if (!InstallIntegrity.INSTALL_TYPE.equals(type)) {
+        if (CommandPayloads.userAppCommand(type) || "app.uninstall".equals(type)) {
+            if (!commandDAO.insertAppChange(command)) return null;
+        } else if (!InstallIntegrity.INSTALL_TYPE.equals(type)) {
             commandDAO.insert(command);
         } else if (!commandDAO.insertNewestInstall(command)) {
             return null;
         }
         // Best effort: without a live connection it gets the command at its next check-in.
-        wakeHub.wake(device.getNumber(), "commands");
+        // A user app change holds the policy lock through the insert. Wake only after that transaction commits.
+        if (!CommandPayloads.userAppCommand(type)) wakeHub.wake(device.getNumber(), "commands");
         return command;
     }
 
@@ -500,7 +511,7 @@ public class AgentAdminResource {
         // Hashed once for the whole fan-out: every device verifies the same bytes.
         final String payload;
         try {
-            payload = payloadToQueue(type, req.getCommand().getPayload(), customerId.get());
+            payload = payloadToQueue(type, req.getCommand().getPayload(), req.getCommand().getRequiresCapability(), customerId.get());
         } catch (CommandRejectedException e) {
             return e.response;
         }
@@ -717,6 +728,69 @@ public class AgentAdminResource {
     }
 
     @POST
+    @Path("/devices/{deviceId}/android-users/{serial:[0-9]+}/apps/{action:installExisting|install|uninstall}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response changeAndroidUserApp(@PathParam("deviceId") String number, @PathParam("serial") int serial,
+                                         @PathParam("action") String action, JsonNode body) {
+        if (!canEditDevices("manage Android user applications")) return Response.PERMISSION_DENIED();
+        String type = "users.apps." + action;
+        if (CommandPayloads.USER_INSTALL.equals(type) && !SecurityContext.get().hasPermission("applications")) {
+            return Response.PERMISSION_DENIED();
+        }
+        if (serial < 0 || !CommandPayloads.userAppCommand(type) || body == null || !body.isObject()
+                || AndroidUsers.serial(body.get("confirmSerialNumber")) != serial) return Response.ERROR(AndroidUsers.INVALID);
+        return withAndroidDevice(number, device -> queueUserApp(device, serial, type, body));
+    }
+
+    private Response queueUserApp(Device device, int serial, String type, JsonNode body) {
+        String number = device.getNumber();
+        if (AdminCommandPolicy.refusalFor(device) != null) return Response.ERROR(AdminCommandPolicy.WIPED);
+        if (!UserAppOperations.available(userRoster(device, true), serial, type, body)) return Response.ERROR(AndroidUsers.UNAVAILABLE);
+        try {
+            ObjectNode payload;
+            if (CommandPayloads.USER_INSTALL.equals(type)) {
+                try {
+                    payload = UserAppOperations.fromLibrary(device, serial, body, applicationDAO, configAppInstaller);
+                } catch (IllegalArgumentException | InstallIntegrity.LookupFailedException e) {
+                    return Response.ERROR(UserAppOperations.VERSION);
+                }
+                if (payload == null) return Response.ERROR(UserAppOperations.VERSION);
+            } else {
+                payload = UserAppOperations.fromInventory(type, serial, body, id -> commandDAO.userApps(device.getId(), id));
+                if (payload == null) return Response.ERROR(UserAppOperations.CHANGED);
+            }
+            Response response = configReconciler.withAppPolicy(device, (current, policy, apps) -> {
+                if (AdminCommandPolicy.refusalFor(current) != null) return Response.ERROR(AdminCommandPolicy.WIPED);
+                if (!UserAppOperations.allowed(type, payload, policy, apps)) return Response.ERROR(UserAppOperations.PROTECTED);
+                AgentCommand queued = enqueue(device, type, payload.toString(), UserAppOperations.CAPABILITY, false, true);
+                return queued == null ? Response.ERROR(AndroidUsers.BUSY)
+                        : Response.OK(CommandHistoryView.from(queued, Actor.loginsVisible()));
+            });
+            if (response == null) return Response.ERROR(AndroidUsers.UNAVAILABLE);
+            if (response.getStatus() == Response.ResponseStatus.OK) wakeHub.wake(number, "commands");
+            return response;
+        } catch (com.hmdm.security.SecurityException e) {
+            return Response.PERMISSION_DENIED();
+        } catch (DeviceGoneException e) {
+            return deviceGone(number, "manage Android user applications");
+        } catch (RuntimeException e) {
+            if (AgentCommandDAO.androidUserCommandBusy(e)) return Response.ERROR(AndroidUsers.BUSY);
+            throw e;
+        }
+    }
+
+    private ObjectNode userRoster(Device device, boolean available) {
+        boolean supported = available && reportsCapability(device, AndroidUsers.CAPABILITY);
+        ObjectNode view = AndroidUsers.view(commandDAO.getState(device.getNumber()), supported, System.currentTimeMillis());
+        if (!view.path("canManage").booleanValue() || !reportsCapability(device, UserAppOperations.CAPABILITY)
+                || !SecurityContext.get().hasPermission("edit_devices")) {
+            for (JsonNode user : view.path("users")) ((ObjectNode) user).remove("canManageApps");
+        }
+        return view;
+    }
+
+    @POST
     @Path("/devices/{deviceId}/android-users/{action:create|remove|rename}")
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
@@ -739,8 +813,7 @@ public class AgentAdminResource {
         String refused = AdminCommandPolicy.refusalFor(device);
         if (action != null && refused != null) return Response.ERROR(refused);
         long now = System.currentTimeMillis();
-        boolean supported = refused == null && reportsCapability(device, AndroidUsers.CAPABILITY);
-        ObjectNode view = AndroidUsers.view(commandDAO.getState(number), supported, now);
+        ObjectNode view = userRoster(device, refused == null);
         if (action == null) {
             if (view.path("users").size() > 0) AndroidUserApps.addCounts(view, commandDAO.userAppCounts(device.getId()));
             return Response.OK(view);

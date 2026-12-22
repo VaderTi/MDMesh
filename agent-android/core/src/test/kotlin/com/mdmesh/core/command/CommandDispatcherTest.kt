@@ -10,6 +10,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -30,6 +32,20 @@ class CommandDispatcherTest {
     private class EchoHandler(override val type: String) : CommandHandler {
         override suspend fun handle(command: CommandEnvelope): CommandResult =
             CommandResults.done(command)
+    }
+
+    @Test
+    fun `legacy app commands with user targeting cannot fall through to Owner`() = runTest {
+        for (type in listOf("app.install", "app.uninstall")) {
+            val dispatcher = CommandDispatcher(listOf(EchoHandler(type)))
+            for (field in listOf("serialNumber", "sourceSerialNumber", "confirmSerialNumber")) {
+                val command = envelope(type).copy(payload = JsonObject(mapOf(field to JsonPrimitive(12))))
+                assertEquals(CommandStatus.FAILED, dispatcher.dispatch(command).status)
+            }
+            val scoped = envelope(type).copy(requiresCapability = "device.androidUserApps")
+            assertEquals(CommandStatus.FAILED, dispatcher.dispatch(scoped).status)
+            assertEquals(CommandStatus.DONE, dispatcher.dispatch(envelope(type)).status)
+        }
     }
 
     @Test

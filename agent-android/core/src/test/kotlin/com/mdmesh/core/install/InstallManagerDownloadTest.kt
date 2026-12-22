@@ -85,6 +85,27 @@ class InstallManagerDownloadTest {
         InstallRequest(url = "http://lan/app.apk", packageName = "com.example.absent", sha256 = sha256)
 
     @Test
+    fun `user app delivery retains verified splits until the target returns and releases them on failure`() =
+        runBlocking {
+            val installer = manager { chain -> respond(chain, 200, apk) }
+            val part = ApkPart("http://lan/base.apk", sha256 = sha)
+            val split = part.copy(url = "http://lan/split.apk")
+            val bundle = request().copy(parts = listOf(part, split))
+            val sent = installer.withVerifiedApks(bundle, { error(it) }) { files ->
+                assertEquals(2, files.size)
+                assertEquals(files.toSet(), leftovers().toSet())
+                assertTrue(files.all { it.readBytes().contentEquals(apk) })
+                "target unavailable"
+            }
+            assertEquals("target unavailable", sent)
+            assertTrue(leftovers().isEmpty())
+            val corrupt = bundle.copy(parts = listOf(part, split.copy(sha256 = "f".repeat(64))))
+            val failure = installer.withVerifiedApks(corrupt, { it }) { error("must not dispatch") }
+            assertTrue(failure.contains("checksum mismatch"))
+            assertTrue(leftovers().isEmpty())
+        }
+
+    @Test
     fun `an install cancelled mid-download releases its file`() = runBlocking {
         val entered = CountDownLatch(1)
         val proceed = CountDownLatch(1)

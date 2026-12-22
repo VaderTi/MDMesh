@@ -84,6 +84,9 @@ public final class AndroidUsers {
             ObjectNode entry = entries.addObject().put("serialNumber", serial).put("type", type)
                     .put("sessionState", session).put("canRemove", serial > 0 && !current
                             && user.path("canRemove").isBoolean() && user.get("canRemove").booleanValue());
+            if (user.path("canManageApps").booleanValue() && !"stopped".equals(session)) {
+                entry.put("canManageApps", true);
+            }
             String createdName = name(user.get("createdName"), false);
             if (createdName != null) entry.put("createdName", createdName);
             if (timestamp(user.path("lastActivityAt"))) entry.put("lastActivityAt", user.get("lastActivityAt").longValue());

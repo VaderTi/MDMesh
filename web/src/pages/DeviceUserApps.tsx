@@ -1,26 +1,26 @@
 import { useEffect, useState } from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
+import { androidUserAccessDenied, type AndroidUserApp, type AndroidUserApps } from '../api/androidUsers';
+import type { CommandHistoryItem } from '../api/commands';
+import { matchesApp, readUserApps, uninstallable, type Report, type Source } from '../data/androidUserApps';
+import { commandDetail, commandName } from '../data/deviceActivity';
 import {
-  androidUserAccessDenied, getAndroidUserApps, type AndroidUser, type AndroidUserApps,
-} from '../api/androidUsers';
-import { byLabel, normaliseApps } from '../data/deviceApps';
-import {
-  Badge, Button, Callout, EmptyState, IconApps, Modal, RelativeTime, SearchInput, SkeletonRows, Table,
+  Badge, Button, Callout, EmptyState, IconApps, IconPlus, IconSync, IconTrash, Modal, RelativeTime,
+  SearchInput, SkeletonRows, StatusPill, Table, type Column,
 } from '../ui';
 import { appColumns } from './DeviceDetailApps';
+import { commandStatus } from './deviceDetailFormat';
+import { UserAppDialog } from './UserAppDialog';
 
-type Report = AndroidUser & { appCount: number; appsCollectedAt: number };
-type Props = { number: string; user: Report; name: string; saved: boolean };
+type Props = {
+  number: string; user: Report; name: string; saved: boolean;
+  management?: {
+    sources: Source[]; pending: boolean; last?: CommandHistoryItem; saved: (command?: CommandHistoryItem) => void;
+  };
+};
 
-const validTime = (time?: number): time is number =>
-  time != null && Number.isSafeInteger(time) && time > 0 && time < 253402300800000;
-
-export function hasAppReport(user: AndroidUser): user is Report {
-  return Number.isSafeInteger(user.serialNumber) && user.serialNumber >= 0 &&
-    user.appCount != null && Number.isSafeInteger(user.appCount) && user.appCount >= 0 && validTime(user.appsCollectedAt);
-}
-
-export function UserApps({ number, user, name, saved }: Props) {
+export function UserApps(props: Props) {
+  const { user, name, saved } = props;
   const intl = useIntl();
   const [open, setOpen] = useState(false);
   return <>
@@ -34,29 +34,24 @@ export function UserApps({ number, user, name, saved }: Props) {
       {saved ? <FormattedMessage id="device.users.apps.saved" defaultMessage="Saved {when}"
         values={{ when: <RelativeTime value={user.appsCollectedAt} /> }} /> : <RelativeTime value={user.appsCollectedAt} />}
     </div>
-    {open && <AppList number={number} user={user} name={name} saved={saved} close={() => setOpen(false)} />}
+    {open && <AppList {...props} close={() => setOpen(false)} />}
   </>;
 }
 
-function AppList({ number, user, name, saved, close }: Props & { close: () => void }) {
+function AppList({ number, user, name, saved, close, management }: Props & { close: () => void }) {
   const intl = useIntl();
   const { serialNumber, appsCollectedAt, appCount } = user;
   const [query, setQuery] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [report, setReport] = useState<AndroidUserApps | 'denied' | 'missing' | 'failed'>();
+  const [dialog, setDialog] = useState<{ target: Source; remove?: AndroidUserApp }>();
 
   // Only an open list needs package details. Refresh if polling finds a new scan, keeping the search intact.
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void getAndroidUserApps(number, serialNumber, signal).then((answer) => {
-      if (signal.aborted) return;
-      if (answer?.serialNumber !== serialNumber || !validTime(answer.collectedAt) || !Array.isArray(answer.apps)) {
-        return setReport('failed');
-      }
-      const apps = normaliseApps(answer.apps);
-      if (apps.length !== answer.apps.length || apps.some((a) => a.system)) return setReport('failed');
-      setReport({ ...answer, apps: apps.sort(byLabel) });
+    void readUserApps(number, serialNumber, signal).then((answer) => {
+      if (!signal.aborted) setReport(answer);
     }).catch((error) => {
       if (signal.aborted) return;
       setReport(androidUserAccessDenied(error) ? 'denied'
@@ -68,8 +63,25 @@ function AppList({ number, user, name, saved, close }: Props & { close: () => vo
   const title = intl.formatMessage({ id: 'device.users.apps', defaultMessage: 'Non-system apps' });
   const inventory = typeof report === 'object' ? report : undefined;
   const needle = query.trim().toLowerCase();
-  const matches = inventory?.apps.filter((app) => !needle ||
-    [app.label, app.pkg, app.versionName, app.versionCode].some((value) => value != null && String(value).toLowerCase().includes(needle)));
+  const matches = inventory?.apps.filter((app) => matchesApp(app, needle));
+  const target = management?.sources.find((u) => u.serialNumber === serialNumber);
+  const last = management?.last;
+  const status = last && commandStatus(last.status);
+  // The result and the new inventory can arrive in one check-in. Completion on the server follows the scan.
+  const waiting = last?.status === 'done' && (last.deliveredAt ?? last.createdAt ?? 0) > appsCollectedAt;
+  const available = !!target?.available && !saved && inventory?.collectedAt === appsCollectedAt &&
+    inventory.apps.length === appCount;
+  const busy = management?.pending || waiting;
+  const columns: Column<AndroidUserApp>[] = appColumns(intl);
+  if (target && available) columns.push({
+    key: 'uninstall', shrink: true, headerHidden: true, align: 'right',
+    header: intl.formatMessage({ id: 'device.users.actions', defaultMessage: 'Actions' }),
+    cell: (app) => uninstallable(app) && <Button variant="danger" size="sm" icon={<IconTrash />}
+      disabled={busy} onClick={() => setDialog({ target, remove: app })} aria-haspopup="dialog">
+      <FormattedMessage id="device.users.apps.uninstall" defaultMessage="Uninstall"
+        description="DESTRUCTIVE: Removes this app and its local data for one user." />
+    </Button>,
+  });
 
   return <Modal open onClose={close} size="lg" title={title}
     description={intl.formatMessage({ id: 'device.users.target', defaultMessage: '{device} · {user} · Serial {serial}' },
@@ -83,7 +95,23 @@ function AppList({ number, user, name, saved, close }: Props & { close: () => vo
             values={{ when: <time dateTime={new Date(inventory.collectedAt).toISOString()}>
               {intl.formatDate(inventory.collectedAt, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
             </time> }} /></span>
+          <Button size="sm" icon={<IconSync />} onClick={() => { setReport(undefined); setAttempt((n) => n + 1); }}>
+            <FormattedMessage id="device.users.apps.reload" defaultMessage="Reload report" />
+          </Button>
+          {target && available && <Button size="sm" variant="primary" icon={<IconPlus />} disabled={busy}
+            onClick={() => setDialog({ target })} aria-haspopup="dialog">
+            <FormattedMessage id="device.users.apps.install" defaultMessage="Install app" />
+          </Button>}
         </div>
+        {last && status && <div className="v2-device-apps__tools" role="status">
+          <StatusPill status={status.kind} label={status.label} dot={false} />
+          <span>{commandName(last.type, intl)} · {commandDetail(last, intl)}</span>
+        </div>}
+        {management && (!available || busy) && <Callout role="status">
+          {waiting ? <FormattedMessage id="device.users.apps.awaiting" defaultMessage="Command completed. Waiting for a new app report." />
+            : busy ? <FormattedMessage id="device.users.wait" defaultMessage="Wait for the current user command to finish." />
+            : <FormattedMessage id="device.users.apps.readOnly" defaultMessage="App changes require a current report from a supported agent in a running, unlocked user session." />}
+        </Callout>}
         {inventory.apps.length ? <>
           <div className="v2-device-apps__tools">
             <SearchInput className="v2-device-apps__search"
@@ -95,11 +123,14 @@ function AppList({ number, user, name, saved, close }: Props & { close: () => vo
                 values={{ shown: matches.length, total: inventory.apps.length }} />
             </span>
           </div>
-          <Table aria-label={title} columns={appColumns(intl)} rows={matches} rowKey={(app) => app.pkg}
+          <Table aria-label={title} columns={columns} rows={matches} rowKey={(app) => app.pkg}
             empty={<FormattedMessage id="device.users.apps.noMatch" defaultMessage="No apps match this search." />} />
         </> : <EmptyState bare icon={<IconApps />} title={intl.formatMessage({
           id: 'device.users.apps.empty', defaultMessage: 'No non-system apps were found in this scan.',
         })} />}
+        {dialog && management && <UserAppDialog number={number} {...dialog} sources={management.sources}
+          inventory={inventory} close={() => setDialog(undefined)} saved={management.saved}
+          allowed={available && !busy && target?.name === dialog.target.name && dialog.target.appsCollectedAt === appsCollectedAt} />}
       </div> : <Callout role="alert" tone="warn">
         {report === 'denied'
           ? <FormattedMessage id="device.users.apps.denied" defaultMessage="You don’t have access to this user’s apps." />

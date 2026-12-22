@@ -47,6 +47,13 @@ class CommandDispatcher(
         if (command.type !in RUN_WHILE_WIPING && wiping()) {
             return CommandResults.expired(command, NOT_RUN_WIPING)
         }
+        // Legacy app handlers ignore extra JSON keys and would otherwise act on Owner.
+        if (command.type in LEGACY_APPS &&
+            (command.requiresCapability == "device.${DeviceAction.ANDROID_USER_APPS_KEY}" ||
+                USER_FIELDS.any { it in command.payload.orEmpty() })
+        ) {
+            return CommandResults.failed(command, "User targeting requires a dedicated user app command")
+        }
 
         // Run each command id at most once per process (defence over server delivered-marking).
         if (handlersByType[command.type]?.persistsResult != true && !executed.add(command.commandId)) {
@@ -90,6 +97,8 @@ class CommandDispatcher(
     }
 
     companion object {
+        private val LEGACY_APPS = setOf("app.install", "app.uninstall")
+        private val USER_FIELDS = setOf("serialNumber", "sourceSerialNumber", "confirmSerialNumber")
         const val NOT_RUN_WIPING = "not run: a factory reset is under way"
         val RUN_WHILE_WIPING = setOf(DeviceAction.WIPE, DeviceAction.CONFIG_APPLY, PolicyApplyHandler.TYPE)
     }

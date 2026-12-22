@@ -53,6 +53,7 @@
                   "sessionState": { "enum": ["foreground", "background", "stopped", "unknown"] },
                   "lastActivityAt": { "type": "integer", "minimum": 1 },
                   "canRemove": { "type": "boolean" },
+                  "canManageApps": { "type": "boolean", "default": false },
                   "appInventory": {
                     "type": "object", "additionalProperties": true,
                     "description": "Complete local non-system app scan for this serial, optional since 1.23. Omit to keep the previous scan.",
@@ -68,7 +69,9 @@
                             "pkg": { "type": "string", "minLength": 1, "maxLength": 255 },
                             "label": { "type": "string", "minLength": 1, "maxLength": 160 },
                             "versionName": { "type": "string", "maxLength": 128 },
-                            "versionCode": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+                            "versionCode": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                            "signerSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+                            "firstInstallTime": { "type": "integer", "minimum": 1 }
                           }
                         }
                       }

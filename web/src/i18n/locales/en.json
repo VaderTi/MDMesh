@@ -601,17 +601,56 @@
   "device.users.apps": {
     "defaultMessage": "Non-system apps"
   },
+  "device.users.apps.affected": {
+    "defaultMessage": "Also reported by {users}"
+  },
+  "device.users.apps.awaiting": {
+    "defaultMessage": "Command completed. Waiting for a new app report."
+  },
+  "device.users.apps.back": {
+    "defaultMessage": "Back"
+  },
+  "device.users.apps.changed": {
+    "defaultMessage": "The app or its installation has changed. Check the latest app reports and try again."
+  },
   "device.users.apps.denied": {
     "defaultMessage": "You don’t have access to this user’s apps."
   },
+  "device.users.apps.device": {
+    "defaultMessage": "On device"
+  },
   "device.users.apps.empty": {
     "defaultMessage": "No non-system apps were found in this scan."
+  },
+  "device.users.apps.existingCommand": {
+    "defaultMessage": "Install on-device app for user"
+  },
+  "device.users.apps.existingWarning": {
+    "defaultMessage": "Install the version already on this device from {user} without copying accounts, data or permissions."
   },
   "device.users.apps.failed": {
     "defaultMessage": "Couldn’t load this user’s apps."
   },
   "device.users.apps.fields": {
     "defaultMessage": "Name, package or version"
+  },
+  "device.users.apps.from": {
+    "defaultMessage": "Available from"
+  },
+  "device.users.apps.install": {
+    "defaultMessage": "Install app"
+  },
+  "device.users.apps.installCommand": {
+    "defaultMessage": "Install library app for user"
+  },
+  "device.users.apps.invalidVersion": {
+    "defaultMessage": "This version cannot be installed. Check the version code, CPU architecture and APK checksums in the library."
+  },
+  "device.users.apps.library": {
+    "defaultMessage": "MDMesh library"
+  },
+  "device.users.apps.libraryFailed": {
+    "defaultMessage": "Couldn’t load the app library."
   },
   "device.users.apps.matches": {
     "defaultMessage": "{shown} of {total, plural, one {# app} other {# apps}}"
@@ -625,6 +664,29 @@
   "device.users.apps.noMatch": {
     "defaultMessage": "No apps match this search."
   },
+  "device.users.apps.noSource": {
+    "defaultMessage": "No additional apps with verified details are available from running users."
+  },
+  "device.users.apps.partial": {
+    "defaultMessage": "Some app reports could not be loaded. Other users may also have these apps."
+  },
+  "device.users.apps.protected": {
+    "defaultMessage": "This app is protected or managed by policy. Check the device configuration."
+  },
+  "device.users.apps.readOnly": {
+    "defaultMessage": "App changes require a current report from a supported agent in a running, unlocked user session."
+  },
+  "device.users.apps.reload": {
+    "defaultMessage": "Reload report"
+  },
+  "device.users.apps.removeTitle": {
+    "defaultMessage": "Uninstall app?",
+    "description": "DESTRUCTIVE: Removes app data for one user."
+  },
+  "device.users.apps.removeWarning": {
+    "defaultMessage": "Uninstalling permanently deletes this app’s local data for the selected user. Linked clone profiles may also lose the app.",
+    "description": "DESTRUCTIVE: Warn about permanent local data loss on uninstall."
+  },
   "device.users.apps.saved": {
     "defaultMessage": "Saved {when}"
   },
@@ -637,8 +699,31 @@
   "device.users.apps.search": {
     "defaultMessage": "Search apps"
   },
+  "device.users.apps.select": {
+    "defaultMessage": "Select"
+  },
+  "device.users.apps.sharedConfirm": {
+    "defaultMessage": "Allow this APK to update the app for other users."
+  },
+  "device.users.apps.sharedWarning": {
+    "defaultMessage": "Android shares one version across the phone. Installing this APK may update the app for every user who has it, including users without a report."
+  },
+  "device.users.apps.source": {
+    "defaultMessage": "App source"
+  },
   "device.users.apps.unavailable": {
     "defaultMessage": "This user’s app report is no longer available."
+  },
+  "device.users.apps.uninstall": {
+    "defaultMessage": "Uninstall",
+    "description": "DESTRUCTIVE: Removes this app and its local data for one user."
+  },
+  "device.users.apps.uninstallCommand": {
+    "defaultMessage": "Uninstall app for user",
+    "description": "DESTRUCTIVE: Removes the selected app and its local data for one Android user."
+  },
+  "device.users.apps.versionsFailed": {
+    "defaultMessage": "No installable versions could be loaded for this app."
   },
   "device.users.apps.view": {
     "defaultMessage": "View {count, plural, one {# app} other {# apps}} for {user}, serial {serial}"

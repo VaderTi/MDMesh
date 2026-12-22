@@ -530,6 +530,13 @@ This update does not enable logging. Review the
 [Android enterprise user guide](https://developer.android.com/work/dpc/dedicated-devices/multiple-users)
 if you rely on isolation between managed users.
 
+For **Users → Non-system apps → Install app / Uninstall**, update the server nodes and console before the
+protocol 1.24 agent. Liquibase extends the two open-command indexes to serialize changes to users and apps.
+Wait for a new scan after unlocking each managed user, including users created before this upgrade.
+Until the device advertises support, the console keeps existing reports read-only. No reset or new
+registration is needed. A library installation can update the package in other users. Uninstall deletes
+the selected user's local app data. Review the [user app guide](../agent-android/GRAPHENEOS-RU.md).
+
 From 0.6.x, in this order:
 
 1. Make configuration names unique within each customer (the check is below). Each install type's update stops on

@@ -36,7 +36,7 @@ class ConfigAppUninstaller(private val context: Context, private val installs: I
 
     private fun ApplicationInfo.isInstalled() = flags and ApplicationInfo.FLAG_INSTALLED != 0
 
-    private fun isProtected(pkg: String, info: ApplicationInfo): Boolean {
+    internal fun isProtected(pkg: String, info: ApplicationInfo): Boolean {
         val home = context.packageManager.resolveActivity(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY,
         )?.activityInfo?.packageName

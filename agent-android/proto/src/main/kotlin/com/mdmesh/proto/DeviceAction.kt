@@ -55,6 +55,10 @@ object DeviceAction {
     const val ANDROID_USERS_KEY = "androidUsers"
     const val USERS_CREATE = "users.create"
     const val USERS_REMOVE = "users.remove"
+    const val ANDROID_USER_APPS_KEY = "androidUserApps"
+    const val USER_INSTALL_EXISTING = "users.apps.installExisting"
+    const val USER_INSTALL = "users.apps.install"
+    const val USER_UNINSTALL = "users.apps.uninstall"
 
     /** Keys (after the `device.` prefix) advertised in `capabilities.device`. */
     val ADVERTISED_KEYS: List<String> = listOf(

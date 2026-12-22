@@ -6,6 +6,7 @@ package com.hmdm.rest.resource;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.hmdm.rest.resource.support.AndroidUsers;
 import com.hmdm.rest.json.agent.AgentCheckInResponse;
 import com.hmdm.persistence.AgentCommandDAO;
@@ -166,6 +167,9 @@ public class AgentCheckInLimitsTest {
 
     static final class NoopReconciler extends ConfigReconciler {
         Set<String> tokens;
+        @Override public <T> T withAppPolicy(Device device, AppPolicyAction<T> action) {
+            return action.apply(device, null, Collections.emptyList());
+        }
         NoopReconciler() { super(null, null, Fakes.noExtensionPoints()); }
         @Override public boolean reconcile(Device d, Set<String> t, String rev, String agentVersion,
                                            String configAgentVersion, boolean defersPermissions, long now, long receivedAt) { tokens = t; return false; }
@@ -793,6 +797,45 @@ public class AgentCheckInLimitsTest {
         req.setTelemetry(vector);
         checkin(req);
         assertNull(commands.state.getAndroidUserAppReports());
+    }
+
+    @Test
+    public void scopedAppDeliveryRequiresCurrentCapabilitiesAndRejectsLegacyMisdirection() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        ObjectNode vector = (ObjectNode) json.readTree(new java.io.File("../proto/vectors/android-users.json"));
+        JsonNode sample = json.readTree(new java.io.File("../proto/vectors/user-app-commands.json")).get("commands").get(2);
+        ObjectNode user = (ObjectNode) vector.path("androidUsers").path("users").get(1);
+        user.put("sessionState", "background").put("canManageApps", true);
+        AgentCheckInRequest req = new AgentCheckInRequest();
+        req.setState(new AgentDeviceState());
+        AgentCommand change = new AgentCommand();
+        change.setRequiresCapability("device.androidUserApps");
+        change.setAndroidUserApproved(true);
+        change.setType(sample.path("type").asText());
+        change.setPayload(sample.get("payload").toString());
+        change.setId(123);
+        change.setCreatedAt(System.currentTimeMillis());
+        commands.pending = Collections.singletonList(change);
+        req.setCapabilities(new AgentCapabilities(json.readTree("{\"device\":[\"androidUsers\",\"androidUserApps\"]}")));
+        req.setTelemetry(vector.deepCopy());
+        AgentCheckInResponse response = (AgentCheckInResponse) checkin(req).getData();
+        assertEquals(1, response.getCommands().size());
+        com.hmdm.rest.json.agent.AgentCommand wire = response.getCommands().get(0);
+        assertEquals(sample.get("payload"), wire.getPayload());
+        assertEquals(900, wire.getTtlSeconds().intValue());
+        assertEquals(change.getCreatedAt().longValue(), java.time.Instant.parse(wire.getIssuedAt()).toEpochMilli());
+        user.put("sessionState", "stopped");
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        user.put("sessionState", "background");
+        req.setCapabilities(new AgentCapabilities(json.readTree("{\"device\":[\"androidUsers\"]}")));
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        change.setType("app.uninstall");
+        change.setRequiresCapability(null);
+        req.setTelemetry(vector.deepCopy());
+        checkin(req);
+        assertEquals(3, commands.refusals);
     }
 
     @Test

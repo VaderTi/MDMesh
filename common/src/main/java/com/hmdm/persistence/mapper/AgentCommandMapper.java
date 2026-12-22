@@ -67,6 +67,15 @@ public interface AgentCommandMapper {
             before = false, resultType = int.class)
     void insert(AgentCommand command);
 
+    /** Serialize legacy uninstalls with scoped operations. Historic uninstalls can have duplicate open rows. */
+    @Select("SELECT 1 FROM devices WHERE number = #{number} FOR UPDATE")
+    Integer lockAppChanges(@Param("number") String number);
+
+    @Select("SELECT EXISTS (SELECT 1 FROM agentCommand WHERE deviceNumber = #{deviceNumber} " +
+            "AND status IN ('pending','delivered') AND (type = 'app.uninstall' OR type LIKE 'users.apps.%') " +
+            "AND mdmesh_install_package(payload) = mdmesh_install_package(#{payload}))")
+    boolean appChangePending(AgentCommand command);
+
     /**
      * A self-update can kill the process before it acknowledges delivery. Match the snapshot on the
      * command, never today's config pin. For older server installs with no catalog entry, accept
@@ -146,7 +155,7 @@ public interface AgentCommandMapper {
      */
     @Update({"UPDATE agentCommand SET status = #{status}, detail = #{detail}, completedAt = #{completedAt} " +
             "WHERE id = #{id} AND deviceNumber = #{deviceNumber} " +
-            "AND status NOT IN ('done','failed','unsupported')"})
+            "AND status NOT IN ('done','failed','unsupported') AND NOT (androidUserApproved AND #{status} = 'accepted')"})
     void markResultWithTime(@Param("deviceNumber") String deviceNumber, @Param("id") Integer id,
                             @Param("status") String status, @Param("detail") String detail,
                             @Param("completedAt") Long completedAt);
@@ -211,7 +220,9 @@ public interface AgentCommandMapper {
     List<AgentCommand> listLatestOfType(@Param("deviceNumber") String deviceNumber, @Param("type") String type,
                                         @Param("limit") int limit);
 
-    @Select({"SELECT * FROM agentCommand WHERE deviceNumber = #{deviceNumber} AND type IN ('app.install','app.uninstall') " +
+    @Select({"SELECT * FROM agentCommand WHERE deviceNumber = #{deviceNumber} AND (type IN ('app.install','app.uninstall') " +
+            "OR CASE WHEN type = 'users.apps.uninstall' AND androidUserApproved AND status = 'done' THEN " +
+            "(payload::json -> 'serialNumber')::text = '0' ELSE FALSE END) " +
             "ORDER BY id DESC LIMIT #{limit}"})
     List<AgentCommand> listLatestAppCommands(@Param("deviceNumber") String deviceNumber, @Param("limit") int limit);
 }

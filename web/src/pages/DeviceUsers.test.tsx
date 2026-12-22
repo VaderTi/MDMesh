@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
 import type { AndroidUser, AndroidUserApps, AndroidUsers } from '../api/androidUsers';
 import type { CommandHistoryItem } from '../api/commands';
-import { renderInConsole, ROLES, settled, stubApi, usable } from '../test/console';
+import { renderInConsole, role, ROLES, settled, stubApi, usable } from '../test/console';
+import { chooseOption, selectValue } from '../test/select';
 import { DeviceUsers } from './DeviceUsers';
 
 const readVector = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../proto/vectors', name), 'utf8'));
@@ -15,15 +16,20 @@ const path = '/rest/private/agent/v1/devices/A/android-users';
 const button = (name: string) => screen.getByRole('button', { name });
 const userTable = () => within(screen.getByRole('table', { name: 'Android users' }));
 
-async function open(data = snapshot, commands: CommandHistoryItem[] = [], reports: Record<string, AndroidUserApps> = {}, canEdit = true) {
+async function open(data = snapshot, commands: CommandHistoryItem[] = [], reports: Record<string, AndroidUserApps> = {},
+  canEdit = true, user = ROLES.superAdmin) {
   const refresh = vi.fn();
   const fetch = stubApi((url) => {
     if (url === path) return data;
     if (url.endsWith('/apps')) return reports[url];
+    if (url.includes('/apps/')) {
+      const [, serial, action] = url.match(/\/(\d+)\/apps\/(\w+)$/)!;
+      return { id: 8, type: 'users.apps.' + action, serialNumber: Number(serial), subject: 'org.example.notes', status: 'pending' };
+    }
     if (url.startsWith(path + '/')) return { id: 8, type: 'users.' + url.split('/').pop(), status: 'pending' };
     return null;
   });
-  renderInConsole(<DeviceUsers number="A" history={commands} canEdit={canEdit} loaded refresh={refresh} now={Date.now()} />);
+  renderInConsole(<DeviceUsers number="A" history={commands} canEdit={canEdit} loaded refresh={refresh} now={Date.now()} />, { user });
   await settled();
   const writes = () => fetch.mock.calls.filter(([, init]) => init?.method === 'POST')
     .map(([url, init]) => [url, JSON.parse(String(init?.body))]);
@@ -195,6 +201,187 @@ describe('Non-system apps for each Android user', () => {
     });
     return { data: { ...snapshot, users }, reports };
   }
+
+  const [existing, removal, install] = readVector('user-app-commands.json').commands.map((c: { payload: object }) => c.payload);
+  function managed() {
+    const { data: base, reports } = inventory();
+    const now = Date.now();
+    const data: AndroidUsers = { ...base, reportedAt: now, users: base.users.map((u) => ({
+      ...u, appsCollectedAt: now, canManageApps: true, sessionState: u.serialNumber ? 'background' : 'foreground',
+    })) };
+    reports[owner].collectedAt = reports[work].collectedAt = now;
+    Object.assign(reports[owner].apps[0], {
+      signerSha256: removal.signerSha256, firstInstallTime: removal.firstInstallTime, versionCode: removal.versionCode,
+    });
+    return { data, reports };
+  }
+
+  const picker = () => within(screen.getByRole('dialog', { name: 'Install app' }));
+  async function pickApp() {
+    fireEvent.click(button('View 0 apps for Work, serial 12'));
+    await settled();
+    fireEvent.click(button('Install app'));
+    await settled();
+  }
+
+  it('installs an existing app for a background user with an empty list without requesting an APK', async () => {
+    const { data, reports } = managed();
+    const { fetch, refresh, writes } = await open(data, [], reports);
+    await pickApp();
+    expect(picker().queryByText('Sync Service')).toBeNull();
+    expect(picker().getByText(/Owner \(#0\)/)).toBeTruthy();
+    fireEvent.click(picker().getByRole('button', { name: 'Select' }));
+    expect(picker().getByText(/without copying accounts/)).toBeTruthy();
+    fireEvent.click(picker().getByRole('button', { name: 'Install app' }));
+    await settled();
+    expect(writes()).toEqual([[work + '/installExisting', {
+      confirmSerialNumber: existing.serialNumber, sourceSerialNumber: existing.sourceSerialNumber,
+      packageName: existing.packageName, versionCode: existing.versionCode, signerSha256: existing.signerSha256,
+    }]]);
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/applications'))).toBe(false);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(modal().getByText(/User serial 12 · org.example.notes/)).toBeTruthy();
+    expect(usable(button('Install app'))).toBe(false);
+  });
+
+  it('confirms each library version and posts the chosen identity without URLs or APK checksums', async () => {
+    const { data, reports } = managed();
+    const { fetch, writes } = await open(data, [], reports);
+    const answer = fetch.getMockImplementation()!;
+    const app = { id: 7, name: 'Notes', pkg: install.packageName, versionCode: 44 };
+    const versions = [
+      { id: 25, applicationId: 7, versionCode: install.versionCode, url: install.url },
+      { id: 26, applicationId: 7, versionCode: 44, parts: '[{"url":"base.apk"}]' },
+    ];
+    fetch.mockImplementation(async (url, init) => {
+      const data = url === '/rest/private/applications/search' ? [app, { ...app, id: 8, system: true, name: 'System' }]
+        : url === '/rest/private/applications/7/versions' ? versions : undefined;
+      return data ? new Response(JSON.stringify({ status: 'OK', data })) : answer(url, init);
+    });
+    await pickApp();
+    fireEvent.click(picker().getByRole('radio', { name: 'MDMesh library' }));
+    await settled();
+    expect(picker().queryByText('System')).toBeNull();
+    fireEvent.click(picker().getByRole('button', { name: 'Select' }));
+    await settled();
+    const submit = picker().getByRole('button', { name: 'Install app' });
+    const version = picker().getByRole('combobox');
+    expect(selectValue(version)).toBe('26');
+    expect(usable(submit)).toBe(false);
+    expect(picker().getByText(/one version across/)).toBeTruthy();
+    expect(picker().getByText('Owner (#0)')).toBeTruthy();
+    fireEvent.click(picker().getByRole('checkbox'));
+    expect(usable(submit)).toBe(true);
+    chooseOption(version, { value: 25 });
+    expect(usable(submit)).toBe(false);
+    fireEvent.click(picker().getByRole('checkbox'));
+    fireEvent.click(submit);
+    await settled();
+    expect(writes()).toEqual([[work + '/install', {
+      confirmSerialNumber: install.serialNumber, applicationId: 7, versionId: 25, confirmSharedUpdate: true,
+      packageName: install.packageName, versionCode: install.versionCode,
+    }]]);
+  });
+
+  it('uninstalls only the confirmed installation in Owner, including serial zero and the installation time', async () => {
+    const { data, reports } = managed();
+    const { writes } = await open(data, [], reports);
+    fireEvent.click(button('View 2 apps for Owner, serial 0'));
+    await settled();
+    fireEvent.click(button('Uninstall'));
+    const confirm = within(screen.getByRole('alertdialog'));
+    expect(confirm.getByText(/Owner · Serial 0/)).toBeTruthy();
+    expect(confirm.getByText(/permanently deletes this app/)).toBeTruthy();
+    expect(confirm.getByText(removal.packageName)).toBeTruthy();
+    fireEvent.click(confirm.getByRole('button', { name: 'Uninstall' }));
+    await settled();
+    expect(writes()).toEqual([[owner + '/uninstall', {
+      confirmSerialNumber: removal.serialNumber, packageName: removal.packageName, versionCode: removal.versionCode,
+      firstInstallTime: removal.firstInstallTime, signerSha256: removal.signerSha256,
+    }]]);
+    expect(modal().getByText(/User serial 0 · org.example.notes/)).toBeTruthy();
+  });
+
+  it('blocks an open uninstall when the agent reports a different scan', async () => {
+    const { data, reports } = managed();
+    const { writes } = await open(data, [], reports);
+    fireEvent.click(button('View 2 apps for Owner, serial 0'));
+    await settled();
+    fireEvent.click(button('Uninstall'));
+    const submit = within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Uninstall' });
+    reports[owner].apps[0].firstInstallTime!++;
+    data.users[0].appsCollectedAt = ++reports[owner].collectedAt;
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(usable(submit)).toBe(false));
+    await settled();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('explains a policy refusal without retrying an uninstall', async () => {
+    const { data, reports } = managed();
+    const { fetch, writes } = await open(data, [], reports);
+    const normal = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (url, init) => init?.method === 'POST'
+      ? new Response(JSON.stringify({ status: 'ERROR', message: 'error.agent.androidUsers.appProtected' }))
+      : normal(url, init));
+    fireEvent.click(button('View 2 apps for Owner, serial 0'));
+    await settled();
+    fireEvent.click(button('Uninstall'));
+    const confirm = within(screen.getByRole('alertdialog'));
+    fireEvent.click(confirm.getByRole('button', { name: 'Uninstall' }));
+    await confirm.findByText(/protected or managed by policy/);
+    await settled();
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('invalidates an existing app choice if its source is no longer available', async () => {
+    const { data, reports } = managed();
+    const { writes } = await open(data, [], reports);
+    await pickApp();
+    fireEvent.click(picker().getByRole('button', { name: 'Select' }));
+    const submit = picker().getByRole('button', { name: 'Install app' });
+    expect(usable(submit)).toBe(true);
+    data.users[0].canManageApps = false;
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(usable(submit)).toBe(false));
+    await settled();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('rejects a stopped source and does not expose a library without applications access', async () => {
+    const { data, reports } = managed();
+    data.users[0].sessionState = 'stopped';
+    const { writes } = await open(data, [], reports, true, role(101, ['edit_devices']));
+    await pickApp();
+    expect(picker().queryByRole('radio', { name: 'MDMesh library' })).toBeNull();
+    expect(picker().queryByRole('button', { name: 'Select' })).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('allows a verified older user with no switch event, including a scan sent with the previous command result', async () => {
+    const { data, reports } = managed();
+    Object.assign(data.users[1], { sessionState: 'unknown', canRemove: false, createdName: undefined });
+    const collected = reports[work].collectedAt;
+    data.reportedAt = collected + 100;
+    await open(data, [{ type: 'users.apps.uninstall', id: 8, serialNumber: 12, subject: removal.packageName,
+      deliveredAt: collected - 200, completedAt: collected + 200, status: 'done' }], reports);
+    fireEvent.click(button('View 0 apps for User #12, serial 12'));
+    await settled();
+    expect(usable(button('Install app'))).toBe(true);
+    expect(modal().getByText('Done')).toBeTruthy();
+  });
+
+  it.each(['observer', 'stopped', 'unsupported', 'stale'])('keeps %s inventories read-only', async (mode) => {
+    const { data, reports } = managed();
+    if (mode === 'stopped') data.users[0].sessionState = 'stopped';
+    if (mode === 'unsupported') delete data.users[0].canManageApps;
+    if (mode === 'stale') reports[owner].collectedAt = data.users[0].appsCollectedAt = Date.now() - 16 * 60_000;
+    await open(data, [], reports, mode !== 'observer');
+    fireEvent.click(button('View 2 apps for Owner, serial 0'));
+    await settled();
+    expect(modal().queryByRole('button', { name: 'Install app' })).toBeNull();
+    expect(modal().queryByRole('button', { name: 'Uninstall' })).toBeNull();
+  });
 
   it('fetches apps for the selected serial only, even without editing rights, and searches all fields', async () => {
     const { data, reports } = inventory();

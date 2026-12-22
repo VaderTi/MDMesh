@@ -98,11 +98,9 @@ public class ConfigAppInstaller {
             try {
                 AgentCommand cmd = installCommand(device, app, now);
                 if ("pending".equals(cmd.getStatus())) {
-                    // Sent again: it replaces an install of the app still open there. One a check-in, a rollout or
-                    // another console install queued at the same moment is open instead, so the app is on its way
-                    // either way.
-                    commandDAO.insertNewestInstall(cmd);
-                    queued++;
+                    // A concurrent Users action may be removing this package. Count only successful inserts.
+                    if (commandDAO.insertNewestInstall(cmd)) queued++;
+                    else failed++;
                 } else {
                     commandDAO.insert(cmd);
                     failed++;
@@ -147,6 +145,24 @@ public class ConfigAppInstaller {
      * @throws InstallIntegrity.LookupFailedException when looking a hash up failed (retry later).
      */
     public AgentCommand installCommand(Device device, Application app, long now) {
+        return installCommand(device, app, now, app.getUsedVersionId() == null ? null
+                : unsecureDAO.findApplicationVersionById(app.getUsedVersionId()));
+    }
+
+    /** The console selected a visible version. Never mix in a URL or hash from the app's latest version. */
+    String libraryPayload(Device device, String pkg, ApplicationVersion version) {
+        Application app = new Application();
+        app.setPkg(pkg);
+        app.setVersionCode(version.getVersionCode());
+        app.setUrl(version.getUrl());
+        app.setUrlArm64(version.getUrlArm64());
+        app.setUrlArmeabi(version.getUrlArmeabi());
+        app.setParts(version.getParts());
+        AgentCommand built = installCommand(device, app, System.currentTimeMillis(), version);
+        return "pending".equals(built.getStatus()) ? built.getPayload() : null;
+    }
+
+    private AgentCommand installCommand(Device device, Application app, long now, ApplicationVersion version) {
         String url = null;
         String payload = null;
         String problem = null;
@@ -159,7 +175,7 @@ public class ConfigAppInstaller {
         }
         for (String candidate : urls) {
             try {
-                payload = installPayload(app, candidate);
+                payload = installPayload(app, candidate, version);
                 url = candidate;
                 problem = null;
                 break;
@@ -203,9 +219,7 @@ public class ConfigAppInstaller {
      * The app's install payload with a SHA-256 on the APK (or every bundle part): an APK uploaded here is hashed from
      * the files directory; any other URL takes the version's stored hash. Nothing is downloaded to be hashed.
      */
-    private String installPayload(Application app, String url) {
-        ApplicationVersion version = app.getUsedVersionId() == null ? null
-                : unsecureDAO.findApplicationVersionById(app.getUsedVersionId());
+    private String installPayload(Application app, String url, ApplicationVersion version) {
         String versionUrl = version == null || version.getUrl() == null ? null : version.getUrl().trim();
         String stored = version == null ? null : version.getApkHash();
         String raw = InstallPayloadBuilder.build(app.getPkg().trim(), app.getVersionCode(), url, app.getParts());
