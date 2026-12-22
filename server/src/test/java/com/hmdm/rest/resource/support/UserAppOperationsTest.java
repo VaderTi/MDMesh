@@ -6,6 +6,7 @@ package com.hmdm.rest.resource.support;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.persistence.ApplicationDAO;
 import com.hmdm.persistence.domain.AgentCommand;
@@ -143,10 +144,18 @@ public class UserAppOperationsTest {
         command.setPayload(vector.path("scan").toString());
         command.setCreatedAt(1L);
         command.setAndroidUserApproved(true);
-        ObjectNode roster = json.createObjectNode().put("complete", true);
-        ObjectNode row = roster.putArray("users").addObject().put("serialNumber", 12).put("type", "secondary")
-                .put("sessionState", "background").put("canManageApps", true);
+        ObjectNode telemetry = json.createObjectNode();
+        ObjectNode reported = telemetry.putObject("androidUsers").put("complete", true).put("collectedAt", 1L);
+        ArrayNode users = reported.putArray("users");
+        users.addObject().put("serialNumber", 0).put("type", "owner").put("sessionState", "foreground");
+        users.addObject().put("serialNumber", 12).put("type", "secondary").put("sessionState", "background")
+                .put("canManageApps", true);
+        ObjectNode roster = AndroidUsers.snapshot(telemetry);
+        assertNotNull(roster);
+        ObjectNode row = (ObjectNode) roster.path("users").get(1);
         assertEquals(vector.path("scan"), UserAppOperations.delivery(command, roster, 2, id -> null));
+        reported.put("complete", false);
+        assertNull(UserAppOperations.delivery(command, AndroidUsers.snapshot(telemetry), 2, id -> null));
         for (String state : new String[]{"stopped", "unknown", "locked"}) {
             row.put("sessionState", state);
             assertNull(UserAppOperations.delivery(command, roster, 2, id -> null));

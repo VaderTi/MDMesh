@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { manageableAppPermissions } from './managedAppPermissions';
+import { createIntl } from 'react-intl';
+import { manageableAppPermissions, managedAppPermissionLabel, reportedAppPermissionLabel } from './managedAppPermissions';
 
 describe('manageableAppPermissions', () => {
+  it('labels local network access without adding permissions to the configuration editor', () => {
+    const name = 'android.permission.ACCESS_LOCAL_NETWORK';
+    const intl = createIntl({ locale: 'en', messages: { 'device.permissions.localNetwork': 'Local network access' } });
+    expect(managedAppPermissionLabel(name)).toBe('Local network access');
+    expect(reportedAppPermissionLabel(intl, name)).toBe('Local network access');
+    expect(manageableAppPermissions(name, [])).toEqual([]);
+    expect(reportedAppPermissionLabel(intl, 'com.example.permission.CUSTOM')).toBe('com.example.permission.CUSTOM');
+  });
   it('keeps curated runtime-permission candidates and excludes special app access', () => {
     expect(
       manageableAppPermissions(

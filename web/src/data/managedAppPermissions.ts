@@ -1,4 +1,4 @@
-import { defineMessage } from 'react-intl';
+import { defineMessage, defineMessages, type IntlShape, type MessageDescriptor } from 'react-intl';
 
 const appOps = ['allowed', 'foreground', 'ignored', 'errored', 'default'] as const;
 export const permissionOrigins = ['configuration', 'manual', 'user', 'legacy', 'unknown', 'unmanaged'] as const;
@@ -91,6 +91,29 @@ export function manageableAppPermissions(
   return [...new Set([...declared(requestedPermissions), ...configuredPermissions])];
 }
 
-export const managedAppPermissionLabel = (permission: string): string =>
-  Object.prototype.hasOwnProperty.call(MANAGED_APP_PERMISSION_LABELS, permission)
+// Some permissions appear in runtime reports without belonging to the APK configuration editor's list.
+const reportedPermissionLabels: Record<string, MessageDescriptor> = defineMessages({
+  'android.permission.ACCESS_LOCAL_NETWORK': {
+    id: 'device.permissions.localNetwork', defaultMessage: 'Local network access',
+  },
+  'android.permission.INTERNET': {
+    id: 'device.users.permissions.network', defaultMessage: 'Network',
+  },
+  'android.permission.OTHER_SENSORS': {
+    id: 'device.users.permissions.otherSensors', defaultMessage: 'Sensors',
+  },
+});
+
+export function managedAppPermissionLabel(permission: string): string {
+  if (Object.prototype.hasOwnProperty.call(reportedPermissionLabels, permission)) {
+    return String(reportedPermissionLabels[permission].defaultMessage ?? permission);
+  }
+  return Object.prototype.hasOwnProperty.call(MANAGED_APP_PERMISSION_LABELS, permission)
     ? MANAGED_APP_PERMISSION_LABELS[permission] : permission;
+}
+
+export function reportedAppPermissionLabel(intl: IntlShape, permission: string): string {
+  return Object.prototype.hasOwnProperty.call(reportedPermissionLabels, permission)
+    ? intl.formatMessage(reportedPermissionLabels[permission])
+    : managedAppPermissionLabel(permission);
+}

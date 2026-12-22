@@ -149,7 +149,7 @@ export function UserApps({ number, deviceName, configurationId, otherUsers, last
           otherUsers={otherUsers} {...dialog} sources={management.sources}
           inventory={inventory} close={() => setDialog(undefined)} saved={management.saved}
           allowed={available && !busy && target?.name === dialog.target.name && dialog.target.appsCollectedAt === appsCollectedAt} />}
-        {permissions && <UserAppPermissions number={number} serial={serialNumber} {...permissions} now={now}
+        {permissions && <UserAppPermissions number={number} deviceName={deviceName} serial={serialNumber} {...permissions} now={now}
           command={permissionCommands.find((c) => c.subject === permissions.app.pkg)}
           sameInstall={permissions.name === name && inventory.apps.some((a) => a.pkg === permissions.app.pkg &&
             a.versionCode === permissions.app.versionCode && a.firstInstallTime === permissions.app.firstInstallTime &&

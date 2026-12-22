@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { defineMessages, FormattedMessage, useIntl } from 'react-intl';
 import { getUserPermissionInventory, queueUserPermissionInventory, type AndroidUser, type AndroidUserApp, type UserPermissionInventory } from '../api/androidUsers';
 import type { CommandHistoryItem } from '../api/commands';
-import { managedAppPermissionLabel, validPermission } from '../data/managedAppPermissions';
+import { managedAppPermissionLabel, reportedAppPermissionLabel, validPermission } from '../data/managedAppPermissions';
 import { hasInstallIdentity } from '../data/androidUserApps';
 import { permissionAccess } from './PermissionAccess';
 import { Button, Callout, RelativeTime, SearchInput } from '../ui';
@@ -78,19 +78,21 @@ export function UserPermissionInventoryView({ number, user, history, refresh, su
     catch { setError(true); }
     finally { setBusy(false); }
   };
+  const scanning = busy || pending || waitingHistory;
   return <section>
     {!supported && <Callout>{intl.formatMessage(messages.fallback)}</Callout>}
-    {latestStatus && ['failed', 'unsupported', 'expired'].includes(latestStatus) && <Callout tone="warn" role="alert">
+    {!scanning && latestStatus && ['failed', 'unsupported', 'expired'].includes(latestStatus) && <Callout tone="warn" role="alert">
       <FormattedMessage id="device.users.inventory.scanFailed" defaultMessage="The latest permission scan did not complete. Any report shown is from an earlier scan." />
     </Callout>}
     {error && <Callout>{intl.formatMessage(messages.failed)}</Callout>}
     {supported && <Button disabled={!canScan || busy || pending || waitingHistory} onClick={() => void scan()}>{intl.formatMessage(messages.scan)}</Button>}
     {snapshot && <p>{intl.formatMessage({ id: 'device.users.inventory.coverage', defaultMessage: '{count} of {total} apps reported' }, { count: snapshot.apps.length, total: snapshot.totalApps })} · {snapshot.complete ? intl.formatMessage(messages.complete) : intl.formatMessage(messages.partial)} · <RelativeTime value={snapshot.collectedAt} />
       {(invalidatedAt > snapshot.collectedAt || Date.now() - snapshot.collectedAt >= 15 * 60_000) && <> · {intl.formatMessage(messages.stale)}</>}</p>}
-    {(pending || waitingHistory) && <p>{intl.formatMessage(messages.pending)}</p>}
-    {supported && snapshot === undefined && !error && <p>{intl.formatMessage(messages.loading)}</p>}
-    {supported && snapshot === null && <p>{intl.formatMessage(messages.empty)}</p>}
-    <SearchInput value={query} onChange={setQuery} aria-label={intl.formatMessage(messages.search)} />
+    {scanning && <p role="status">{intl.formatMessage(messages.pending)}</p>}
+    {supported && !scanning && snapshot === undefined && !error && <p>{intl.formatMessage(messages.loading)}</p>}
+    {supported && !scanning && snapshot === null && <p>{intl.formatMessage(messages.empty)}</p>}
+    <SearchInput value={query} onChange={setQuery} placeholder={intl.formatMessage(messages.search)}
+      aria-label={intl.formatMessage(messages.search)} />
     {snapshot?.apps.map(app => {
       const permissions = app.permissions.filter(p => matches(app.pkg, app.label) || `${p.name} ${managedAppPermissionLabel(p.name)}`.toLowerCase().includes(q));
       if (!permissions.length && !matches(app.pkg, app.label)) return null;
@@ -100,7 +102,7 @@ export function UserPermissionInventoryView({ number, user, history, refresh, su
       return <article key={app.pkg}><h3>{app.label || app.pkg}</h3><div>{app.pkg}</div>
         {historical && <Callout>{intl.formatMessage(messages.historical)}</Callout>}
         {newerApps && !historical && <p>{intl.formatMessage(messages.newerApps)}</p>}
-        {permissions.map(p => <p key={p.name}>{managedAppPermissionLabel(p.name)} · {permissionAccess(intl, p)}</p>)}
+        {permissions.map(p => <p key={p.name} title={p.name}>{reportedAppPermissionLabel(intl, p.name)} · {permissionAccess(intl, p)}</p>)}
         {installed && hasInstallIdentity(installed) && <Button onClick={() => onEdit(installed)}>{intl.formatMessage(messages.open)}</Button>}
       </article>;
     })}

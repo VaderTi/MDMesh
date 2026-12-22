@@ -15,6 +15,7 @@ import { useUserChange } from './useUserChange';
 
 type Props = {
   number: string; serial: number; name: string; app: InstalledUserApp; now: number;
+  deviceName?: string;
   sameInstall: boolean; canManage: boolean; pending: boolean;
   command?: CommandHistoryItem; saved?: (command?: CommandHistoryItem) => void; close: () => void;
 };
@@ -26,7 +27,7 @@ const readOnly: Record<string, MessageDescriptor> = defineMessages({
   protected: { id: 'device.users.permissions.protected', defaultMessage: 'Permission changes are blocked for this protected app.' },
 });
 
-export function UserAppPermissions({ number, serial, name, app, now, command, sameInstall, pending, canManage, saved, close }: Props) {
+export function UserAppPermissions({ number, deviceName, serial, name, app, now, command, sameInstall, pending, canManage, saved, close }: Props) {
   const intl = useIntl();
   const [snapshot, setSnapshot] = useState<UserPermissionReport | null | 'invalid' | 'failed' | 'denied'>();
   const [attempt, setAttempt] = useState(0);
@@ -102,7 +103,7 @@ export function UserAppPermissions({ number, serial, name, app, now, command, sa
   const title = intl.formatMessage({ id: 'device.permissions.title', defaultMessage: 'App permissions' });
   return <Modal open onClose={() => { if (!busy) close(); }} title={title} size="lg" className="v2-user-app-list"
     dirty={dirty && !busy} description={intl.formatMessage({ id: 'device.users.target', defaultMessage: '{device} · {user} · Serial {serial}' },
-      { device: number, user: name, serial: String(serial) })}
+      { device: deviceName || number, user: name, serial: String(serial) })}
     footer={dirty ? <>
       <Button size="lg" disabled={busy} onClick={() => { setDraft(undefined); clearError(); }}>
         <FormattedMessage id="device.users.permissions.discard" defaultMessage="Discard changes" />

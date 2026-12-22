@@ -69,7 +69,8 @@ public final class AndroidUsers {
         JsonNode users = input.path("users");
         if (!input.path("complete").isBoolean() || !input.path("complete").booleanValue()
                 || !timestamp(input.path("collectedAt")) || !users.isArray() || users.size() > 256) return null;
-        ObjectNode result = JSON.createObjectNode().put("collectedAt", input.get("collectedAt").longValue());
+        ObjectNode result = JSON.createObjectNode().put("collectedAt", input.get("collectedAt").longValue())
+                .put("complete", true);
         ArrayNode entries = result.putArray("users");
         Set<Integer> seen = new HashSet<>();
         boolean foreground = false;

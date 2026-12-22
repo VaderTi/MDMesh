@@ -60,6 +60,16 @@ async function open({
 }
 
 describe('Device permissions', () => {
+  it('finds local network access by label or Android identifier', async () => {
+    const name = 'android.permission.ACCESS_LOCAL_NETWORK';
+    await open({ scans: report([{ name, granted: true, policy: 'default' }]) });
+    const search = screen.getByRole('searchbox', { name: 'Search permissions' });
+    for (const value of ['local network', name]) {
+      fireEvent.change(search, { target: { value } });
+      expect(screen.getByText('Local network access').getAttribute('title')).toBe(name);
+    }
+  });
+
   it('groups permissions by app and recalculates evidence counts when searching', async () => {
     const [scan] = report([
       { name: camera, granted: true, policy: 'deny', fixed: true },

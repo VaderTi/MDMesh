@@ -606,6 +606,9 @@
   "device.permissions.limit": {
     "defaultMessage": "Save or discard these 256 changes before editing more permissions."
   },
+  "device.permissions.localNetwork": {
+    "defaultMessage": "Local network access"
+  },
   "device.permissions.locationOff": {
     "defaultMessage": "Device location is off"
   },

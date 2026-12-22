@@ -198,7 +198,7 @@ export function DeviceUsers({ number, deviceName, configurationId, canEdit, hist
               intl.formatMessage({ id: 'device.users.owner', defaultMessage: 'Owner' })}</option>
             {users.filter((entry) => entry.type === 'secondary').map((entry) =>
               <option key={entry.serialNumber} value={entry.serialNumber}>
-                {displayName(intl, entry)} · #{entry.serialNumber}
+                {displayName(intl, entry)}{(entry.alias || entry.createdName) && <> · #{entry.serialNumber}</>}
               </option>)}
             {!owner && !user && <option value={serial}>
               {intl.formatMessage({ id: 'device.apps.unavailableUser', defaultMessage: 'Selected user unavailable' })}

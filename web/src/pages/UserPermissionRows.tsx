@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { defineMessages, FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl';
 import type { UserPermission, UserPermissionChange, UserPermissionReport } from '../api/androidUsers';
 import type { DevicePermissionApp } from '../api/deviceAppPermissions';
-import { managedAppPermissionLabel } from '../data/managedAppPermissions';
+import { managedAppPermissionLabel, reportedAppPermissionLabel } from '../data/managedAppPermissions';
 import { Badge, Button, ButtonLink, Callout, LabelledSelect, SearchInput, Select, Table, type Column } from '../ui';
 import { isLocation, LocationAccess, locationMessages, locationPolicy } from './LocationAccess';
 import { ambiguousPolicy, permissionAccess, permissionEvidence, reportedPolicy } from './PermissionAccess';
@@ -25,7 +25,7 @@ const reasons: Record<string, MessageDescriptor> = defineMessages({
 
 function category(name: string) {
   if (/CAMERA|RECORD_AUDIO|SENSOR|ACTIVITY_RECOGNITION/.test(name)) return 'sensors';
-  if (/NEARBY|BLUETOOTH/.test(name)) return 'nearby';
+  if (/NEARBY|BLUETOOTH|ACCESS_LOCAL_NETWORK/.test(name)) return 'nearby';
   if (/CONTACTS|CALENDAR/.test(name)) return 'personal';
   if (/PHONE|CALL|VOICEMAIL|SMS|MMS|WAP_PUSH/.test(name)) return 'phone';
   if (/STORAGE|MEDIA/.test(name)) return 'files';
@@ -45,16 +45,10 @@ export function UserPermissionRows({ report, ownerPolicy, changes, editable, dis
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('');
   const owner = report.serialNumber === 0;
-  // These labels apply only to runtime permissions actually reported by this OS. The APK catalog
-  // is shared with stock Android, where INTERNET is not a runtime permission.
-  const reportedLabels = new Map([
-    ['android.permission.INTERNET', intl.formatMessage({ id: 'device.users.permissions.network', defaultMessage: 'Network' })],
-    ['android.permission.OTHER_SENSORS', intl.formatMessage({ id: 'device.users.permissions.otherSensors', defaultMessage: 'Sensors' })],
-  ]);
   const locationTitle = intl.formatMessage(locationMessages.title);
   const location = report.permissions.filter((p) => isLocation(p.name));
   const rows: Row[] = report.permissions.filter((p) => !isLocation(p.name)).map((p) => ({
-    key: p.name, members: [p], title: reportedLabels.get(p.name) ?? managedAppPermissionLabel(p.name), location: false,
+    key: p.name, members: [p], title: reportedAppPermissionLabel(intl, p.name), location: false,
     group: intl.formatMessage(groups[category(p.name)]),
   })).sort((a, b) => a.group.localeCompare(b.group) || a.title.localeCompare(b.title));
   if (location.length) rows.unshift({ key: 'location', group: locationTitle, members: location, title: locationTitle, location: true });

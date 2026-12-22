@@ -15,7 +15,7 @@ import {
 import {
   isLocation, LocationAccess, locationMessages, locationPolicy, locationSummary, type Choice,
 } from './LocationAccess';
-import { managedAppPermissionLabel, permissionOrigins, validPermission, type Permission, type PermissionOrigin } from '../data/managedAppPermissions';
+import { managedAppPermissionLabel, permissionOrigins, reportedAppPermissionLabel, validPermission, type Permission, type PermissionOrigin } from '../data/managedAppPermissions';
 import {
   Button, Callout, Card, CardHeader, Checkbox, IconSync, Modal, RelativeTime, SearchInput, Select,
   StickySaveBar, Table, useLeaveGuard, type Column,
@@ -249,7 +249,9 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
   }
 
   const permissionColumn: Column<Row> = { key: 'permission', header: intl.formatMessage({ id: 'device.permissions.permission', defaultMessage: 'Runtime permission' }), className: 'v2-device-apps__name',
-      cell: ({ permission: p, location, assignment }) => location ? title : p ? managedAppPermissionLabel(p.name) :
+      cell: ({ permission: p, location, assignment }) => location ? title : p ? (
+        <span title={p.name}>{reportedAppPermissionLabel(intl, p.name)}</span>
+      ) :
         assignment ? intl.formatMessage({ id: 'device.permissions.noMetadata', defaultMessage: 'No known permissions. Scan the device after installation.' })
           : intl.formatMessage({ id: 'device.permissions.none', defaultMessage: 'None requested' }) };
   const access: Column<Row> = { key: 'access', header: intl.formatMessage({ id: 'device.permissions.access', defaultMessage: 'Current access' }),
