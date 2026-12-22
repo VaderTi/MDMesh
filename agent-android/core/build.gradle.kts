@@ -47,6 +47,7 @@ android {
         // Shared vectors live outside the module. A change to them must rerun the tests.
         unitTests.all {
             it.inputs.file(rootProject.file("../proto/vectors/server-addresses.json"))
+            it.inputs.file(rootProject.file("../proto/vectors/wake-signal.json"))
             it.inputs.file(rootProject.file("../proto/vectors/apps-permissions.json"))
             it.inputs.file(rootProject.file("../proto/vectors/deferred-permissions.json"))
             it.inputs.file(rootProject.file("../proto/vectors/android-users.json"))

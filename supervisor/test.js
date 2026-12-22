@@ -607,12 +607,13 @@ function freePort() {
   return new Promise((r) => { const s = http.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 }
 /** Spawn server.js with `env` (merged over a minimal safe base) and resolve once `until` appears in its output.
- *  Returns { child, port, log() }. The caller's tt.after must kill it (use stopChild). */
+ *  Returns { child, port, log() }. The caller's tt.after must kill it (use stopChild). It leads its own process group,
+ *  with the scripts it runs (self-update.sh, apply.sh and their stubs), so stopChild can end them all. */
 async function spawnSupervisor(dir, env, until, extraArgs = [], attempt = 1) {
   const path = require('path');
   const port = await freePort();
   const child = cp.spawn(process.execPath, [...extraArgs, path.join(__dirname, 'server.js')], {
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe'], detached: true,
     env: { ...process.env, GITHUB_REPO: '', GITHUB_TOKEN: '', SUPERVISOR_PORT: String(port), SUPERVISOR_BIND: '127.0.0.1',
       APPLY_SUPPORTED: '0', AUTO_UPDATE: '0', UPDATE_CHANNEL: 'stable', POLL_INTERVAL_HOURS: '6', CURRENT_VERSION: '0.0.0',
       MANIFEST_PUBKEY: path.join(dir, 'none.pub'), APK_CACHE_DIR: path.join(dir, 'apk'), PUBLISH_APK_TO: '',
@@ -638,13 +639,41 @@ async function spawnSupervisor(dir, env, until, extraArgs = [], attempt = 1) {
     if (attempt < 3 && /EADDRINUSE/.test(log)) return spawnSupervisor(dir, env, until, extraArgs, attempt + 1);
     throw e;
   }
+  groups.add(child.pid);
   return { child, port, log: () => log };
 }
+/** Process groups of the supervisors still up: killed if the run is interrupted (they are not in the terminal's group). */
+const groups = new Set();
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.once(sig, () => {
+    for (const g of groups) try { process.kill(-g, 'SIGKILL'); } catch { /* gone */ }
+    process.kill(process.pid, sig); // and end as the signal would have
+  });
+}
+/** Whether a process of group `pgid` still runs (a zombie has stopped writing). Linux /proc; elsewhere it can't tell. */
+function groupRuns(pgid) {
+  const fs = require('fs');
+  if (!fs.existsSync('/proc/self/stat')) return false;
+  return fs.readdirSync('/proc').some((p) => {
+    let stat;
+    try { stat = fs.readFileSync(`/proc/${p}/stat`, 'utf8'); } catch { return false; } // not a pid, or just gone
+    const [state, , pgrp] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    return +pgrp === pgid && state !== 'Z';
+  });
+}
+/** Stop a supervisor and every script it started. Killing server.js alone leaves a self-update.sh or apply.sh running,
+ *  still writing in the deploy dir the after hook then removes (ENOTEMPTY), or into the next supervisor's run. A child
+ *  that leads no group (a lock holder) is stopped alone. */
 async function stopChild(child) {
-  if (child && child.exitCode === null && child.signalCode === null) {
-    const exited = new Promise((r) => child.once('exit', r));
-    child.kill();
-    await exited;
+  if (!child) return;
+  groups.delete(child.pid);
+  const exited = child.exitCode === null && child.signalCode === null && new Promise((r) => child.once('exit', r));
+  try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+  await exited;
+  const end = Date.now() + 5000;
+  while (groupRuns(child.pid)) {
+    if (Date.now() > end) throw new Error(`process group ${child.pid} still runs 5 s after SIGKILL`);
+    await new Promise((r) => setTimeout(r, 10));
   }
 }
 async function waitFor(fn, what, ms = 10000) {
@@ -1794,11 +1823,12 @@ t.test('after an apply, status shows the new current even when the next poll fai
     a.equal(s.current, '0.0.2', 'current is the applied version even though the poll failed');
     a.equal(s.updateAvailable, false, 'the applied release is no longer offered');
 
-    // The self-update helper atomically renames its own status file in this directory.
-    // Compare the actual backups, including a rewrite of the same timestamped dump.
+    // Ignore self-update.sh's status and temporary files. Check backup contents too,
+    // so overwriting a dump with the same timestamp can't pass unnoticed.
     const snapshot = () => fs.readdirSync(d.backups).sort()
-      .filter(name => name === 'latest' || /\.(env|sql)$/.test(name))
-      .map(name => [name, fs.readFileSync(path.join(d.backups, name))]);
+      .filter(name => !name.startsWith('supervisor-update.'))
+      .map(name => [name, name === 'latest' || /\.(env|sql)$/.test(name)
+        ? fs.readFileSync(path.join(d.backups, name)) : null]);
     const backups = snapshot();
     a.ok(backups.some(([name]) => name === 'latest'), 'the first update armed a backup');
     const again = await fetch(`http://127.0.0.1:${sup.port}/update/apply`, { method: 'POST', headers: ADMIN });
