@@ -176,8 +176,19 @@ class DpmWritesTest {
         return Recording.writes
     }
 
-    @Test fun `an unverified level writes every value, set or not`() {
-        assertEquals(16, twice(gate(emptySet())).size)
+    @Test fun `an unverified level skips only the repeated permission write`() {
+        val changes = twice(gate(emptySet()))
+        assertEquals(15, changes.size)
+        assertEquals(1, changes.count { it == "grant" })
+    }
+
+    @Test fun `unverified levels release a rule only once and never write an unmanaged default`() {
+        val gate = gate(emptySet())
+        val free = DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
+        assertTrue(gate.grantState("com.kiosk", CAMERA, free))
+        assertTrue(gate.grantState("com.kiosk", CAMERA, GRANTED))
+        repeat(2) { assertTrue(gate.grantState("com.kiosk", CAMERA, free)) }
+        assertEquals(listOf("grant", "grant"), Recording.writes)
     }
 
     @Test fun `API 30 to 36 are verified`() {

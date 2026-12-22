@@ -27,12 +27,12 @@ class AdminPolicyComplianceTest {
         shadowOf(dpm).setDeviceOwner(AdminReceiver.componentName(app))
     }
 
-    @Test fun `enrollment never makes the device auto-grant, and grants every app MDMesh installs`() {
+    @Test fun `enrollment keeps prompting and does not enable the legacy grant baseline`() {
         Robolectric.buildActivity(AdminPolicyComplianceActivity::class.java).create()
         assertEquals(
             DevicePolicyManager.PERMISSION_POLICY_PROMPT,
             dpm.getPermissionPolicy(AdminReceiver.componentName(app)),
         )
-        assertEquals(true, SharedPrefsConfigStateStore(app).grantAllManaged)
+        assertEquals(null, SharedPrefsConfigStateStore(app).grantAllManaged)
     }
 }

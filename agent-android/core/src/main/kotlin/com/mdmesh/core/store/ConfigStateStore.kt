@@ -63,6 +63,8 @@ interface ConfigStateStore {
      * documents from an older server that omit the optional section.
      */
     var activeAppPermissions: List<ConfigAppPermissions>
+    /** Successfully released keys that an older, still saved document could try to release again. */
+    var releasedAppPermissions: Set<String>
     var permissionInstalls: PermissionInstallState?
 
     /** Packages suspended by the app-use allowlist policy; only these may be unsuspended on release. */
@@ -75,13 +77,10 @@ interface ConfigStateStore {
      */
     var holdEndedFor: String?
 
-    /** Whether the kiosk guard grants every app the agent installed or only [installedByAgent]; null: undecided. */
+    /** Legacy baseline scope, absent on new enrollments and after migration. */
+    fun finishLegacyGrants(): Boolean
     val grantAllManaged: Boolean?
-    fun saveGrantAllManaged(all: Boolean): Boolean // durable when true, as below
-
-    /** The apps this agent installed or updated (`app.install`, one at a time). Both kept by [clear]. */
     val installedByAgent: Set<String>
-    fun addInstalledByAgent(pkg: String): Boolean
 
     companion object {
         /** Well-formed (64 hex) but never a real revision, so it never matches the configuration. */
@@ -141,6 +140,7 @@ class SharedPrefsConfigStateStore(context: Context) : ConfigStateStore {
             .remove(KEY_DELIVERED)
             .remove(KEY_UNRELEASED)
             .remove(KEY_APP_PERMISSIONS)
+            .remove(KEY_RELEASED_APP_PERMISSIONS)
             .remove(KEY_PERMISSION_INSTALLS)
             .remove(KEY_HOLD_ENDED)
             .commit()
@@ -163,6 +163,9 @@ class SharedPrefsConfigStateStore(context: Context) : ConfigStateStore {
             val state = ConfigApplyPayload(revision = "", appPermissions = v)
             prefs.edit().putString(KEY_APP_PERMISSIONS, ConfigStateCodec.encode(state)).commit()
         }
+    override var releasedAppPermissions: Set<String>
+        get() = prefs.getStringSet(KEY_RELEASED_APP_PERMISSIONS, null)?.toSet().orEmpty()
+        set(v) { check(prefs.edit().putStringSet(KEY_RELEASED_APP_PERMISSIONS, v.toSet()).commit()) }
     override var permissionInstalls: PermissionInstallState?
         get() = prefs.getString(KEY_PERMISSION_INSTALLS, null)?.let {
             runCatching { ProtocolJson.json.decodeFromString(PermissionInstallState.serializer(), it) }.getOrNull()
@@ -183,15 +186,14 @@ class SharedPrefsConfigStateStore(context: Context) : ConfigStateStore {
         set(v) { prefs.edit().putString(KEY_HOLD_ENDED, v).commit() }
     override val grantAllManaged: Boolean?
         get() = if (prefs.contains(KEY_GRANT_ALL)) prefs.getBoolean(KEY_GRANT_ALL, false) else null
-    override fun saveGrantAllManaged(all: Boolean) = prefs.edit().putBoolean(KEY_GRANT_ALL, all).commit()
+    override fun finishLegacyGrants() = prefs.edit().remove(KEY_GRANT_ALL).remove(KEY_INSTALLED).commit()
     override val installedByAgent: Set<String>
         get() = prefs.getStringSet(KEY_INSTALLED, null)?.toSet().orEmpty()
-    override fun addInstalledByAgent(pkg: String) =
-        prefs.edit().putStringSet(KEY_INSTALLED, installedByAgent + pkg).commit()
     private companion object {
         const val KEY_DOC = "doc"; const val KEY_REV = "revision"; const val KEY_DELIVERED = "deliveredDoc"
         const val KEY_UNRELEASED = "unreleased"
         const val KEY_APP_PERMISSIONS = "appPermissions"
+        const val KEY_RELEASED_APP_PERMISSIONS = "releasedAppPermissions"
         const val KEY_PERMISSION_INSTALLS = "permissionInstalls"
         const val KEY_APP_ACCESS = "appAccessSuspended"
         const val KEY_HOLD_ENDED = "holdEndedFor"
@@ -217,6 +219,7 @@ class InMemoryConfigStateStore : ConfigStateStore {
         delivered = null
         unreleased = emptySet()
         activeAppPermissions = emptyList()
+        releasedAppPermissions = emptySet()
         permissionInstalls = null
         holdEndedFor = null
         configuredKioskState.value = configuredKiosk()
@@ -228,11 +231,15 @@ class InMemoryConfigStateStore : ConfigStateStore {
         set(value) { field = value; configuredKioskState.value = configuredKiosk() }
     override var unreleased: Set<String> = emptySet()
     override var activeAppPermissions: List<ConfigAppPermissions> = emptyList()
+    override var releasedAppPermissions: Set<String> = emptySet()
     override var permissionInstalls: PermissionInstallState? = null
     override var suspendedByAppAccess: Set<String> = emptySet()
     override var holdEndedFor: String? = null
     override var grantAllManaged: Boolean? = null
-    override fun saveGrantAllManaged(all: Boolean): Boolean { grantAllManaged = all; return true }
+    override fun finishLegacyGrants(): Boolean {
+        grantAllManaged = null
+        installedByAgent = emptySet()
+        return true
+    }
     override var installedByAgent: Set<String> = emptySet()
-    override fun addInstalledByAgent(pkg: String): Boolean { installedByAgent += pkg; return true }
 }

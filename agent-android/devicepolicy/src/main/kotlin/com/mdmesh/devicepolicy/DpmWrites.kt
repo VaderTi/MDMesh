@@ -53,11 +53,10 @@ class DpmWrites(
 
     /** Fixes [pkg]'s [permission] at [state], or lets it go with DEFAULT. False when Android refuses (a skip: true). */
     fun grantState(pkg: String, permission: String, state: Int): Boolean {
-        var done = true
-        write({ dpm.getPermissionGrantState(admin, pkg, permission) == state }) {
-            done = dpm.setPermissionGrantState(admin, pkg, permission, state)
+        if (runCatching { dpm.getPermissionGrantState(admin, pkg, permission) == state }.getOrDefault(false)) {
+            return true
         }
-        return done
+        return dpm.setPermissionGrantState(admin, pkg, permission, state)
     }
 
     /** The lock-task allowlist, in any order. API 24–25 can't read it back, so they always write. */

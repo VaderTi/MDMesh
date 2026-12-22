@@ -8,7 +8,6 @@ import com.mdmesh.core.kiosk.FakeHome
 import com.mdmesh.core.kiosk.KioskApplier
 import com.mdmesh.core.kiosk.KioskGuard
 import com.mdmesh.core.kiosk.LoggedRecords
-import com.mdmesh.core.store.InMemoryConfigStateStore
 import com.mdmesh.core.store.InMemoryKioskStateStore
 import com.mdmesh.kiosk.KioskResult
 import com.mdmesh.kiosk.OverlayReads
@@ -31,10 +30,8 @@ class AppInstallKioskTest {
         assertEquals("not installed yet", setOf("com.a"), d.uninstallBlocked)
         d.apps["com.new"] = emptyList()
         val rules = mutableListOf<String>()
-        val config = InMemoryConfigStateStore()
-        AppInstallHandler.afterInstall(config, { rules += it }, kiosk)("com.new")
+        AppInstallHandler.afterInstall({ rules += it }, kiosk)("com.new")
         assertEquals(listOf("com.new"), rules)
         assertTrue("com.new" in d.uninstallBlocked)
-        assertEquals("noted as MDMesh's", setOf("com.new"), config.installedByAgent)
     }
 }

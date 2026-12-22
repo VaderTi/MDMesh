@@ -2,6 +2,7 @@ package com.mdmesh.core.sync
 
 import android.app.KeyguardManager
 import android.app.admin.DevicePolicyManager.PERMISSION_POLICY_AUTO_GRANT
+import android.app.admin.DevicePolicyManager.PERMISSION_POLICY_PROMPT
 import android.content.ComponentName
 import android.content.Context
 import android.os.PowerManager
@@ -119,11 +120,14 @@ class KioskGuardWorkerTest {
     }
 
     @Test fun `a run settles the guard`() {
+        d.policy = PERMISSION_POLICY_AUTO_GRANT
         assertEquals(ListenableWorker.Result.success(), runBlocking { worker(0).doWork() })
-        assertEquals(PERMISSION_POLICY_AUTO_GRANT, d.policy)
+        assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
+        assertEquals(setOf("com.a"), d.uninstallBlocked)
     }
 
     @Test fun `a run the device refuses ends, for the next start, apply or lock-task change`() {
+        d.policy = PERMISSION_POLICY_AUTO_GRANT
         d.ignorePolicy = true
         assertEquals(ListenableWorker.Result.success(), runBlocking { worker(0).doWork() })
     }

@@ -1,7 +1,6 @@
 package com.mdmesh.core.config
 
 import android.Manifest.permission.CAMERA
-import android.app.admin.DevicePolicyManager.PERMISSION_POLICY_AUTO_GRANT
 import android.app.admin.DevicePolicyManager.PERMISSION_POLICY_PROMPT
 import android.content.ComponentName
 import android.os.UserManager
@@ -118,7 +117,7 @@ class ConfigApplierKioskExitTest {
         assertEquals(why, PERMISSION_POLICY_PROMPT, d.policy)
         assertTrue(why, d.restrictions.isEmpty())
         assertTrue(why, d.uninstallBlocked.isEmpty())
-        assertTrue("$why: the grants made in kiosk can be revoked", d.fixed.isEmpty())
+        assertTrue("$why: no permission grants are fixed by kiosk", d.fixed.isEmpty())
         assertNull(why, records.record)
     }
 
@@ -127,11 +126,12 @@ class ConfigApplierKioskExitTest {
             val device = inConfiguredKiosk()
             device.agent.kiosk.enter(kiosk("b"))
             device.d.requestUnderPolicy("com.b", CAMERA)
+            assertTrue(device.d.fixed.isEmpty())
             device.endsAtOnce = atOnce
             assertEquals("applied", device.agent.applier.apply(doc("d1")).outcomes["kiosk"])
             assertNull(device.saved.load())
             if (!atOnce) {
-                assertEquals("armed until lock task ends", PERMISSION_POLICY_AUTO_GRANT, device.d.policy)
+                assertEquals(PERMISSION_POLICY_PROMPT, device.d.policy)
                 assertTrue(UserManager.DISALLOW_APPS_CONTROL in device.d.restrictions)
                 assertTrue(UserManager.DISALLOW_FACTORY_RESET in device.d.restrictions)
                 device.lockTaskEnds()
@@ -254,7 +254,7 @@ class ConfigApplierKioskExitTest {
         val device = inConfiguredKiosk(io = StandardTestDispatcher(testScheduler))
         device.home.log.clear()
         var job: Job? = null
-        device.d.beforeChange = { if (it == "policy:$PERMISSION_POLICY_PROMPT") job!!.cancel() }
+        device.d.beforeChange = { if (it == "uninstallBlocked:com.a:false") job!!.cancel() }
         job = launch { device.agent.applier.apply(doc("d1")) }
         job.join()
         assertTrue("cancelled", job.isCancelled)
@@ -273,7 +273,7 @@ class ConfigApplierKioskExitTest {
         afterPolicies = { past.countDown() }
         var racer: Thread? = null
         d.beforeChange = {
-            if (racer == null && it == "policy:$PERMISSION_POLICY_PROMPT") {
+            if (racer == null && it == "uninstallBlocked:com.a:false") {
                 racer = thread { runBlocking { write() }; past.countDown() }
                 assertTrue("the write reached the guard", past.await(5, SECONDS))
             }
@@ -321,7 +321,7 @@ class ConfigApplierKioskExitTest {
         var disarming = false
         var racer: Thread? = null
         var outcome: PolicyOutcome? = null
-        device.d.beforeChange = { if (it == "policy:$PERMISSION_POLICY_PROMPT") disarming = true }
+        device.d.beforeChange = { if (it == "uninstallBlocked:com.a:false") disarming = true }
         // In the exit's Factory reset step: the Allow starts, and the exit goes on once it waits for the record.
         device.onSetting = {
             if (disarming && racer == null && Thread.currentThread() === exit) {
@@ -345,11 +345,11 @@ class ConfigApplierKioskExitTest {
         device.agent.toggles[FACTORY_RESET]!!.setEnabled(false) // a policy.apply Block before kiosk
         device.agent.applier.apply(doc("s1", kiosk = kiosk("a")))
         device.locked = true
-        device.d.ignorePolicy = true // a step fails after Factory reset is put back: the record is left for a later run
+        device.d.stuckBlocked += "com.a" // The exit returns Factory reset ownership but leaves the record for retry.
         device.agent.kiosk.exit(force = true, expected = kiosk("a"))
         assertTrue("left unfinished", device.records.record?.releasing == true)
         assertTrue("blocked, as before kiosk", UserManager.DISALLOW_FACTORY_RESET in device.d.restrictions)
-        device.d.ignorePolicy = false
+        device.d.stuckBlocked.clear()
         val outcome = device.agent.toggles[FACTORY_RESET]!!.setEnabled(true)
         assertTrue("$outcome", outcome is PolicyOutcome.Applied)
         device.agent.kiosk.reconcileGuard() // the next lock-task change, apply or boot finishes the exit

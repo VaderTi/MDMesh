@@ -55,8 +55,8 @@ current settings and make your selections again. A failed validation saves none 
 commands have their own **Apply** button and take effect independently.
 
 Choose **Inherit** and **Save changes** to remove the device rule. The current shared value takes effect. With no shared
-rule the agent releases the policy and resumes its normal behavior. Android may keep a previous grant, and the
-agent may grant access automatically in kiosk or for an app it installed. Use **Deny** to require a refusal.
+rule the agent returns control to Android. The current grant or denial remains until the user or Android
+changes it. This applies to MDMesh installs and kiosk apps too. Use **Deny** to require a refusal.
 
 Rules follow the same catalog app and package through APK updates and configuration changes. Removing **Install**
 or changing the package leaves an inactive rule you can clear. Restoring the same assignment reactivates it.

@@ -132,10 +132,10 @@ agents use both colours as sent.
   it is.
   It is separate from `requestUpdates`. Agents without it, and Android 10 and older, report `unsupported`.
 - **1.7:** the `appPermissions` section: per app the configuration installs, runtime permissions set to `grant` or
-  `deny` (`DevicePolicyManager.setPermissionGrantState`, Device Owner). A rule left out goes back to Default: granted
-  for an app MDMesh grants outside kiosk ([KIOSK.md](KIOSK.md#app-permissions-outside-kiosk)), otherwise Android
-  asks. An empty list releases every override the agent set; an absent section (an older server) leaves them. The
-  agent skips permissions an installed app does not request (`not-requested`). Since protocol 1.21, a missing app
+  `deny` (`DevicePolicyManager.setPermissionGrantState`, Device Owner). Removing a rule returns that permission to
+  Android's default policy without granting or revoking access. An empty list releases every configuration rule.
+  An absent section from an older server leaves them in place. The agent skips permissions an installed app
+  does not request (`not-requested`). Since protocol 1.21, a missing app
   leaves its rules in the saved document with `deferred: app not installed`. This alone does not block the revision.
   The agent applies the app's current rules after installation and on updates. Only agents that advertise
   `app.runtimePermissions` get the section; the others get the document without it, under that document's revision,

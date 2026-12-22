@@ -61,7 +61,7 @@ class KioskGuardTest : GuardTestBase() {
         val g = guard(d)
         assertEquals(KioskResult.Ok, g.arm(setOf("com.kiosk")))
         assertEquals("the record comes first", "record:save", d.log.first())
-        assertEquals(PERMISSION_POLICY_AUTO_GRANT, d.policy)
+        assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
         assertEquals(setOf("com.kiosk"), d.uninstallBlocked)
         assertEquals(setOf(appsControl, windows, unknownSources, reset), d.restrictions)
         assertTrue(g.held())
@@ -86,17 +86,21 @@ class KioskGuardTest : GuardTestBase() {
         d.log.clear()
         assertEquals(KioskResult.Ok, g.arm(setOf("com.kiosk")))
         assertEquals("no change, no write", emptyList<String>(), d.log.filterNot { it.startsWith("uninstallBlocked") })
-        // A new guard (a new process) reads the device's policy as auto-grant now; the prior one stays the saved one.
+        // A new process keeps the saved state.
         guard(d, records).arm(setOf("com.kiosk"))
         assertEquals(first, records.record)
         assertEquals(PERMISSION_POLICY_PROMPT, records.record?.priorPolicy)
     }
 
-    @Test fun `a policy the device doesn't take is reported`() {
-        val d = device().apply { ignorePolicy = true }
-        val r = guard(d).arm(setOf("com.kiosk"))
-        assertTrue(r is KioskResult.Failed)
-        assertTrue("the others are still made", "com.kiosk" in d.uninstallBlocked && appsControl in d.restrictions)
+    @Test fun `a failed legacy policy change is retried while keeping the kiosk protected`() {
+        val d = device(PERMISSION_POLICY_AUTO_GRANT).apply { ignorePolicy = true }
+        val g = guard(d)
+        assertTrue(g.arm(setOf("com.kiosk")) is KioskResult.Failed)
+        assertEquals(PERMISSION_POLICY_AUTO_GRANT, d.policy)
+        assertTrue("kiosk protected", "com.kiosk" in d.uninstallBlocked && appsControl in d.restrictions)
+        d.ignorePolicy = false
+        assertEquals(KioskResult.Ok, g.arm(setOf("com.kiosk")))
+        assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
     }
 
     @Test fun `an app of the kiosk not installed yet is protected once it is, without failing the arm`() {
@@ -109,122 +113,52 @@ class KioskGuardTest : GuardTestBase() {
         assertEquals(setOf("com.kiosk", "com.later"), d.uninstallBlocked)
     }
 
-    @Test fun `where the admin can't grant sensors, only the kiosk apps' unanswerable ones are denied`() {
-        val d = device().apply { sensorsGrantable = false }
-        d.apps["com.kiosk2"] = listOf(bgLoc)
-        d.fixed[KioskGuard.pair("com.kiosk2", bgLoc)] = PERMISSION_GRANT_STATE_GRANTED // a rule grants it: kept
-        d.apps["com.other"] = listOf(bgLoc)
-        val records = LoggedRecords(d)
-        guard(d, records).arm(setOf("com.kiosk", "com.kiosk2"))
-        assertEquals(PERMISSION_GRANT_STATE_DENIED, d.fixed[KioskGuard.pair("com.kiosk", bgLoc)])
-        assertEquals(PERMISSION_GRANT_STATE_GRANTED, d.fixed[KioskGuard.pair("com.kiosk2", bgLoc)])
-        assertNull("not a kiosk app", d.fixed[KioskGuard.pair("com.other", bgLoc)])
-        assertNull("answerable ones are left to the policy", d.fixed[KioskGuard.pair("com.kiosk", fine)])
-        assertEquals(setOf(KioskGuard.pair("com.kiosk", bgLoc)), records.record?.denied)
-        val save = d.log.lastIndexOf("record:save")
-        val denied = d.log.indexOf("grant:com.kiosk|$bgLoc:$PERMISSION_GRANT_STATE_DENIED")
-        assertTrue("saved before it is set", save < denied)
+    @Test fun `arming and disarming do not write app permission states`() {
+        for (sensorsGrantable in listOf(true, false)) {
+            val d = device().apply { this.sensorsGrantable = sensorsGrantable }
+            val fixed = KioskGuard.pair("com.kiosk", fine)
+            d.fixed[fixed] = PERMISSION_GRANT_STATE_GRANTED
+            val allowed = KioskGuard.pair("com.kiosk", camera)
+            d.granted += allowed
+            val g = guard(d)
+            assertEquals(KioskResult.Ok, g.arm(setOf("com.kiosk")))
+            assertEquals(KioskResult.Ok, g.disarm())
+            assertEquals(mapOf(fixed to PERMISSION_GRANT_STATE_GRANTED), d.fixed)
+            assertTrue(allowed in d.granted)
+            assertTrue(d.log.none { it.startsWith("grant:") })
+        }
     }
 
-    @Test fun `where the admin can grant sensors, nothing is denied`() {
-        val d = device()
-        guard(d).arm(setOf("com.kiosk"))
-        assertTrue(d.fixed.isEmpty())
-    }
-
-    @Test fun `an app already granted it is not denied`() {
-        val d = device().apply { sensorsGrantable = false }
-        d.granted += KioskGuard.pair("com.kiosk", bgLoc)
-        guard(d).arm(setOf("com.kiosk"))
-        assertNull(d.fixed[KioskGuard.pair("com.kiosk", bgLoc)])
-    }
-
-    @Test fun `a disarm after a device that asked puts it back and frees all grants but the rules' and the agent's`() {
-        val d = device()
-        d.fixed[KioskGuard.pair("com.other", camera)] = PERMISSION_GRANT_STATE_DENIED // fixed before kiosk: released
-        d.fixed[KioskGuard.pair(AGENT, fine)] = PERMISSION_GRANT_STATE_GRANTED // the agent's own: kept
+    @Test fun `legacy denials are released while kiosk stays locked and explicit rules are preserved`() {
+        val d = device(PERMISSION_POLICY_AUTO_GRANT)
+        val denial = KioskGuard.pair("com.kiosk", bgLoc)
         val rule = KioskGuard.pair("com.kiosk", fine)
-        val records = LoggedRecords(d)
-        val g = guard(d, records, rules = setOf(rule))
-        g.arm(setOf("com.kiosk"))
+        val fixedBefore = KioskGuard.pair("com.other", camera)
+        val grant = KioskGuard.pair("com.kiosk", camera)
+        d.fixed[denial] = PERMISSION_GRANT_STATE_DENIED
+        d.fixed[rule] = PERMISSION_GRANT_STATE_DENIED
+        d.fixed[fixedBefore] = PERMISSION_GRANT_STATE_GRANTED
         d.requestUnderPolicy("com.kiosk", camera)
-        d.requestUnderPolicy("com.kiosk", fine) // named by a configuration rule: the rule owns it
-        assertEquals(KioskResult.Ok, g.disarm())
-        assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
-        assertNull("released", d.fixed[KioskGuard.pair("com.kiosk", camera)])
-        assertTrue("but still granted", KioskGuard.pair("com.kiosk", camera) in d.granted)
-        assertEquals(PERMISSION_GRANT_STATE_GRANTED, d.fixed[rule])
-        assertNull(d.fixed[KioskGuard.pair("com.other", camera)])
-        assertEquals(PERMISSION_GRANT_STATE_GRANTED, d.fixed[KioskGuard.pair(AGENT, fine)])
-        assertTrue(d.uninstallBlocked.isEmpty())
-        assertTrue("factory reset back to what it was (not blocked)", d.restrictions.isEmpty())
-        assertEquals("the record is cleared last", "record:clear", d.log.last())
-        assertNull(records.record)
-        assertFalse(g.held())
-    }
-
-    @Test fun `the guard's own denials are released on disarm`() {
-        val d = device().apply { sensorsGrantable = false }
-        val g = guard(d)
-        g.arm(setOf("com.kiosk"))
-        g.disarm()
-        assertNull(d.fixed[KioskGuard.pair("com.kiosk", bgLoc)])
-        assertFalse("released to not granted", KioskGuard.pair("com.kiosk", bgLoc) in d.granted)
-    }
-
-    @Test fun `a configuration rule on a pair the guard denied is never reset when kiosk ends`() {
-        val d = device().apply { sensorsGrantable = false }
-        val pair = KioskGuard.pair("com.kiosk", bgLoc)
-        var rules = emptySet<String>()
-        val records = LoggedRecords(d)
-        val g = KioskGuard(d, records, AGENT, permissionRules = { rules }, overlays = OverlayReads.None) { false }
-        g.arm(setOf("com.kiosk"))
-        assertEquals(PERMISSION_GRANT_STATE_DENIED, d.fixed[pair])
-        rules = setOf(pair) // the admin adds a Deny rule for it while in kiosk (applied as DENIED)
-        assertEquals(KioskResult.Ok, g.disarm())
-        assertEquals("the rule's state stands", PERMISSION_GRANT_STATE_DENIED, d.fixed[pair])
-    }
-
-    @Test fun `a switch leaves a rule's pair of the old kiosk as the rule set it`() {
-        val d = device().apply { sensorsGrantable = false }
-        d.apps["com.next"] = listOf(camera)
-        val pair = KioskGuard.pair("com.kiosk", bgLoc)
-        var rules = emptySet<String>()
-        val records = LoggedRecords(d)
-        val g = KioskGuard(d, records, AGENT, permissionRules = { rules }, overlays = OverlayReads.None) { false }
-        g.arm(setOf("com.kiosk"))
-        rules = setOf(pair)
-        g.arm(setOf("com.next"))
-        g.commit(setOf("com.next"))
-        assertEquals(PERMISSION_GRANT_STATE_DENIED, d.fixed[pair])
-        assertEquals(emptySet<String>(), records.record?.denied)
-    }
-
-    @Test fun `a rule granting a pair the guard denied is handed over, not denied again`() {
-        val d = device().apply { sensorsGrantable = false }
-        val pair = KioskGuard.pair("com.kiosk", bgLoc)
-        var rules = emptySet<String>()
-        val records = LoggedRecords(d)
-        val g = KioskGuard(d, records, AGENT, permissionRules = { rules }, overlays = OverlayReads.None) { false }
-        g.arm(setOf("com.kiosk"))
-        rules = setOf(pair)
-        d.setGrantState("com.kiosk", bgLoc, PERMISSION_GRANT_STATE_GRANTED) // the rule, applied
-        d.log.clear()
-        g.arm(setOf("com.kiosk"))
-        assertEquals(PERMISSION_GRANT_STATE_GRANTED, d.fixed[pair])
-        assertTrue(d.log.none { it.startsWith("grant:") })
-        assertEquals(emptySet<String>(), records.record?.denied)
-    }
-
-    @Test fun `every grant-state write of the guard holds the lock the configuration's rules take`() {
-        val d = device().apply { sensorsGrantable = false }
+        val records = LoggedRecords(d).apply {
+            record = GuardRecord(
+                PERMISSION_POLICY_PROMPT, setOf("com.kiosk"), setOf(fixedBefore), denied = setOf(denial, rule),
+            )
+        }
         val lock = PermissionGrantLock()
         val unlocked = mutableListOf<String>()
         d.beforeChange = { if (it.startsWith("grant:") && !lock.isHeldByCurrentThread()) unlocked += it }
-        val g = KioskGuard(d, LoggedRecords(d), AGENT, grantLock = lock, overlays = OverlayReads.None) { false }
-        g.arm(setOf("com.kiosk"))
-        d.requestUnderPolicy("com.kiosk", camera)
-        g.disarm()
+        val g = KioskGuard(
+            d, records, AGENT, permissionRules = { setOf(rule) }, grantLock = lock, overlays = OverlayReads.None,
+        ) { true }
+        assertEquals(KioskResult.Ok, g.arm(setOf("com.kiosk")))
+        assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
+        assertNull(d.fixed[denial])
+        assertNull(d.fixed[grant])
+        assertTrue(grant in d.granted)
+        assertEquals(PERMISSION_GRANT_STATE_DENIED, d.fixed[rule])
+        assertEquals(PERMISSION_GRANT_STATE_GRANTED, d.fixed[fixedBefore])
+        assertTrue(g.protects("com.kiosk"))
+        assertTrue(records.record?.permissionsReleased == true)
         assertTrue(d.log.any { it.startsWith("grant:") })
         assertEquals(emptyList<String>(), unlocked)
     }
@@ -234,7 +168,6 @@ class KioskGuardTest : GuardTestBase() {
         val records = LoggedRecords(d)
         assertEquals(KioskResult.Ok, guard(d, records).arm(setOf("com.kiosk")))
         assertEquals(0, d.stateReads)
-        assertEquals(0, d.installedListings)
         assertNull(records.record?.fixedBefore)
     }
 
@@ -248,19 +181,6 @@ class KioskGuardTest : GuardTestBase() {
         assertEquals(KioskResult.Ok, guard(d, records).disarm())
         assertEquals("in the snapshot: kept", PERMISSION_GRANT_STATE_DENIED, d.fixed[before])
         assertNull("fixed in kiosk: released", d.fixed[KioskGuard.pair("com.kiosk", camera)])
-    }
-
-    @Test fun `a device that granted asks after kiosk, and the baseline releases what it fixed`() {
-        val d = device(PERMISSION_POLICY_AUTO_GRANT)
-        val g = guard(d)
-        g.arm(setOf("com.kiosk"))
-        assertEquals("no snapshot of every app", 0, d.installedListings)
-        d.requestUnderPolicy("com.kiosk", camera)
-        g.disarm()
-        assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
-        assertEquals(KioskResult.Ok, g.settleBaseline())
-        assertNull("revocable now", d.fixed[KioskGuard.pair("com.kiosk", camera)])
-        assertTrue("never revoked", KioskGuard.pair("com.kiosk", camera) in d.granted)
     }
 
     @Test fun `a device that denied goes back to denying`() {
@@ -305,7 +225,7 @@ class KioskGuardTest : GuardTestBase() {
         assertEquals(setOf("com.next"), records.record?.packages)
         assertNull("its denial released too", d.fixed[KioskGuard.pair("com.kiosk", bgLoc)])
         assertEquals(emptySet<String>(), records.record?.denied)
-        assertEquals("still armed", PERMISSION_POLICY_AUTO_GRANT, d.policy)
+        assertEquals("still armed", PERMISSION_POLICY_PROMPT, d.policy)
     }
 
     @Test fun `an unwritable record still arms the device, and says so`() {
@@ -313,7 +233,7 @@ class KioskGuardTest : GuardTestBase() {
         val records = LoggedRecords(d).apply { writable = false }
         val g = guard(d, records)
         assertTrue(g.arm(setOf("com.kiosk")) is KioskResult.Failed)
-        assertEquals(PERMISSION_POLICY_AUTO_GRANT, d.policy)
+        assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
         assertEquals(setOf("com.kiosk"), d.uninstallBlocked)
         assertTrue("this process still knows it is armed", g.held())
         assertTrue("a record that can't be cleared is kept for the next run", g.disarm() is KioskResult.Failed)
@@ -324,11 +244,9 @@ class KioskGuardTest : GuardTestBase() {
     @Test fun `a lost record disarms what it can and asks again`() {
         val d = device()
         guard(d).arm(setOf("com.kiosk"))
-        d.requestUnderPolicy("com.other", camera)
         val fresh = guard(d, LoggedRecords(d)) // the record is gone
         assertEquals(KioskResult.Ok, fresh.disarm(alsoUnblock = setOf("com.kiosk")))
         assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
-        assertNull("the kiosk's grants released", d.fixed[KioskGuard.pair("com.other", camera)])
         assertTrue(d.uninstallBlocked.isEmpty())
         assertFalse(appsControl in d.restrictions)
         assertTrue("not managed and unknown before: left as it is", reset in d.restrictions)
@@ -385,16 +303,15 @@ class KioskGuardTest : GuardTestBase() {
     }
 
     @Test fun `an unreadable record is never overwritten, nor undone`() {
-        val d = device().apply { sensorsGrantable = false } // the arm also denies, which saves the record as it goes
+        val d = device()
         val records = LoggedRecords(d)
         guard(d, records).arm(setOf("com.kiosk"))
         val saved = records.record
         records.unreadable = true
-        d.policy = PERMISSION_POLICY_PROMPT // something reset it while the record can't be read
-        d.fixed -= KioskGuard.pair("com.kiosk", bgLoc) // and the denial: the arm must deny again, saving nothing
+
         val g = guard(d, records)
         assertTrue("reported", g.arm(setOf("com.kiosk")) is KioskResult.Failed)
-        assertEquals("still protected", PERMISSION_POLICY_AUTO_GRANT, d.policy)
+        assertEquals("still protected", PERMISSION_POLICY_PROMPT, d.policy)
         assertEquals("the saved record is untouched", saved, records.record)
         assertTrue(g.held())
         assertTrue(g.disarm() is KioskResult.Failed)
@@ -428,21 +345,6 @@ class KioskGuardTest : GuardTestBase() {
         assertFalse(reset in d.restrictions)
     }
 
-    @Test fun `a prior policy that can't be read is taken as auto-grant, and the device still asks after`() {
-        val d = device()
-        d.policyUnreadable = true
-        val records = LoggedRecords(d)
-        val g = guard(d, records)
-        g.arm(setOf("com.kiosk"))
-        assertEquals(PERMISSION_POLICY_AUTO_GRANT, records.record?.priorPolicy)
-        d.policyUnreadable = false
-        d.requestUnderPolicy("com.other", camera)
-        g.disarm()
-        assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
-        g.settleBaseline()
-        assertNull("released, with no snapshot", d.fixed[KioskGuard.pair("com.other", camera)])
-    }
-
     @Test fun `an app whose block can't be lifted stays protected, and is tried again`() {
         val d = device()
         d.apps["com.next"] = listOf(camera)
@@ -472,12 +374,13 @@ class KioskGuardTest : GuardTestBase() {
     }
 
     @Test fun `a setting received while a guard step runs survives that step's own save`() {
-        val d = device().apply { sensorsGrantable = false } // the arm saves again after the policy (its denial)
-        val g = guard(d)
-        g.arm(setOf("com.kiosk"))
-        d.policy = PERMISSION_POLICY_PROMPT // so the next arm sets it again, a step this test hooks
-        d.apps["com.kiosk2"] = listOf(bgLoc) // and a new denial after it saves from the copy the arm read first
-        d.beforeChange = { if (it == "policy:$PERMISSION_POLICY_AUTO_GRANT") g.remember(true) }
+        val d = device(PERMISSION_POLICY_AUTO_GRANT)
+        val records = LoggedRecords(d)
+        guard(d, records).arm(setOf("com.kiosk"))
+        records.record = records.record!!.copy(permissionsReleased = false)
+        val g = guard(d, records)
+        d.policy = PERMISSION_POLICY_AUTO_GRANT
+        d.beforeChange = { if (it == "policy:$PERMISSION_POLICY_PROMPT") g.remember(true) }
         g.arm(setOf("com.kiosk", "com.kiosk2"))
         d.beforeChange = {}
         g.disarm()
@@ -576,11 +479,9 @@ class KioskGuardTest : GuardTestBase() {
             val d = device().apply { sensorsGrantable = false }
             val records = LoggedRecords(d)
             guard(d, records).arm(setOf("com.kiosk"))
-            d.requestUnderPolicy("com.kiosk", camera)
             cutAt(d, k) { guard(d, records).disarm() }
             assertEquals("disarm, cut at $k", KioskResult.Ok, guard(d, records).disarm())
             assertDisarmed(d, records, "disarm cut at $k")
-            assertNull("cut at $k: the kiosk's grant released", d.fixed[KioskGuard.pair("com.kiosk", camera)])
         }
     }
 
@@ -594,17 +495,18 @@ class KioskGuardTest : GuardTestBase() {
 
     private fun cutAt(d: FakeGuardDevice, k: Int, op: () -> Unit) {
         var n = 0
-        d.beforeChange = { if (n++ == k) throw ProcessCut() }
+        // A caught storage failure must not let a simulated dead process make later writes.
+        d.beforeChange = { if (n++ >= k) throw ProcessCut() }
         runCatching(op)
         d.beforeChange = {}
     }
 
     private fun assertArmed(d: FakeGuardDevice, records: LoggedRecords, why: String) {
-        assertEquals(why, PERMISSION_POLICY_AUTO_GRANT, d.policy)
+        assertEquals(why, PERMISSION_POLICY_PROMPT, d.policy)
         assertEquals(why, PERMISSION_POLICY_PROMPT, records.record?.priorPolicy)
         assertEquals(why, setOf("com.kiosk"), d.uninstallBlocked)
         assertEquals(why, setOf(appsControl, windows, unknownSources, reset), d.restrictions)
-        assertEquals(why, PERMISSION_GRANT_STATE_DENIED, d.fixed[KioskGuard.pair("com.kiosk", bgLoc)])
+        assertNull(why, d.fixed[KioskGuard.pair("com.kiosk", bgLoc)])
     }
 
     private fun assertDisarmed(d: FakeGuardDevice, records: LoggedRecords, why: String) {

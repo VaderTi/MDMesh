@@ -7,7 +7,6 @@ import com.mdmesh.core.install.ApkPart
 import com.mdmesh.core.install.InstallManager
 import com.mdmesh.core.install.InstallOutcome
 import com.mdmesh.core.install.InstallRequest
-import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
 import com.mdmesh.proto.ProtocolJson
@@ -88,17 +87,11 @@ class AppInstallHandler(
     }
 
     companion object {
-        /**
-         * The agent's after-install steps: the app noted as the agent's ([ConfigStateStore.installedByAgent], which
-         * the kiosk guard grants), [rules] (the configuration's permission rules for the app), then the kiosk
-         * guard, so a kiosk app installed while in kiosk is protected now; each runs whatever the others do.
-         */
+        /** Reapply explicit rules and kiosk protections independently after installation. */
         fun afterInstall(
-            store: ConfigStateStore,
             rules: suspend (packageName: String) -> Unit,
             kiosk: KioskApplier,
         ): suspend (String) -> Unit = each(
-            { check(store.addInstalledByAgent(it)) { "$it not noted as installed by the agent" } },
             rules,
             { kiosk.reconcileGuard() },
         )

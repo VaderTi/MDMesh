@@ -126,12 +126,8 @@ if anything goes wrong.
 
 With agent 0.6.0 or later, while a device is in kiosk mode (from its configuration or a custom kiosk):
 
-- **App permissions:** the kiosk's apps get the permissions they ask for (camera, microphone, location and the
-  rest) without Android asking the person at the device. An app permission rule set to **Deny** in the configuration
-  still wins. On Android 12 or later devices set up without letting the admin grant sensor permissions, the agent
-  leaves requests for camera, microphone, location, physical activity and body sensors to Android, and denies the
-  kiosk's apps the background ones (location and body sensors) they don't already have, unless an app permission rule
-  covers them.
+- **App permissions** follow explicit permission rules. Android handles any other requests.
+  For unattended devices, set the permissions required by the kiosk apps before starting lock task.
 - **Kiosk apps are protected:** they can't be stopped, have their storage cleared, or be uninstalled from the
   device. An **Uninstall** from the console of an app that is still in the kiosk is refused: take the app out of the
   kiosk first.
@@ -146,27 +142,18 @@ With agent 0.6.0 or later, while a device is in kiosk mode (from its configurati
   settings is one of its apps. While a kiosk app has it, other apps that have it can draw over the kiosk too. On
   Android 9 or earlier, a kiosk app can't.
 
-When kiosk mode ends, Android asks again before an app gets a permission (a device that denied them before denies
-them again). The permissions granted in kiosk stay granted, but can be turned off in Android settings. Apps MDMesh
-installed keep theirs fixed, as outside kiosk (see below). The apps can be managed again, and **Factory reset**
-follows the configuration again. A device already in kiosk when its agent updates to 0.6.0 gets all of this at once.
-An agent update while in kiosk briefly takes the device out of lock task; from 0.6.0 it returns to the kiosk by
-itself within seconds.
+When kiosk mode ends, the apps can be managed again and **Factory reset** follows the configuration.
+Entering or leaving kiosk does not grant or deny runtime permissions.
 
 ### App permissions outside kiosk
 
-Outside kiosk, Android asks the person at the device before an app gets a permission such as camera, location,
-contacts or SMS, as it does by default. Apps MDMesh installs are the exception: the agent gives them the permissions
-they declare without a prompt, except background location and background body sensors (use an app permission rule
-for those). On a device that already asked before this release, that covers the apps MDMesh installs or updates from
-then on. An app permission rule always wins.
+The same rules apply inside and outside kiosk. Installing or updating an app through MDMesh does
+not automatically grant location, camera, microphone, contacts, SMS or other runtime permissions.
+Without a rule, Android keeps the user's decision and handles new requests. A configured **Grant** or
+**Deny** continues to apply after installation and updates. Removing a rule returns control to Android
+and keeps the current permission decision. See [device permissions](device-permissions.md).
 
-- An app counts as MDMesh's when the agent installed it, or last updated it. An app later updated by Google Play may
-  ask for permissions the update adds. An app taken out of a configuration but left installed stays MDMesh's.
-- Preinstalled apps and apps from Google Play ask for permissions they don't have yet. On a device nobody uses, run
-  the app in a kiosk, which answers its requests.
-- A device with a kiosk that hasn't started yet (waiting for the setup wizard, for example) keeps its permission
-  setting until the kiosk starts or is removed.
+- Android can show a permission prompt when a newly installed app first needs access.
 - On Android 11 and 12, Android may take back permissions from an app left unused for months, as it does for any app.
 
 ## Leaving kiosk mode

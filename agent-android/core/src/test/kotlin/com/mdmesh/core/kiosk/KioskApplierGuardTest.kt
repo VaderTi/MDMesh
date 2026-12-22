@@ -30,12 +30,6 @@ class KioskApplierGuardTest {
     private val records = LoggedRecords(d)
     private val store = InMemoryKioskStateStore()
     private var locked = false
-    /** Times the device-wide policy went back to asking while lock task was on: must stay 0. */
-    private var askedWhileLocked = 0
-
-    init {
-        d.onPolicy = { if (it == PERMISSION_POLICY_PROMPT && locked) askedWhileLocked++ }
-    }
 
     private fun controller(exit: KioskResult = KioskResult.Ok, enter: KioskResult = KioskResult.Ok) =
         FakeController(enter, exit).apply {
@@ -50,18 +44,19 @@ class KioskApplierGuardTest {
         ) { locked }
 
     private fun armed() =
-        d.policy == PERMISSION_POLICY_AUTO_GRANT && UserManager.DISALLOW_APPS_CONTROL in d.restrictions
+        UserManager.DISALLOW_APPS_CONTROL in d.restrictions
 
     @Test fun `the guard is armed before the kiosk is locked`() = runTest {
         assertEquals(KioskResult.Ok, applier(controller()).enter(a))
-        assertTrue(d.log.indexOf("policy:$PERMISSION_POLICY_AUTO_GRANT") < d.log.indexOf("lock:[com.a]"))
+        assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
+        assertFalse(d.log.any { it.startsWith("grant:") || it.startsWith("policy:") })
         assertTrue(d.log.indexOf("uninstallBlocked:com.a:true") < d.log.indexOf("lock:[com.a]"))
         assertTrue(armed())
         assertTrue(UserManager.DISALLOW_CREATE_WINDOWS in d.restrictions)
     }
 
     @Test fun `a guard that fails in part still locks the kiosk, and is reported apart from it`() = runTest {
-        d.ignorePolicy = true
+        records.writable = false
         val c = controller()
         val app = applier(c)
         assertEquals("the kiosk is up", KioskResult.Ok, app.enter(a))
@@ -98,12 +93,11 @@ class KioskApplierGuardTest {
         app.enter(a)
         locked = true
         assertEquals(KioskResult.Ok, app.exitAfterUnlock())
-        val restored = d.log.lastIndexOf("policy:$PERMISSION_POLICY_PROMPT")
+        val restored = d.log.lastIndexOf("uninstallBlocked:com.a:false")
         assertTrue("disarmed after the controller's exit", d.log.indexOf("exit") < restored)
         assertFalse(armed())
         assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
         assertTrue(d.uninstallBlocked.isEmpty())
-        assertEquals(0, askedWhileLocked)
     }
 
     /** Exits with lock task ending as the controller's exit runs, as it does on a device. */
@@ -136,7 +130,6 @@ class KioskApplierGuardTest {
         c.allowlist = emptyList()
         assertEquals(KioskResult.Ok, app.reconcileGuard())
         assertFalse(armed())
-        assertEquals(0, askedWhileLocked)
     }
 
     @Test fun `a forced exit whose controller call worked but whose task is still locked waits too`() = runTest {
@@ -148,7 +141,6 @@ class KioskApplierGuardTest {
         locked = false
         app.reconcileGuard()
         assertFalse(armed())
-        assertEquals(0, askedWhileLocked)
     }
 
     @Test fun `a switch protects both kiosks until the new one is locked, then only it`() = runTest {
@@ -187,10 +179,11 @@ class KioskApplierGuardTest {
         val app = applier(controller())
         app.enter(a)
         locked = true
-        d.policy = PERMISSION_POLICY_PROMPT // reset by something else
+        d.policy = PERMISSION_POLICY_AUTO_GRANT // reset by something else
         d.restrictions -= UserManager.DISALLOW_APPS_CONTROL
         assertEquals(KioskResult.Ok, app.enter(a))
         assertTrue(armed())
+        assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
     }
 
     @Test fun `an agent updated in kiosk arms at its first start, keeping the policy it finds as the prior one`() =
@@ -265,17 +258,18 @@ class KioskApplierGuardTest {
         assertEquals("enabled once locked", listOf("cleared:com.a", "launcher", "claim:true"), h.log)
     }
 
-    @Test fun `a device that auto-granted asks after its kiosk, and what kiosk fixed is released`() = runTest {
+    @Test fun `a legacy auto-grant policy is removed before kiosk lock and requests stay unfixed`() = runTest {
         d.policy = PERMISSION_POLICY_AUTO_GRANT
         d.apps["com.other"] = listOf(CAMERA)
         val app = applier(controller())
-        app.enter(a)
+        assertEquals(KioskResult.Ok, app.enter(a))
+        assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
         d.requestUnderPolicy("com.other", CAMERA)
+        assertTrue(d.fixed.isEmpty())
         locked = true
         assertEquals(KioskResult.Ok, app.exitAfterUnlock())
         assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
         assertEquals(null, d.fixed[KioskGuard.pair("com.other", CAMERA)])
-        assertEquals(0, askedWhileLocked)
     }
 
     @Test fun `a guard record that can't be read still has an auto-granting device ask, with no kiosk`() = runTest {
@@ -289,13 +283,14 @@ class KioskApplierGuardTest {
         }
     }
 
-    @Test fun `the device is never made to ask while anything could lock it`() = runTest {
+    @Test fun `legacy auto-grant is removed even when lock task is active or the allowlist is unreadable`() = runTest {
+        KioskGuard(d, records, AGENT, overlays = OverlayReads.None) { locked }.arm(setOf("com.a"))
         for (why in listOf("allowlist unreadable", "lock task on")) {
             d.policy = PERMISSION_POLICY_AUTO_GRANT
             val c = controller().apply { allowlistUnreadable = why == "allowlist unreadable" }
             locked = why == "lock task on"
             applier(c).reconcileGuard()
-            assertFalse(why, "policy:$PERMISSION_POLICY_PROMPT" in d.log)
+            assertEquals(why, PERMISSION_POLICY_PROMPT, d.policy)
         }
     }
 

@@ -3,6 +3,7 @@ package com.mdmesh.core.users
 
 import android.Manifest.permission.CAMERA
 import android.app.admin.DevicePolicyManager
+import android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -71,14 +72,14 @@ class UserAppPermissionsTest {
         install(target)
     }
 
-    private fun install(request: UserAppRequest) {
+    private fun install(request: UserAppRequest, granted: Boolean = false) {
         shadowOf(context.packageManager).installPackage(PackageInfo().apply {
             packageName = request.packageName
             firstInstallTime = checkNotNull(request.firstInstallTime)
             longVersionCode = request.versionCode
             signingInfo = SigningInfo().also { Shadow.extract<ShadowSigningInfo>(it).setSignatures(arrayOf(signature)) }
             requestedPermissions = arrayOf(CAMERA)
-            requestedPermissionsFlags = intArrayOf(0)
+            requestedPermissionsFlags = intArrayOf(if (granted) PackageInfo.REQUESTED_PERMISSION_GRANTED else 0)
             applicationInfo = ApplicationInfo().apply {
                 packageName = request.packageName
                 flags = ApplicationInfo.FLAG_INSTALLED
@@ -134,6 +135,20 @@ class UserAppPermissionsTest {
         assertFalse(released.row().containsKey("rule"))
         engine.reconcile(12, null) { it == 12L }
         assertEquals(JsonPrimitive("default"), report().row()["policy"])
+    }
+
+    @Test fun `default removes the policy lock without revoking an existing grant`() = runTest {
+        policy.setProfileOwner(admin)
+        handle.dpm.setPermissionGrantState(admin, target.packageName, CAMERA,
+            DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
+        install(target, granted = true)
+        policy.writes.clear()
+
+        val released = report(report().edit("default"), set)
+        assertEquals(JsonPrimitive("default"), released.row()["policy"])
+        assertEquals(JsonPrimitive(true), released.row()["granted"])
+        engine.reconcile(12, target.packageName) { it == 12L }
+        assertEquals(listOf(PERMISSION_GRANT_STATE_DEFAULT), policy.writes)
     }
 
     @Test fun `Owner configuration and stale or unauthorized writes cannot change Android`() = runTest {

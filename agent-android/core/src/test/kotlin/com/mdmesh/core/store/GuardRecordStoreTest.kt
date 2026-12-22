@@ -61,6 +61,7 @@ class GuardRecordStoreTest {
         denied = setOf("com.a|android.permission.ACCESS_BACKGROUND_LOCATION"),
         factoryResetBefore = false,
         releasing = true,
+        permissionsReleased = true,
     )
 
     @Test fun `no record reads as none`() {
@@ -96,6 +97,7 @@ class GuardRecordStoreTest {
         assertNull("no snapshot: no grant released", r?.fixedBefore)
         assertEquals("factory reset taken as blocked before", true, r?.factoryResetBefore)
         assertEquals(emptySet<String>(), r?.packages)
+        assertEquals(false, r?.permissionsReleased)
     }
 
     @Test fun `a damaged record is recovered at start, before anything reads it`() {

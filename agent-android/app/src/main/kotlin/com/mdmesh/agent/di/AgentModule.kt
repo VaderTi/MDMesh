@@ -427,12 +427,11 @@ object AgentModule {
         installManager: InstallManager,
         applier: ConfigApplier,
         kiosk: KioskApplier,
-        configStore: ConfigStateStore,
         handle: DpmHandle,
     ): CommandHandler =
         AppInstallHandler(
             installManager::install, installManager::launch,
-            AppInstallHandler.afterInstall(configStore, { pkg -> applier.applyAfterInstall(pkg) }, kiosk),
+            AppInstallHandler.afterInstall({ pkg -> applier.applyAfterInstall(pkg) }, kiosk),
             canInstallForOwner = {
                 OwnerUser.isCurrent(android.os.Process.myUid()) &&
                     handle.dpm.isDeviceOwnerApp(handle.admin.packageName)

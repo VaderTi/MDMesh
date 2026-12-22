@@ -30,25 +30,42 @@ class AppPermissionsSection(
 
     override fun entries(doc: ConfigApplyPayload): Map<String, Rule>? = doc.appPermissions?.let(::rulesOf)
 
+    override fun apply(run: SectionRun) {
+        if (run.doc.appPermissions == null) return
+        val released = store.releasedAppPermissions
+        if (released.isNotEmpty()) {
+            val priorKeys = run.previous.flatMapTo(run.unreleased.toMutableSet()) { entries(it).orEmpty().keys }
+            val retained = released.intersect(priorKeys)
+            if (retained != released) store.releasedAppPermissions = retained
+        }
+        super.apply(run)
+    }
+
     /** A state this agent doesn't know (a newer server's) is unsupported, never applied as something else. */
     override fun set(key: String, entry: Rule): String =
         if (entry.state != AppRuntimePermissions.GRANT && entry.state != AppRuntimePermissions.DENY) {
             ConfigOutcome.UNSUPPORTED
         } else {
-            val outcome = grantLock.withLock { appPermissions.set(entry.packageName, entry.permission, entry.state) }
+            val outcome = grantLock.withLock {
+                if (key in store.releasedAppPermissions) store.releasedAppPermissions -= key
+                appPermissions.set(entry.packageName, entry.permission, entry.state)
+            }
             val onItsWay = outcome == AppPermissionOutcome.NotInstalled && entry.packageName in installs
             if (onItsWay) INSTALL_PENDING else outcome.asConfigOutcome()
         }
 
     /** A rule's release to default, under the same lock as its write ([releasing]). */
     override fun release(key: String, entry: Rule?): String? = entry?.let {
-        when (val result = appPermissions.release(it.packageName, it.permission)) {
+        if (key in store.releasedAppPermissions) return ConfigOutcome.APPLIED
+        val outcome = when (val result = appPermissions.release(it.packageName, it.permission)) {
             // A removed app or a permission dropped by an update has no policy left to release.
             AppPermissionOutcome.NotInstalled, AppPermissionOutcome.NotRequested -> ConfigOutcome.APPLIED
             // Losing owner privileges is not confirmation that the earlier policy was removed.
             AppPermissionOutcome.Unsupported -> ConfigOutcome.failed("cannot release permission without owner access")
             else -> result.asConfigOutcome()
         }
+        if (outcome == ConfigOutcome.APPLIED) store.releasedAppPermissions += key
+        outcome
     }
 
     /** The release and the record write under one hold of the lock the kiosk guard reads the record under. */
@@ -71,15 +88,15 @@ class AppPermissionsSection(
         }
     }
 
-    private fun rulesOf(entries: List<ConfigAppPermissions>): Map<String, Rule> =
-        entries.flatMap { entry ->
-            entry.permissions.entries.sortedBy { permissionOrder(it.key, it.value) }.map { (permission, state) ->
-                "$name.${entry.packageName}.$permission" to Rule(entry.packageName, permission, state)
-            }
-        }.toMap()
-
     companion object {
         const val NAME = "appPermissions"
+
+        private fun rulesOf(entries: List<ConfigAppPermissions>): Map<String, Rule> =
+            entries.flatMap { entry ->
+                entry.permissions.entries.sortedBy { permissionOrder(it.key, it.value) }.map { (permission, state) ->
+                    "$NAME.${entry.packageName}.$permission" to Rule(entry.packageName, permission, state)
+                }
+            }.toMap()
 
         /**
          * The document stays stale until each waiting app finishes or the server resends it.

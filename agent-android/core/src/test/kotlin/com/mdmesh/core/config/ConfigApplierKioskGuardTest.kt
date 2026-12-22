@@ -80,7 +80,10 @@ class ConfigApplierKioskGuardTest {
         }
 
     @Test fun `a guard failure never makes a later apply exit a kiosk entered by kiosk dot enter`() = runTest {
-        val d = FakeGuardDevice(apps = mutableMapOf("com.a" to emptyList())).apply { ignorePolicy = true }
+        val d = FakeGuardDevice(apps = mutableMapOf("com.a" to emptyList())).apply {
+            policy = android.app.admin.DevicePolicyManager.PERMISSION_POLICY_AUTO_GRANT
+            ignorePolicy = true
+        }
         val kstore = InMemoryKioskStateStore()
         val c = FakeController(KioskResult.Ok)
         var locked = false
@@ -117,12 +120,12 @@ class ConfigApplierKioskGuardTest {
         assertEquals(listOf(true, true), held)
     }
 
-    @Test fun `a Deny rule removed from MDMesh's app gives it the permission in the same apply`() = runTest {
+    @Test fun `a Deny rule removed from MDMesh's app releases control without granting access`() = runTest {
         val camera = "android.permission.CAMERA"
         val d = FakeGuardDevice(apps = mutableMapOf("com.a" to listOf(camera))).apply {
             installers["com.a"] = "com.mdmesh.agent"
         }
-        store.saveGrantAllManaged(true)
+        store.grantAllManaged = true
         val rules = {
             ((store.delivered ?: store.load())?.appPermissions.orEmpty() + store.activeAppPermissions)
                 .flatMap { e -> e.permissions.keys.map { KioskGuard.pair(e.packageName, it) } }.toSet()
@@ -153,7 +156,7 @@ class ConfigApplierKioskGuardTest {
         )))
         assertEquals(PERMISSION_GRANT_STATE_DENIED, d.fixed[KioskGuard.pair("com.a", camera)])
         a.apply(ConfigApplyPayload(revision = "p2", appPermissions = emptyList()))
-        assertEquals(PERMISSION_GRANT_STATE_GRANTED, d.fixed[KioskGuard.pair("com.a", camera)])
+        assertEquals(null, d.fixed[KioskGuard.pair("com.a", camera)])
     }
 
     /**
@@ -168,7 +171,7 @@ class ConfigApplierKioskGuardTest {
 
         val d = FakeGuardDevice(apps = mutableMapOf("com.a" to listOf(CAMERA, MIC), "com.b" to listOf(CAMERA)))
             .apply { installers += listOf("com.a" to AGENT, "com.b" to AGENT) }
-        val store = InMemoryConfigStateStore().apply { saveGrantAllManaged(true) }
+        val store = InMemoryConfigStateStore().apply { grantAllManaged = true }
         private val controller = Counting(FakeController(KioskResult.Ok))
         var failRelease = false
         private val rules = {
@@ -233,35 +236,35 @@ class ConfigApplierKioskGuardTest {
         assertFalse("grant:$pair:$PERMISSION_GRANT_STATE_GRANTED" in rig.d.log)
     }
 
-    @Test fun `several rules released in one apply run the guard once more, and MDMesh's apps get them all`() =
+    @Test fun `released permissions stay under user control`() =
         runTest {
             val rig = ReleaseRig()
             rig.guardRuns(doc("p1", deny3))
             val kept = listOf(ConfigAppPermissions("com.b", mapOf(CAMERA to AppRuntimePermissions.DENY)))
-            assertEquals("two rules released, one extra run", 2, rig.guardRuns(doc("p2", kept)))
-            assertEquals(PERMISSION_GRANT_STATE_GRANTED, rig.state("com.a", CAMERA))
-            assertEquals(PERMISSION_GRANT_STATE_GRANTED, rig.state("com.a", MIC))
+            assertEquals("two rules released, no extra run", 1, rig.guardRuns(doc("p2", kept)))
+            assertEquals(null, rig.state("com.a", CAMERA))
+            assertEquals(null, rig.state("com.a", MIC))
             assertEquals("still ruled", PERMISSION_GRANT_STATE_DENIED, rig.state("com.b", CAMERA))
         }
 
-    @Test fun `a release that fails runs the guard again, and so does each retry until it works`() = runTest {
+    @Test fun `a failed release retries without granting access`() = runTest {
         val rig = ReleaseRig()
         rig.guardRuns(doc("p1", deny3.take(1)))
         rig.failRelease = true
-        assertEquals("tried: the guard runs", 2, rig.guardRuns(doc("p2", emptyList())))
+        assertEquals("tried: the guard runs", 1, rig.guardRuns(doc("p2", emptyList())))
         assertEquals("not released, not granted", PERMISSION_GRANT_STATE_DENIED, rig.state("com.a", CAMERA))
-        assertEquals("the retry", 2, rig.guardRuns(doc("p3", emptyList())))
+        assertEquals("the retry", 1, rig.guardRuns(doc("p3", emptyList())))
         rig.failRelease = false
-        assertEquals("the retry that works", 2, rig.guardRuns(doc("p4", emptyList())))
-        assertEquals(PERMISSION_GRANT_STATE_GRANTED, rig.state("com.a", CAMERA))
+        assertEquals("the retry that works", 1, rig.guardRuns(doc("p4", emptyList())))
+        assertEquals(null, rig.state("com.a", CAMERA))
         assertEquals("nothing left to release", 1, rig.guardRuns(doc("p5", emptyList())))
     }
 
-    @Test fun `a release while location and connectivity change runs the guard once more`() = runTest {
+    @Test fun `a release while location and connectivity change does not repeat guard work`() = runTest {
         val rig = ReleaseRig()
         rig.guardRuns(doc("p1", deny3, location = "passive", connectivity = "adaptive"))
-        assertEquals(2, rig.guardRuns(doc("p2", emptyList(), location = "high", connectivity = "saver")))
-        assertEquals(PERMISSION_GRANT_STATE_GRANTED, rig.state("com.b", CAMERA))
+        assertEquals(1, rig.guardRuns(doc("p2", emptyList(), location = "high", connectivity = "saver")))
+        assertEquals(null, rig.state("com.b", CAMERA))
     }
 
     @Test fun `an apply that releases no app permission rule runs the guard only once`() = runTest {
@@ -305,6 +308,7 @@ class ConfigApplierKioskGuardTest {
     }
 
     @Test fun `a guard failure on a document with a kiosk is deferred on its own key, the kiosk applied`() = runTest {
+        d.policy = android.app.admin.DevicePolicyManager.PERMISSION_POLICY_AUTO_GRANT
         d.ignorePolicy = true
         val r = applier.apply(ConfigApplyPayload(
             revision = "k2",

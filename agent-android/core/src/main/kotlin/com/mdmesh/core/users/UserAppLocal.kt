@@ -38,7 +38,7 @@ class UserAppLocal @Inject constructor(
     private val permissions: Lazy<UserAppPermissions>,
 ) {
     private val afterInstall = AppInstallHandler.afterInstall(
-        store, { applier.applyAfterInstall(it, allowUninstall = false) }, kiosk,
+        { applier.applyAfterInstall(it, allowUninstall = false) }, kiosk,
     )
     private val protection = ConfigAppUninstaller(context, installer, kiosk::protectsApp)
 

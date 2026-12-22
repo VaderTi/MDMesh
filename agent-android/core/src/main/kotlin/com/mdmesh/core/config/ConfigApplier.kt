@@ -282,10 +282,6 @@ class ConfigApplier(
         // One that throws outside its keys (its record) fails on its name; the keys it reported stay.
         sections.forEach { s -> section<String?>(s.name) { s.apply(run); null }?.let { outcomes[s.name] = it } }
         for (pkg in doc.appUninstallPackages.distinct()) outcomes["appUninstall.$pkg"] = safeUninstall(pkg)
-        // The guard settled while the released rules still held: again, so MDMesh's app is granted now (best effort).
-        if (run.released.any { it.startsWith("${AppPermissionsSection.NAME}.") }) {
-            section(KIOSK_GUARD) { kiosk.reconcileGuard(); null }
-        }
         val result = ConfigApplyResult(doc.revision, outcomes)
         if (persist && succeeded(result)) store.save(doc)
         // Rules waiting for their app, at boot too: stale until applied again (AppPermissionsSection.INSTALL_PENDING).

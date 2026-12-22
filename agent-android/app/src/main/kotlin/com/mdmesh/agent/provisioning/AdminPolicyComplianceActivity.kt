@@ -17,7 +17,7 @@ import com.mdmesh.core.config.ServerConfigStore
 import com.mdmesh.core.kiosk.EnrollmentHiddenApps
 import com.mdmesh.core.location.LocationPermissions
 import com.mdmesh.core.store.AgentDataStores
-import com.mdmesh.core.store.SharedPrefsConfigStateStore
+
 import com.mdmesh.core.sync.CheckInWorker
 import com.mdmesh.policy.wifi.DpmHandle
 
@@ -47,8 +47,7 @@ class AdminPolicyComplianceActivity : Activity() {
         // Before the first enroll: it reports the enrollment-specific id, which needs the org id. On Android 12+ this
         // activity can run before the admin receiver's callbacks that also set it.
         AdminReceiver.setStableOrganizationId(ctx)
-        // A new device: the kiosk guard grants every app MDMesh installs. Before any check-in, which would decide it.
-        runCatching { SharedPrefsConfigStateStore(ctx).saveGrantAllManaged(true) }
+        // Leave application permission decisions to Android unless the administrator sets a rule.
         CheckInWorker.schedule(ctx) // periodic reconcile
         applyBaselinePolicy(ctx)
 

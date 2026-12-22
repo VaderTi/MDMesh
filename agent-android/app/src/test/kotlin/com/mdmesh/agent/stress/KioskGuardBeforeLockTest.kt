@@ -48,6 +48,6 @@ class KioskGuardBeforeLockTest : KioskHarness() {
         launch(grid) // saved as by an older agent: no guard record, no policy set
         assertEquals(ActivityManager.LOCK_TASK_MODE_LOCKED, lockTaskState())
         assertTrue("lock task was started", RecordsLockTask.atLock.isNotEmpty())
-        assertEquals(DevicePolicyManager.PERMISSION_POLICY_AUTO_GRANT to true, RecordsLockTask.atLock.first())
+        assertEquals(DevicePolicyManager.PERMISSION_POLICY_PROMPT to true, RecordsLockTask.atLock.first())
     }
 }

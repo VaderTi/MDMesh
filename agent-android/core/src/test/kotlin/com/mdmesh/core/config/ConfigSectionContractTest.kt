@@ -92,6 +92,27 @@ class ConfigSectionContractTest {
         assertEquals(rules(camera, sms, mic), store.activeAppPermissions)
     }
 
+    @Test fun `retry does not release a permission already returned to user control`() = runTest {
+        applier.apply(ConfigApplyPayload("p1", appPermissions = rules(camera, mic)))
+        val next = ConfigApplyPayload("p2", appPermissions = emptyList())
+        permissions.failing += "org.example/$mic"
+        assertFalse(ConfigApplier.succeeded(applier.apply(next)))
+        assertEquals("p1", store.revision())
+        assertEquals(rules(mic), store.activeAppPermissions)
+
+        permissions.set("org.example", camera, AppRuntimePermissions.DENY)
+        permissions.calls.clear()
+        permissions.failing.clear()
+        val restarted = ConfigApplier(fixedToggles(), noKiosk(), {}, store, appPermissions = permissions)
+        assertTrue(ConfigApplier.succeeded(restarted.apply(next)))
+        assertEquals(listOf("org.example/$mic=default"), permissions.calls)
+
+        restarted.apply(ConfigApplyPayload("p3", appPermissions = rules(camera)))
+        restarted.apply(ConfigApplyPayload("p4", appPermissions = emptyList()))
+        assertEquals(listOf("org.example/$mic=default", "org.example/$camera=grant", "org.example/$camera=default"),
+            permissions.calls)
+    }
+
     @Test fun `the sections run as location, connectivity, then app permissions`() {
         val sections = standardSections({}, {}, store, permissions, PermissionGrantLock(), PendingInstalls())
         assertEquals(listOf("location", "connectivity", "appPermissions"), sections.map { it.name })

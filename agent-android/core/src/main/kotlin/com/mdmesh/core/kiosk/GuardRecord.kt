@@ -25,9 +25,8 @@ import java.io.IOException
  * @property factoryResetBefore whether this admin blocked factory reset before the first arm.
  * @property releasing a disarm has put factory reset back and stopped holding it; the record stays only for steps a
  *   later run still has to finish.
- *
- * An AUTO_DENY prior is put back as it was. Any other prior ends asking (PROMPT): an AUTO_GRANT one is never put
- * back. No 0.5.x path leaves a device on AUTO_DENY.
+ * @property permissionsReleased whether the previous kiosk permission behavior has been cleaned up, or the record
+ *   was created after it was removed.
  */
 data class GuardRecord(
     val priorPolicy: Int,
@@ -36,6 +35,7 @@ data class GuardRecord(
     val denied: Set<String> = emptySet(),
     val factoryResetBefore: Boolean = false,
     val releasing: Boolean = false,
+    val permissionsReleased: Boolean = false,
 )
 
 /** Where [KioskGuard] keeps its [GuardRecord]. */
@@ -74,6 +74,7 @@ class DataStoreGuardRecordStore(private val store: DataStore<Preferences>) : Gua
             fixedBefore = if (p[FIXED_TAKEN] == true) p[FIXED].orEmpty() else null,
             denied = p[DENIED].orEmpty(),
             factoryResetBefore = p[FACTORY_RESET] ?: true,
+            permissionsReleased = p[PERMISSIONS_RELEASED] ?: false,
             releasing = p[RELEASING] ?: false, // unreadable: still held, the cautious side
         )
     }
@@ -87,6 +88,7 @@ class DataStoreGuardRecordStore(private val store: DataStore<Preferences>) : Gua
             p[DENIED] = record.denied
             p[FACTORY_RESET] = record.factoryResetBefore
             p[RELEASING] = record.releasing
+            p[PERMISSIONS_RELEASED] = record.permissionsReleased
         }
         true
     }
@@ -105,6 +107,7 @@ class DataStoreGuardRecordStore(private val store: DataStore<Preferences>) : Gua
         val DENIED = stringSetPreferencesKey("denied")
         val FACTORY_RESET = booleanPreferencesKey("factory_reset_before")
         val RELEASING = booleanPreferencesKey("releasing")
-        val KEYS = listOf(PRIOR, PACKAGES, FIXED_TAKEN, FIXED, DENIED, FACTORY_RESET, RELEASING)
+        val PERMISSIONS_RELEASED = booleanPreferencesKey("permissions_released")
+        val KEYS = listOf(PRIOR, PACKAGES, FIXED_TAKEN, FIXED, DENIED, FACTORY_RESET, RELEASING, PERMISSIONS_RELEASED)
     }
 }

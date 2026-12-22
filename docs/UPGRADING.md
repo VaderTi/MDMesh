@@ -509,6 +509,13 @@ The first report is available after **Devices → Permissions → Scan now**.
 
 ### Unreleased
 
+Update the Android agent on every device to preserve user permission choices. Before updating unattended
+kiosks, configure explicit permission rules for apps that must work without prompts. Installation through
+MDMesh and kiosk mode no longer automatically grant runtime permissions. The agent unlocks previous
+automatic grants on upgrade where it can identify them. It keeps configured rules and the current Android
+permission decision. It cannot reconstruct choices overwritten by an older agent. Review existing access
+on the device, especially for sensitive permissions.
+
 Update the console and server together for app policy exceptions in Users. The migration creates
 an empty overrides table, so existing assignments continue unchanged. Devices use the existing
 configuration and Android user app commands. No re-enrollment is needed.

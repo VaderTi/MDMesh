@@ -19,7 +19,7 @@ interface AppRuntimePermissions {
     /** Zero when absent in this profile, null when package changes cannot be observed. */
     fun installTime(packageName: String): Long? = null
 
-    /** Remove MDMesh's explicit override; the agent's baseline then governs it (granted for its apps, else asked). */
+    /** Remove the policy lock without changing the app's current permission grant. */
     fun release(packageName: String, permission: String): AppPermissionOutcome = set(packageName, permission, DEFAULT)
 
     companion object {
