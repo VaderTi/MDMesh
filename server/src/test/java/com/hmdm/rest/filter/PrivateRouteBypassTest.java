@@ -228,9 +228,9 @@ public class PrivateRouteBypassTest {
             if (path.endsWith("/private")) {
                 path = path + ";x=y";
             }
+            // Let URI quote the whole template, including constraints such as {serial:[0-9]+}.
             ContainerRequest request = new ContainerRequest(URI.create("http://h/rest/"),
-                    URI.create("http://h/rest/" + path.replace("{", "%7B").replace("}", "%7D")), "GET", null,
-                    new MapPropertiesDelegate());
+                    new URI("http", "h", "/rest/" + path, null), "GET", null, new MapPropertiesDelegate());
             assertTrue(route, PrivateRouteGuard.isPrivate(request));
         }
     }

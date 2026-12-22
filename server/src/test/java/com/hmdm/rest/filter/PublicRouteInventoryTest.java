@@ -186,13 +186,14 @@ public class PublicRouteInventoryTest {
                 + "\thandle /files/agent.apk {\n\t\trewrite * /update/agent.apk\n\t\treverse_proxy supervisor:9000\n\t}\n";
         assertEquals(Arrays.asList("/rest/*", "/files/*", "/agent/ws/*"), edgeBackendPaths(sample));
         assertEquals(Arrays.asList("/update/*", "/files/agent.apk"), edgeSupervisorPaths(sample));
+        assertEquals(Arrays.asList("/update/*", "/files/agent.apk"), edgeSupervisorPaths(sample.replace("\n", "\r\n")));
     }
 
     static final String CADDYFILE = "docker/Caddyfile";
     private static final Pattern BACKEND = Pattern.compile("^\\s*@backend\\s+path\\s+(.+)$", Pattern.MULTILINE);
     /** A {@code handle <path> {} block whose own lines include a reverse_proxy to the supervisor. */
     private static final Pattern SUPERVISOR_HANDLE = Pattern.compile(
-            "^\\s*handle\\s+(/\\S*)\\s*\\{\\n((?:(?!\\s*handle\\b)[^\\n]*\\n)*?)\\s*}", Pattern.MULTILINE);
+            "^\\s*handle\\s+(/\\S*)\\s*\\{\\r?\\n((?:(?!\\s*handle\\b)[^\\n]*\\n)*?)\\s*}", Pattern.MULTILINE);
 
     /** The paths of the Caddyfile's {@code @backend} matcher: what the edge sends to the server. */
     static List<String> edgeBackendPaths(String caddyfile) {
