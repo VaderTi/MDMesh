@@ -177,6 +177,17 @@ heartbeat and processes the response normally. At most three follow-up cycles ru
 roster received after command delivery can accompany its result in the same request, so its server timestamp
 can precede the time the server recorded completion.
 
+From protocol 1.26, a check-in response can include `userResults: true`. When enabled, the agent may POST a
+single completed Users command result to `/command-results` using the device bearer secret and the ordinary
+check-in request shape, with that result in `results`. This lets the server record the outcome before the rest
+of a command batch finishes. The endpoint returns a status envelope without commands. The agent retains the
+result for its next ordinary check-in even after HTTP success. Duplicate delivery is safe. An absent or false
+flag selects only the ordinary follow-up path. The endpoint never claims commands or reconciles configuration.
+
+The Android users GET can include `wakeConnected`. A Users wake can carry a numeric `wakeId`. The client
+replies `ack:<wakeId>` on that socket. The server may repeat an unacknowledged hint after 4 and 12 seconds
+while work remains pending. A receipt does not change the command status.
+
 #### Non-system apps per Android user
 
 From 1.23 a row in a complete `telemetry.androidUsers.users` list can include an optional `appInventory`.

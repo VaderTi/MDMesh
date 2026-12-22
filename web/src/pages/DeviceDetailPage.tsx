@@ -72,7 +72,7 @@ import {
 } from './DeviceDetailControl';
 import { DeviceKioskBackground } from './configurations/KioskBackground';
 import { ActivityTab, LocationTab, TelemetryTab } from './DeviceDetailTabs';
-import { DeviceUsers } from './DeviceUsers';
+import { activeUserCommand, DeviceUsers, userPollDelay } from './DeviceUsers';
 import { DevicePermissions } from './DevicePermissions';
 import { AppsTab, useAppScan } from './DeviceDetailApps';
 import { ConfiguredKioskDialog, DeviceKioskDialog } from './DeviceKioskDialog';
@@ -462,7 +462,55 @@ export function DeviceDetailPage() {
     setReturnOpen(false);
   }, [number]);
 
-  /* ---- polling: state, telemetry, config status, command history, events ----
+  // Poll history separately so slow telemetry and events cannot stall a pending Users command.
+  const historyKick = useRef<() => void>(() => undefined);
+  const usersOpen = new URLSearchParams(location.search).get('tab') === 'users';
+  useEffect(() => {
+    if (!number) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: ReturnType<typeof setTimeout>;
+    let running = false;
+    let again = false;
+    let active: CommandHistoryItem | undefined;
+    let started = 0;
+    const run = async () => {
+      if (document.hidden || signal.aborted) return;
+      if (running) { again = true; return; }
+      clearTimeout(timer);
+      running = true;
+      try {
+        const answer = await listCommandHistory(number, 0, signal);
+        if (signal.aborted) return;
+        const items = Array.isArray(answer) ? answer : [];
+        setHistory(items);
+        setHistoryLoaded(true);
+        const next = usersOpen ? activeUserCommand(items) : undefined;
+        if (next?.id !== active?.id || next?.status !== active?.status) started = performance.now();
+        active = next;
+      } catch {
+        active = undefined; // Resume normal polling on errors.
+      } finally {
+        running = false;
+        if (!signal.aborted && !document.hidden) {
+          const delay = active ? userPollDelay(performance.now() - started) : POLL_MS;
+          timer = setTimeout(run, again ? 0 : delay);
+        }
+        again = false;
+      }
+    };
+    historyKick.current = run;
+    document.addEventListener('visibilitychange', run);
+    void run();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', run);
+      historyKick.current = () => undefined;
+    };
+  }, [number, usersOpen]);
+
+  /* ---- polling: state, telemetry, config status, events ----
      Self-scheduling and never overlapping; every answer is dropped once the page shows another device. A refresh
      (after an action) runs the next round now, or right after the one in flight. Paused while the tab is hidden. */
   const kickRef = useRef<() => void>(() => undefined);
@@ -498,13 +546,6 @@ export function DeviceDetailPage() {
             if (!on || generation !== configStatusGeneration.current) return;
             setCfgStatus(v);
             setCfgLoaded(true);
-          })
-          .catch(() => undefined),
-        listCommandHistory(number)
-          .then((v) => {
-            if (!on) return;
-            setHistory(Array.isArray(v) ? v : []);
-            setHistoryLoaded(true);
           })
           .catch(() => undefined),
         getEvents(number)
@@ -546,7 +587,10 @@ export function DeviceDetailPage() {
       kickRef.current = () => undefined;
     };
   }, [number]);
-  const refresh = useCallback(() => kickRef.current(), []);
+  const refresh = useCallback(() => {
+    historyKick.current();
+    kickRef.current();
+  }, []);
   function permissionsSaved() {
     // The next poll must start after the write. A quick undo can restore the old revision.
     configStatusGeneration.current++;

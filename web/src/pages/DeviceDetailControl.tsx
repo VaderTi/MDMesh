@@ -889,6 +889,7 @@ function CommandDetail({ text }: { text: string }) {
 }
 
 export function CommandsCard({
+  timing,
   title,
   items,
   now,
@@ -896,6 +897,7 @@ export function CommandsCard({
 }: {
   title: string;
   items: CommandHistoryItem[];
+  timing?: (command: CommandHistoryItem) => React.ReactNode;
   now: number;
   loaded: boolean;
 }) {
@@ -922,6 +924,7 @@ export function CommandsCard({
                 </span>
               </>
             ) : null}
+            {timing?.(c)}
           </>
         );
       },

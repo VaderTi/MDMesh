@@ -764,6 +764,9 @@
   "device.users.current": {
     "defaultMessage": "Current user {user}"
   },
+  "device.users.deliveryTime": {
+    "defaultMessage": "Delivery {seconds, number} s"
+  },
   "device.users.denied": {
     "defaultMessage": "You don’t have access to this device’s users."
   },
@@ -979,6 +982,9 @@
   "device.users.renamed": {
     "defaultMessage": "User alias saved"
   },
+  "device.users.resultTime": {
+    "defaultMessage": "Delivery to result {seconds, number} s"
+  },
   "device.users.retry": {
     "defaultMessage": "Retry"
   },
@@ -1026,6 +1032,12 @@
   },
   "device.users.wait": {
     "defaultMessage": "Wait for the current user command to finish."
+  },
+  "device.users.wakeConnected": {
+    "defaultMessage": "WebSocket connected"
+  },
+  "device.users.wakeDisconnected": {
+    "defaultMessage": "WebSocket disconnected. Commands wait for the next check-in."
   },
   "device.users.warning": {
     "defaultMessage": "This permanently deletes all apps and data for this Android user and any profiles inside it. This cannot be undone.",

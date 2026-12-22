@@ -28,6 +28,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UserAppInventoryTest {
+    @Test fun `verified affiliation reads fresh policy once and confirms any repair`() {
+        var ids = setOf("other", "ours")
+        var reads = 0
+        val writes = mutableListOf<Set<String>>()
+        fun verify() = UserAppAccess.ensureAffiliation("ours", { reads++; ids }, {
+            writes.add(it)
+            ids = it
+        })
+        assertTrue(verify())
+        assertEquals(1, reads)
+        assertTrue(writes.isEmpty())
+        ids = setOf("other")
+        assertTrue(verify())
+        assertEquals(3, reads)
+        assertEquals(listOf(setOf("other", "ours")), writes)
+    }
+
+    @Test fun `an unconfirmed affiliation write never grants access`() {
+        assertFalse(UserAppAccess.ensureAffiliation("ours", { emptySet() }, {}))
+    }
+
     @Test fun `affiliation is device specific and never falls back to a public constant`() {
         val key = UserAppAccess.affiliation("first-device")
         assertEquals(key, UserAppAccess.affiliation("first-device"))

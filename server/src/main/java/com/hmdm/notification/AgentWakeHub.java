@@ -15,6 +15,10 @@ import javax.inject.Singleton;
 import javax.websocket.Session;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Registry of live agent WebSocket sessions (one per device number) plus the wake fan-out.
@@ -43,6 +47,56 @@ public class AgentWakeHub {
 
     private final AgentCommandDAO commandDAO;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    private final Map<String, Long> outstanding = new ConcurrentHashMap<>();
+    private final AtomicLong sequence = new AtomicLong();
+    private final ScheduledExecutorService retries = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "mdmesh-users-wake");
+        t.setDaemon(true);
+        return t;
+    });
+
+    public void stop() {
+        retries.shutdownNow();
+        outstanding.clear();
+    }
+
+    /** Only an active socket can acknowledge its own latest hint. This never updates command status. */
+    public void receipt(String number, Session socket, String text) {
+        Long id = outstanding.get(number);
+        if (id != null && sessions.get(number) == socket && ("ack:" + id).equals(text)
+                && outstanding.remove(number, id)) {
+            log.debug("Users wake {} acknowledged for {}", id, number);
+        }
+    }
+
+    void schedule(Runnable retry, int seconds) {
+        retries.schedule(retry, seconds, TimeUnit.SECONDS);
+    }
+
+    private void retry(String number, Session socket, Long id, String frame, int attempt) {
+        if (!id.equals(outstanding.get(number))) return;
+        boolean again = false;
+        try {
+            if (sessions.get(number) != socket || !socket.isOpen() || !commandDAO.hasPending(number)) return;
+            if (!id.equals(outstanding.get(number))) return;
+            log.debug("Retry {} of Users wake {} for {}", attempt, id, number);
+            send(socket, number, frame);
+            if (attempt == 1) {
+                schedule(() -> retry(number, socket, id, frame, 2), 8);
+                again = true;
+            }
+        } catch (Exception e) {
+            log.warn("Users wake retry failed for {}", number, e);
+        } finally {
+            if (!again) outstanding.remove(number, id);
+        }
+    }
+
+    private void send(Session socket, String number, String frame) {
+        socket.getAsyncRemote().sendText(frame, result -> {
+            if (!result.isOK()) log.warn("Wake send failed for {}", number, result.getException());
+        });
+    }
 
     @Inject
     public AgentWakeHub(AgentCommandDAO commandDAO) {
@@ -109,7 +163,16 @@ public class AgentWakeHub {
             message.put("wake", "commands");
         }
         try {
-            s.getAsyncRemote().sendText(JSON.writeValueAsString(message));
+            if ("users".equals(wakeKind)) {
+                Long id = sequence.incrementAndGet();
+                String frame = JSON.writeValueAsString(message.put("wakeId", id.longValue()));
+                outstanding.put(deviceNumber, id);
+                schedule(() -> retry(deviceNumber, s, id, frame, 1), 4);
+                log.debug("Sending Users wake {} for {}", id, deviceNumber);
+                send(s, deviceNumber, frame);
+            } else {
+                send(s, deviceNumber, JSON.writeValueAsString(message));
+            }
         } catch (Exception e) {
             log.warn("Agent wake send failed for {}: {}", deviceNumber, e.getMessage());
         }

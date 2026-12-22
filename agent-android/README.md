@@ -174,10 +174,19 @@ and scripts.
 The agent keeps command results until the check-in carrying them is acknowledged. If preparing the event log
 fails, the next attempt retries the same results in order. A partial acknowledgement applies only to that request.
 
-After a batch that creates or removes an Android user, installs or removes a user's app, or scans or changes its
-permissions, the agent checks in again immediately. This reports the result and refreshes the inventory without
-waiting for the next heartbeat or **Sync now**. A long-running command in the same batch can still delay the
-report. If the device loses connectivity, the agent keeps the result for retry.
+After processing a batch with Users commands, the agent immediately checks in again to refresh inventory
+and deliver the durable results. The server safely handles duplicates. If the device loses connectivity,
+the agent keeps the results for retry.
+
+With protocol 1.26, servers can enable `userResults` to accept a completed Users command result immediately at
+`/command-results`, while other commands in the batch continue. The agent keeps the result for the next ordinary
+check-in even if the early request succeeds. The early request has a five-second timeout.
+
+To investigate latency on a connected test device, run
+`adb logcat -v time -s UsersLatency CheckInService TransportManager`. Compare collection, HTTP, profile
+binding and execution times with delivery and result times in Users. The WebSocket indicator reflects
+the server session. A wake receipt confirms signal delivery only. The agent holds a partial wake lock for
+up to 30 seconds during that exchange. Socket pings run every 30 seconds instead of 50.
 
 The device must satisfy Android's Device Owner setup requirements (typically a newly set up or factory-reset device,
 with no accounts added). Use the release APK and keep using the same release signing key for later updates.

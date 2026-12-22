@@ -24,7 +24,9 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import android.os.Process
+import android.os.SystemClock
 import android.os.UserHandle
+import android.util.Log
 import com.mdmesh.policy.OwnerUser
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
@@ -48,14 +50,18 @@ internal suspend fun <T : Any> UserAppAccess.exchange(
     write: Parcel.() -> Unit = {},
     read: Parcel.() -> T?,
 ): T? {
+    val start = SystemClock.elapsedRealtime()
     val user = (if (prepare()) target(serial) else null) ?: return null
     val connection = UserAppConnection(endpoint.component, endpoint.descriptor, serial, user, read)
+    val binding = SystemClock.elapsedRealtime()
+    var connected: Long? = null
     try {
         val bound = dpm.bindDeviceAdminServiceAsUser(
             admin, Intent().setComponent(endpoint.component), connection, Context.BIND_AUTO_CREATE, user,
         )
         return if (!bound) null else withTimeoutOrNull(timeoutMs) {
             val service = withTimeoutOrNull(BIND_TIMEOUT_MS) { connection.bound.await() }
+            if (service != null) connected = SystemClock.elapsedRealtime()
             if (service == null || !connection.result.isActive || target(serial) != user) return@withTimeoutOrNull null
             service.send(endpoint.descriptor, USER_APP_REQUEST, serial) {
                 writeStrongBinder(connection.receiver)
@@ -67,6 +73,12 @@ internal suspend fun <T : Any> UserAppAccess.exchange(
         // The dispatcher may exist even when Android refused to start a service in a stopped session.
         runCatching { context.unbindService(connection) }
         connection.close()
+        val end = SystemClock.elapsedRealtime()
+        Log.i(
+            "UsersLatency",
+            "phase=${endpoint.component.shortClassName} prepareMs=${binding - start} " +
+                "bindMs=${(connected ?: end) - binding} connected=${connected != null} elapsedMs=${end - start}",
+        )
     }
 }
 

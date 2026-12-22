@@ -473,7 +473,9 @@ public class AgentAdminResource {
         }
         // Best effort: without a live connection it gets the command at its next check-in.
         // A user app change holds the policy lock through the insert. Wake only after that transaction commits.
-        if (!CommandPayloads.userAppCommand(type)) wakeHub.wake(device.getNumber(), "commands");
+        if (!CommandPayloads.userAppCommand(type)) {
+            wakeHub.wake(device.getNumber(), AndroidUsers.command(type) ? "users" : "commands");
+        }
         return command;
     }
 
@@ -802,7 +804,7 @@ public class AgentAdminResource {
                         : Response.OK(CommandHistoryView.from(queued, Actor.loginsVisible()));
             });
             if (response == null) return Response.ERROR(AndroidUsers.UNAVAILABLE);
-            if (response.getStatus() == Response.ResponseStatus.OK) wakeHub.wake(number, "commands");
+            if (response.getStatus() == Response.ResponseStatus.OK) wakeHub.wake(number, "users");
             return response;
         } catch (com.hmdm.security.SecurityException e) {
             return Response.PERMISSION_DENIED();
@@ -853,6 +855,7 @@ public class AgentAdminResource {
         long now = System.currentTimeMillis();
         ObjectNode view = userRoster(device, refused == null);
         if (action == null) {
+            view.put("wakeConnected", wakeHub.isOnline(number));
             if (view.path("users").size() > 0) AndroidUserApps.addCounts(view, commandDAO.userAppCounts(device.getId()));
             return Response.OK(view);
         }

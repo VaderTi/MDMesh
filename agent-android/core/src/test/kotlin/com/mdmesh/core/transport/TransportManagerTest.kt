@@ -35,7 +35,8 @@ class TransportManagerTest {
         private var serverClosing: Pair<Int, String>? = null
         override fun request() = request
         override fun queueSize() = 0L
-        override fun send(text: String) = true
+        val sent = mutableListOf<String>()
+        override fun send(text: String) = sent.add(text)
         override fun send(bytes: ByteString) = true
         override fun close(code: Int, reason: String?): Boolean {
             if (cancelled) return false
@@ -162,6 +163,18 @@ class TransportManagerTest {
         sockets.opened[0].wake()
         scope.runCurrent()
         assertEquals(listOf(WakeSignal("commands")), wakes)
+        assertTrue(sockets.opened[0].sent.isEmpty())
+    }
+
+    @Test
+    fun `a tracked wake gets a receipt and still reaches the host`() {
+        start()
+        val socket = sockets.opened[0]
+        socket.open()
+        socket.listener.onMessage(socket, """{"wake":"commands","wakeId":42}""")
+        scope.runCurrent()
+        assertEquals(listOf("ack:42"), socket.sent)
+        assertEquals(listOf(WakeSignal("commands", wakeId = 42)), wakes)
     }
 
     @Test

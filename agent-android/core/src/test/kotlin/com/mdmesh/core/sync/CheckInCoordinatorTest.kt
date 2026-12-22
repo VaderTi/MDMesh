@@ -746,15 +746,36 @@ class CheckInCoordinatorTest {
     private fun ack(id: String) = CommandResult(commandId = id, status = CommandStatus.DONE, completedAt = "t")
 
     @Test
+    fun `early Users result precedes the next command and survives a lost response`() = runTest {
+        val gate = GateHandler()
+        val api = FakeMdmApi().apply {
+            checkInReplies += AgentCheckInResponse(
+                commands = listOf(cmd("scan", DeviceAction.USER_PERMISSIONS_SCAN), cmd("next", gate.type)),
+                userResults = true,
+            )
+            onUserResult = { throw IOException("offline") }
+        }
+        val sync = coordinator(api, PendingResults(), gate = gate)
+        val job = launch { sync.runOnce() }
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, api.checkInRequests.size)
+        val early = api.userResults.single().results.single()
+        assertEquals("scan", early.commandId)
+        gate.gate.complete(Unit)
+        job.join()
+        assertEquals(early, api.checkInRequests.last().results.first())
+    }
+
+    @Test
     fun `each Users action sends its result and a fresh snapshot in the same run`() = runTest {
         val types = listOf(
             DeviceAction.USERS_CREATE, DeviceAction.USERS_REMOVE, DeviceAction.USER_INSTALL_EXISTING,
             DeviceAction.USER_INSTALL, DeviceAction.USER_UNINSTALL, DeviceAction.USER_PERMISSIONS_SCAN,
             DeviceAction.USER_PERMISSIONS_SET,
         )
-        for (type in types) {
+        for ((type, supported) in types.flatMap { listOf(it to false, it to true) }) {
             val api = FakeMdmApi().apply {
-                checkInReplies += AgentCheckInResponse(commands = listOf(cmd("1", type)))
+                checkInReplies += AgentCheckInResponse(commands = listOf(cmd("1", type)), userResults = supported)
             }
             val pending = PendingResults()
             val ran = mutableListOf<String>()
@@ -769,6 +790,12 @@ class CheckInCoordinatorTest {
                 extraHandlers = listOf(Recorder(type, PendingInstalls(), ran))).runOnce()
 
             assertEquals(type, listOf("1 []"), ran)
+            assertEquals(if (supported) 1 else 0, api.userResults.size)
+            if (supported) {
+                val fast = api.userResults.single()
+                assertNull(fast.telemetry)
+                assertEquals(api.checkInRequests.last().results, fast.results)
+            }
             assertEquals(type, listOf("Bearer sek-1", "Bearer sek-1"), api.checkInAuth)
             assertEquals(type, listOf(0L, 1L), api.checkInRequests.map { it.telemetry?.androidUsers?.collectedAt })
             val result = api.checkInRequests.last().results.single()

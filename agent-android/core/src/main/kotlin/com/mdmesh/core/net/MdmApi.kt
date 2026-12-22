@@ -17,6 +17,11 @@ import retrofit2.http.POST
  * early check-in.
  */
 interface MdmApi {
+    @POST("rest/public/agent/v1/command-results")
+    suspend fun userResult(
+        @Header("Authorization") authorization: String,
+        @Body request: AgentCheckInRequest,
+    ): ResponseEnvelope<String>
 
     /** Publish outcomes without running another check-in or claiming commands. */
     @POST("rest/public/agent/v1/config-progress")

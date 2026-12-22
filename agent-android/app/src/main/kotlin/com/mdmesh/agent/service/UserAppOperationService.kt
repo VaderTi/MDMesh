@@ -24,9 +24,12 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.util.Log
 import com.mdmesh.agent.UserSetupState
 import com.mdmesh.core.command.CommandResults
 import com.mdmesh.core.users.UserAppCommands
+import com.mdmesh.core.users.UserAppCommands.Companion.UNAVAILABLE
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
 import com.mdmesh.proto.CommandStatus
@@ -50,7 +53,6 @@ import javax.inject.Inject
 private const val DESCRIPTOR = "com.mdmesh.agent.userAppOperation.v1"
 private const val INSTALL_TIMEOUT_MS = 12 * 60_000L // Includes copying the parts and PackageInstaller's result.
 private const val OPERATION_TIMEOUT_MS = 45_000L
-private const val UNAVAILABLE = "Managed user is unavailable, start and unlock the session"
 
 private fun unknown(command: CommandEnvelope): String =
     if (command.type in UserAppCommands.PERMISSION_TYPES) "Permission outcome unknown, refresh permissions"
@@ -89,10 +91,11 @@ class UserAppOperationService : Service() {
                     val access = UserAppAccess(applicationContext)
                     fun authorized(target: Long) =
                         target == serial && isActive && callback.isBinderAlive && access.canServe(target)
+                    val start = SystemClock.elapsedRealtime()
                     val result = runCatching {
-                        if (authorized(serial)) commands.executeLocal(command, files, ::authorized)
-                        else CommandResults.failed(command, UNAVAILABLE)
+                        commands.executeLocal(command, files, ::authorized)
                     }.getOrElse { CommandResults.failed(command, unknown(command)) }
+                    Log.i("UsersLatency", "phase=profileExecute elapsedMs=${SystemClock.elapsedRealtime() - start}")
                     callback.report(serial, result)
                 }.invokeOnCompletion {
                     // Also covers cancellation before the worker gets to start.

@@ -67,7 +67,7 @@ class TransportManager internal constructor(
         // Keepalive ping kept just under typical proxy idle timeouts (~100s) to hold the socket open
         // with the fewest radio wakeups. (When idle on battery in adaptive mode the socket is dropped
         // entirely, so this cost only applies while the socket is intentionally held hot.)
-        sockets = okHttpClient.newBuilder().pingInterval(50, TimeUnit.SECONDS).build(),
+        sockets = okHttpClient.newBuilder().pingInterval(PING_SECONDS, TimeUnit.SECONDS).build(),
         baseUrl = serverConfig::baseUrl,
         scope = scope,
         env = Env(clock = SystemClock::elapsedRealtime, log = { Log.i(TAG, it) }),
@@ -196,6 +196,8 @@ class TransportManager internal constructor(
         val signal = WakeSignal.parse(text)
         val cb = onWake
         if (signal != null && cb != null) {
+            // HTTP check-in is still the sole way to claim a command.
+            signal.receipt()?.let { runCatching { socket.send(it) } }
             scope.launch {
                 runCatching { cb(signal) }
                     .onFailure { Log.w(TAG, "wake handler failed", it) }
@@ -278,6 +280,7 @@ class TransportManager internal constructor(
 
     internal companion object {
         const val TAG = "TransportManager"
+        private const val PING_SECONDS = 30L
         const val STABLE_SESSION_MS = 30_000L
         const val MIN_BACKOFF_MS = 1_000L
         const val CLOSE_NORMAL = 1000

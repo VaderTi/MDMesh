@@ -34,12 +34,31 @@ function displayName(intl: IntlShape, user: AndroidUser): string {
     : intl.formatMessage({ id: 'device.users.fallback', defaultMessage: 'User #{serial}' }, { serial: String(user.serialNumber) }));
 }
 
+// A fast acknowledgement may precede the check-in with the new roster or app list.
+export function inventoryDelay(data: AndroidUsers, change: CommandHistoryItem | undefined, elapsed: number) {
+  if (!change || change.status !== 'done' || change.type.startsWith('users.apps.permissions.')) return 5000;
+  const { deliveredAt, completedAt, serialNumber } = change;
+  const apps = change.type.startsWith('users.apps.');
+  const collected = data.users.find((u) => u.serialNumber === serialNumber)?.appsCollectedAt;
+  const waiting = apps
+    ? (collected ?? 0) < (deliveredAt ?? change.createdAt ?? 0)
+    : rosterBehind(data.reportedAt ?? 0, deliveredAt, completedAt);
+  return waiting ? userPollDelay(elapsed) : 5000;
+}
+
+function rosterBehind(reported: number, delivered?: number, completed?: number) {
+  return delivered != null ? reported <= delivered : reported < (completed ?? 0);
+}
+
 // Only the active tab is mounted. A write triggers a fresh read and aborts any pre-write response.
-function useInventory(number: string) {
+function useInventory(number: string, finished?: CommandHistoryItem) {
   const [data, setData] = useState<AndroidUsers>();
   const [failed, setFailed] = useState<'denied' | 'failed'>();
   const [attempt, setAttempt] = useState(0);
+  const { id, type, status, createdAt, deliveredAt, completedAt, serialNumber } = finished ?? {};
   useEffect(() => {
+    const change = id != null && type && status ? { id, type, status, createdAt, deliveredAt, completedAt, serialNumber } : undefined;
+    const started = performance.now();
     const controller = new AbortController();
     const { signal } = controller;
     let timer: ReturnType<typeof setTimeout>;
@@ -48,10 +67,12 @@ function useInventory(number: string) {
       if (busy || document.hidden) return;
       clearTimeout(timer);
       busy = true;
+      let delay = 5000;
       try {
         const answer = await getAndroidUsers(number, signal);
         if (signal.aborted) return;
         if (!Array.isArray(answer?.users)) throw new Error();
+        delay = inventoryDelay(answer, change, performance.now() - started);
         setData(answer);
         setFailed(undefined);
       } catch (error) {
@@ -61,7 +82,7 @@ function useInventory(number: string) {
         setFailed(denied ? 'denied' : 'failed');
       } finally {
         busy = false;
-        if (!signal.aborted) timer = setTimeout(load, 5000);
+        if (!signal.aborted) timer = setTimeout(load, delay);
       }
     };
     document.addEventListener('visibilitychange', load);
@@ -71,7 +92,7 @@ function useInventory(number: string) {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', load);
     };
-  }, [number, attempt]);
+  }, [number, attempt, id, type, status, createdAt, deliveredAt, completedAt, serialNumber]);
   return { data, failed, reload: () => setAttempt((n) => n + 1) };
 }
 
@@ -80,19 +101,42 @@ function canDelete(user: AndroidUser) {
     user.sessionState !== 'foreground' && user.canRemove === true;
 }
 
+const inProgress = (c: CommandHistoryItem) => ['pending', 'delivered', 'accepted'].includes(c.status);
+
+// Keep the full device polling interval unchanged. Only the small command list needs a faster refresh.
+export function userPollDelay(elapsedMs: number) {
+  return elapsedMs < 30_000 ? 1000 : elapsedMs < 60_000 ? 2000 : 5000;
+}
+
+export function activeUserCommand(history: CommandHistoryItem[]) {
+  return history.find((c) => isAndroidUserCommand(c.type) && inProgress(c));
+}
+
+function UserTiming({ command: { createdAt, deliveredAt, completedAt } }: { command: CommandHistoryItem }) {
+  if (!deliveredAt || !createdAt || deliveredAt < createdAt) return null;
+  const seconds = (ms: number) => Math.round(ms / 10) / 100;
+  return <div className="v2-device-meta">
+    <FormattedMessage id="device.users.deliveryTime" defaultMessage="Delivery {seconds, number} s"
+      values={{ seconds: seconds(deliveredAt - createdAt) }} />
+    {completedAt && completedAt >= deliveredAt ? <> · <FormattedMessage id="device.users.resultTime"
+      defaultMessage="Delivery to result {seconds, number} s" values={{ seconds: seconds(completedAt - deliveredAt) }} /></> : null}
+  </div>;
+}
+
 export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: {
   number: string; canEdit: boolean; history: CommandHistoryItem[]; loaded: boolean; refresh: () => void; now: number;
 }) {
   const intl = useIntl();
   const titleId = useId();
-  const { data, failed, reload } = useInventory(number);
   const [change, setChange] = useState<Change>();
   const [queued, setQueued] = useState<CommandHistoryItem>();
   const commands = history.filter((c) => isAndroidUserCommand(c.type));
+  const { data, failed, reload } = useInventory(number, commands.find((c) => !inProgress(c) &&
+    !c.type.startsWith('users.apps.permissions.')));
   const inHistory = queued && commands.some((c) => String(c.id) === String(queued.id));
   useEffect(() => { if (inHistory) setQueued(undefined); }, [inHistory]);
   if (queued && !inHistory) commands.unshift(queued);
-  const pending = commands.some((c) => ['pending', 'delivered', 'accepted'].includes(c.status));
+  const pending = commands.some(inProgress);
   const users = data?.users ?? [];
   const collected = data?.collectedAt;
   const reported = data?.reportedAt ?? 0;
@@ -100,7 +144,7 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
   // The delivery check-in still has the old roster. The next one can carry both the new roster
   // and the result, with reportedAt just before completedAt. App dialogs track their own scans.
   const awaiting = !pending && commands.some((c) => !c.type.startsWith('users.apps.') &&
-    c.status === 'done' && (c.deliveredAt != null ? reported <= c.deliveredAt : reported < (c.completedAt ?? 0)));
+    c.status === 'done' && rosterBehind(reported, c.deliveredAt, c.completedAt));
   const fresh = !failed && !!collected && data?.complete === true && data.canManage === true && !stale && !awaiting;
   const manage = canEdit && fresh;
   const reason = awaiting
@@ -198,6 +242,10 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
           values={{ total: users.length, additional: users.filter((u) => u.type === 'secondary').length }} />
         <span><FormattedMessage id="device.users.current" defaultMessage="Current user {user}"
           values={{ user: <bdi>{current ? displayName(intl, current) : intl.formatMessage(session.unknown)}</bdi> }} /></span>
+        {!failed && typeof data.wakeConnected === 'boolean' && <span>{data.wakeConnected
+          ? <FormattedMessage id="device.users.wakeConnected" defaultMessage="WebSocket connected" />
+          : <FormattedMessage id="device.users.wakeDisconnected" defaultMessage="WebSocket disconnected. Commands wait for the next check-in." />
+        }</span>}
       </div> : null}
       {!!users.length && <Table aria-label={title} rows={users} rowKey={(user) => String(user.serialNumber)} columns={columns} />}
       {users.some((user) => !hasAppReport(user)) && <div className="v2-device-users__summary v2-device-meta">
@@ -207,7 +255,7 @@ export function DeviceUsers({ number, canEdit, history, loaded, refresh, now }: 
     </Card>
     {awaiting && <Callout role="status">{reason}</Callout>}
     {!!commands.length && <CommandsCard title={intl.formatMessage({ id: 'device.users.history', defaultMessage: 'User commands' })}
-      items={commands} now={now} loaded={loaded} />}
+      items={commands} now={now} loaded={loaded} timing={(command) => <UserTiming command={command} />} />}
     {change && <UserDialog number={number} change={change} allowed={allowed} close={() => setChange(undefined)} saved={saved} />}
   </>;
 }

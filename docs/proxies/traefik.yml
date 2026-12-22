@@ -14,7 +14,7 @@ entryPoints:
   websecure:
     address: ":443"
     # No time limit while a request body is read (APK uploads up to 500 MB) or a WebSocket sits idle (the agent's
-    # wake socket; the agent pings every 50 s).
+    # wake socket; the agent pings every 30 s).
     transport:
       respondingTimeouts:
         readTimeout: 0s

@@ -221,15 +221,7 @@ class CheckInCoordinator @Inject constructor(
     /** From here on this cycle's request is (being) sent: later hand-offs need a cycle of their own. */
     private fun sending() = synchronized(handOffLock) { currentSent = true }
 
-    private fun immediateResults(commands: List<CommandEnvelope>): Set<String> {
-        if (commands.none { it.type in USER_COMMANDS }) return emptySet()
-        // Never displace this batch's config.apply behind a backlog: the server could mark it interrupted.
-        return commands.filter { it.type in USER_COMMANDS || it.type == DeviceAction.CONFIG_APPLY }
-            .mapTo(mutableSetOf()) { it.commandId }
-    }
-
     companion object {
-        private val USER_COMMANDS = UserAppCommands.TYPES + setOf(DeviceAction.USERS_CREATE, DeviceAction.USERS_REMOVE)
         /** Trailing cycles one holder runs before it lets go. */
         const val MAX_TRAILING_CYCLES = 3
         private const val PROGRESS_TIMEOUT_MS = 5_000L
@@ -253,6 +245,20 @@ class CheckInCoordinator @Inject constructor(
         }
     }
 
+    // Only the normal check-in consumes the durable copy. A rollback or a lost response is harmless.
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun earlyResult(auth: String, request: AgentCheckInRequest) {
+        val start = System.nanoTime()
+        try {
+            val ok = withTimeoutOrNull(PROGRESS_TIMEOUT_MS) { api.userResult(auth, request).isOk }
+            timing(if (ok == true) "resultResponse" else "resultFallback", start)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            timing("resultFallback", start)
+        }
+    }
+
     private suspend fun cycle(priority: Set<String>): List<CommandEnvelope> {
         wipeHold.expireIfDue()
         val deviceId = enrollment.ensureEnrolled()
@@ -266,9 +272,13 @@ class CheckInCoordinator @Inject constructor(
         val data = try {
             bufferedEvents = eventSink.drain(eventBatch)
             sending()
+            val started = System.nanoTime()
             val state = runCatching { stateSource.snapshot() }.getOrNull()
             report = permissions?.takeIf { it.revision == state?.appliedConfigRevision }
             telemetry = runCatching { telemetrySource.snapshot() }.getOrNull()
+            val hardwareId = runCatching { hardwareIdSource.get() }.getOrNull()
+            timing("collect", started)
+            val http = System.nanoTime()
             val response = api.checkIn(
                 authorization,
                 AgentCheckInRequest(
@@ -279,9 +289,10 @@ class CheckInCoordinator @Inject constructor(
                     permissionOutcomes = report,
                     telemetry = telemetry,
                     events = bufferedEvents,
-                    hardwareId = runCatching { hardwareIdSource.get() }.getOrNull(),
+                    hardwareId = hardwareId,
                 ),
             )
+            timing("checkIn", http)
             response.data?.takeIf { response.isOk }
                 ?: throw CheckInException(response.message ?: "check-in rejected")
         } catch (t: Throwable) {
@@ -300,31 +311,39 @@ class CheckInCoordinator @Inject constructor(
         // Before this batch runs: its installs are judged by what this server guarantees.
         installIntegrity.update(data.installIntegrity)
 
-        runCommands(data.commands) { progress ->
-            if (data.configProgress) {
-                reportProgress(authorization, AgentCheckInRequest(
-                    deviceId = deviceId, capabilities = matrix.capabilities, results = listOf(progress),
-                ))
-            }
+        val base = AgentCheckInRequest(deviceId = deviceId, capabilities = matrix.capabilities)
+        runCommands(data.commands, early = { id ->
+            if (data.userResults) pending.saved(id)?.let { earlyResult(authorization, base.copy(results = listOf(it))) }
+        }) { progress ->
+            if (data.configProgress) reportProgress(authorization, base.copy(results = listOf(progress)))
         }
         // A new document or an install may have superseded the report while the request was in flight.
         if (report != null && data.permissionOutcomesAccepted != false) config?.acknowledgePermissions(report)
         return data.commands
     }
 
-    private suspend fun runCommands(commands: List<CommandEnvelope>, report: suspend (CommandResult) -> Unit) {
+    private suspend fun runCommands(
+        commands: List<CommandEnvelope>,
+        early: suspend (String) -> Unit,
+        report: suspend (CommandResult) -> Unit,
+    ) {
         // Every app the batch installs is on its way until its own install ends; the kiosk waits on its splash for one.
         val packages = installPackages(commands)
         pendingInstalls.add(packages)
         var waiting: CommandEnvelope? = null
         try {
             commands.forEachIndexed { i, command ->
+                val start = System.nanoTime()
                 val result = dispatcher.dispatch(command)
                 // Saved one by one: a later command can end the process (an agent self-update does), and the results
                 // before it must still reach the server.
                 pending.add(listOf(result))
                 // Record each command outcome as a timeline event (flushed next cycle).
                 eventSink.record(EventType.COMMAND_RESULT, "${result.commandId}:${result.status}")
+                if (command.type in USER_COMMANDS) {
+                    timing("execute-${command.commandId}", start)
+                    early(command.commandId)
+                }
                 if (command.type == DeviceAction.CONFIG_APPLY) {
                     waiting = command.takeIf { result.waitsForInstall() }
                 }
@@ -362,6 +381,20 @@ enum class CheckInOutcome {
 internal fun installPackages(commands: List<CommandEnvelope>): List<String> = commands
     .filter { it.type == APP_INSTALL }
     .mapNotNull { (it.payload?.get("packageName") as? JsonPrimitive)?.contentOrNull }
+
+private val USER_COMMANDS = UserAppCommands.TYPES + setOf(DeviceAction.USERS_CREATE, DeviceAction.USERS_REMOVE)
+
+private fun immediateResults(commands: List<CommandEnvelope>): Set<String> {
+    if (commands.none { it.type in USER_COMMANDS }) return emptySet()
+    // Never displace this batch's config.apply behind a backlog: the server could mark it interrupted.
+    return commands.filter { it.type in USER_COMMANDS || it.type == DeviceAction.CONFIG_APPLY }
+        .mapTo(mutableSetOf()) { it.commandId }
+}
+
+private fun timing(phase: String, start: Long) {
+    val ms = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+    runCatching { android.util.Log.d("UsersLatency", "phase=$phase elapsedMs=$ms") }
+}
 
 private const val APP_INSTALL = "app.install"
 

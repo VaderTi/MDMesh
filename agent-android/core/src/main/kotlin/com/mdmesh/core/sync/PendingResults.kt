@@ -87,6 +87,12 @@ class PendingResults(private val backup: Backup = Backup.None) {
     }
 
     @Synchronized
+    fun saved(id: String): CommandResult? {
+        load()
+        return buffer.lastOrNull { it.commandId == id }
+    }
+
+    @Synchronized
     fun add(results: List<CommandResult>) {
         load()
         if (results.isEmpty()) return

@@ -75,6 +75,12 @@ assumes the wake channel is reliable; it is an optimization, the check-in loop i
 A wake signal is one JSON text frame: `{"wake":"commands"}` (check in now) or
 `{"wake":"interactive","ttlSec":120}` (a console is open: check in every few seconds for `ttlSec` seconds). The agent
 ignores keys it doesn't know, treats a kind it doesn't know like `commands`, and drops a frame without `wake`.
+For a Users action the server may include a positive integer `wakeId` in a commands frame. The agent
+replies on that socket with the text `ack:<wakeId>` on receipt. This acknowledges only the hint. A missing
+receipt permits two retries (after 4 and 12 seconds) while work remains pending on the same connection.
+Older peers do not need to send receipts. The Users inventory's optional `wakeConnected` indicates an open
+server socket at read time, not proof of delivery. The agent pings every 30 seconds while connected and
+holds a partial wake lock for at most 30 seconds during a tracked wake check-in.
 `vectors/wake-signal.json` has the exact frames.
 
 ## Capability tiers for remote control

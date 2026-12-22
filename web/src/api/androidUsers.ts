@@ -49,6 +49,7 @@ export interface UserPermissionReport {
 }
 
 export interface AndroidUsers {
+  wakeConnected?: boolean;
   complete: boolean;
   collectedAt?: number;
   reportedAt?: number;

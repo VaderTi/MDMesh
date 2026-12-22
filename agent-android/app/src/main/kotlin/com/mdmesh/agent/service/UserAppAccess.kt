@@ -51,33 +51,45 @@ internal class UserAppAccess(val context: Context) {
     }.getOrNull()
 
     fun canServe(serial: Long): Boolean = runCatching {
-        serial > 0 && secondary() && prepare() && users.getSerialNumberForUser(self) == serial &&
+        serial > 0 && users.getSerialNumberForUser(self) == serial && prepare(secondaryOnly = true) &&
             users.getUserForSerialNumber(serial) == self && dpm.isAffiliatedUser &&
             users.getUserForSerialNumber(0) in dpm.getBindDeviceAdminTargetUsers(admin)
     }.getOrDefault(false)
 
     /** Same package and organization on the same hardware give the same enrollment-specific ID (API 31+).
      * No shared fleet constant or fallback Android ID. Preserve unrelated affiliations. */
-    fun prepare(): Boolean = synchronized(LOCK) {
+    fun prepare(): Boolean = prepare(secondaryOnly = false)
+
+    private fun prepare(secondaryOnly: Boolean): Boolean = synchronized(LOCK) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@synchronized false
         runCatching {
-            check(owner() || secondary())
+            check((!secondaryOnly && owner()) || secondary())
             // Android rejects a conflicting organization. Validate once per process even for an existing ESID.
-            val current = dpm.enrollmentSpecificId
-            if (current.isBlank() || affiliation(current) != verified) {
+            val current = dpm.enrollmentSpecificId.takeIf { it.isNotBlank() }?.let { affiliation(it) }
+            val required = if (current == null || current != verified) {
                 dpm.setOrganizationId(AdminReceiver.ORGANIZATION_ID)
-            }
-            val required = affiliation(dpm.enrollmentSpecificId)
+                affiliation(dpm.enrollmentSpecificId)
+            } else current
             verified = required
-            val existing = dpm.getAffiliationIds(admin)
-            if (required !in existing) dpm.setAffiliationIds(admin, existing + required)
-            required in dpm.getAffiliationIds(admin)
+            ensureAffiliation(required, { dpm.getAffiliationIds(admin) }, { dpm.setAffiliationIds(admin, it) })
         }.getOrDefault(false)
     }
 
     companion object {
         private val LOCK = Any()
         private var verified: String? = null
+
+        /** Read live policy on every check. Only a write needs a second read for confirmation. */
+        internal fun ensureAffiliation(
+            required: String,
+            read: () -> Set<String>,
+            write: (Set<String>) -> Unit,
+        ): Boolean {
+            val existing = read()
+            if (required in existing) return true
+            write(existing + required)
+            return required in read()
+        }
 
         internal fun affiliation(id: String): String {
             require(id.isNotBlank())

@@ -7,6 +7,7 @@
  */
 package com.hmdm.rest;
 
+import com.hmdm.notification.AgentWakeHub;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,5 +36,7 @@ public class AgentWakeBootstrap implements ServletContextListener {
 
     @Override
     public void contextDestroyed(ServletContextEvent sce) {
+        AgentWakeHub hub = AgentWakeHub.INSTANCE;
+        if (hub != null) hub.stop();
     }
 }

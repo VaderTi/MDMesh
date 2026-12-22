@@ -22,6 +22,11 @@
       "minimum": 0,
       "description": "How many of the request's results, counted from the first, the server took. The agent keeps the rest and resends them on its next check-in. Absent from older servers: treat as all."
     },
+    "userResults": {
+      "type": "boolean",
+      "default": false,
+      "description": "Protocol 1.26. Supports single Users results at /command-results."
+    },
     "configProgress": {
       "type": "boolean",
       "default": false,

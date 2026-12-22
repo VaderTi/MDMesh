@@ -7,7 +7,7 @@ import type { AndroidUser, AndroidUserApps, AndroidUsers } from '../api/androidU
 import type { CommandHistoryItem } from '../api/commands';
 import { renderInConsole, role, ROLES, settled, stubApi, usable } from '../test/console';
 import { chooseOption, selectValue } from '../test/select';
-import { DeviceUsers } from './DeviceUsers';
+import { activeUserCommand, DeviceUsers, inventoryDelay, userPollDelay } from './DeviceUsers';
 
 const readVector = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../proto/vectors', name), 'utf8'));
 const vector = readVector('android-users.json');
@@ -37,6 +37,41 @@ async function open(data = snapshot, commands: CommandHistoryItem[] = [], report
 }
 
 describe('Device Owner users', () => {
+  it('refreshes only until the roster or targeted app list catches up to the fast acknowledgement', () => {
+    const done = { id: 1, type: 'users.create', status: 'done', deliveredAt: 100, completedAt: 110 };
+    expect(inventoryDelay({ ...snapshot, reportedAt: 100 }, done, 0)).toBe(1000);
+    expect(inventoryDelay({ ...snapshot, reportedAt: 105 }, done, 0)).toBe(5000);
+    const install = { ...done, type: 'users.apps.install', serialNumber: 12 };
+    const inventory = { ...snapshot, users: snapshot.users.map(u => ({ ...u, appsCollectedAt: u.serialNumber ? 90 : 120 })) };
+    expect(inventoryDelay(inventory, install, 0)).toBe(1000);
+    expect(inventoryDelay(inventory, install, 60_000)).toBe(5000);
+    expect(inventoryDelay(inventory, { ...install, serialNumber: 0 }, 0)).toBe(5000);
+  });
+
+  it('only accelerates active Users commands and backs off on long operations', () => {
+    const scan = { id: 1, type: 'users.apps.permissions.scan', status: 'pending' };
+    for (const status of ['pending', 'delivered', 'accepted']) {
+      expect(activeUserCommand([{ ...scan, status }])?.id).toBe(1);
+    }
+    expect(activeUserCommand([{ ...scan, type: 'config.apply' }, { ...scan, status: 'done' }])).toBeUndefined();
+    expect([0, 29_999, 30_000, 60_000].map(userPollDelay)).toEqual([1000, 1000, 2000, 5000]);
+  });
+
+  it('separates time to delivery from time to confirmation using server timestamps', async () => {
+    await open({ ...snapshot, wakeConnected: true }, [
+      { id: 1, type: 'users.apps.permissions.scan', status: 'done', createdAt: 1000, deliveredAt: 1430, completedAt: 12290 },
+      { id: 2, type: 'users.create', status: 'failed', createdAt: 900, deliveredAt: 800, completedAt: 700 },
+    ]);
+    expect(screen.getByText('WebSocket connected')).toBeTruthy();
+    expect(screen.getByText(/Delivery 0.43 s · Delivery to result 10.86 s/)).toBeTruthy();
+    expect(screen.getAllByText(/Delivery to result/)).toHaveLength(1);
+  });
+
+  it('distinguishes a disconnected wake socket from a stale user report', async () => {
+    await open({ ...snapshot, wakeConnected: false });
+    expect(screen.getByText(/WebSocket disconnected/)).toBeTruthy();
+    expect(usable(button('Add user'))).toBe(true);
+  });
   it('creates a named user through its dedicated route, then tracks the returned command', async () => {
     const { writes, refresh } = await open();
     expect(userTable().getByText('Owner')).toBeTruthy();

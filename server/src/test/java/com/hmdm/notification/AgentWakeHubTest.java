@@ -35,6 +35,48 @@ public class AgentWakeHubTest {
     private static final String DEVICE = "dev-1";
 
     private final List<String> sent = new ArrayList<>();
+    private final List<Runnable> retries = new ArrayList<>();
+
+    private AgentWakeHub tracked(boolean pending) {
+        return new AgentWakeHub(dao(pending)) {
+            @Override void schedule(Runnable retry, int seconds) {
+                retries.add(retry);
+            }
+        };
+    }
+
+    @Test
+    public void onlyTheCurrentSessionAndMatchingIdCanStopRetries() throws IOException {
+        AgentWakeHub hub = tracked(true);
+        Session socket = session();
+        hub.register(DEVICE, socket);
+        sent.clear();
+        hub.wake(DEVICE, "users");
+        JsonNode frame = vector().get("tracked");
+        assertEquals(frame.get("text").asText(), sent.get(0));
+        hub.receipt(DEVICE, session(), frame.get("receipt").asText());
+        hub.receipt(DEVICE, socket, "ack:2");
+        retries.remove(0).run();
+        assertEquals(2, sent.size());
+        hub.receipt(DEVICE, socket, frame.get("receipt").asText());
+        retries.remove(0).run();
+        assertEquals(2, sent.size());
+        assertTrue(retries.isEmpty());
+    }
+
+    @Test
+    public void missingReceiptRetriesTwiceOnlyWhilePending() {
+        for (boolean pending : new boolean[]{true, false}) {
+            AgentWakeHub hub = tracked(pending);
+            hub.register(DEVICE, session());
+            sent.clear();
+            hub.wake(DEVICE, "users");
+            retries.remove(0).run();
+            if (pending) retries.remove(0).run();
+            assertTrue(retries.isEmpty());
+            assertEquals(Collections.nCopies(pending ? 3 : 1, sent.get(0)), sent);
+        }
+    }
     private boolean closed;
     private LogCapture log;
 

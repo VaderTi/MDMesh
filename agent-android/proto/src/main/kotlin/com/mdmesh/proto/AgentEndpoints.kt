@@ -117,6 +117,8 @@ data class AgentCheckInResponse(
     val configProgress: Boolean = false,
     /** False asks for a retry. Earlier servers omit this field. */
     val permissionOutcomesAccepted: Boolean? = null,
+    /** Can accept a single Users result before the next check-in. */
+    val userResults: Boolean = false,
 ) {
     companion object {
         const val INSTALL_INTEGRITY_REQUIRED: String = "required"

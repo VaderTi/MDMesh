@@ -36,6 +36,28 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+private const val USERS_WAKE_TIMEOUT_MS = 30_000L
+
+private suspend fun CheckInService.syncOnWake(signal: WakeSignal) {
+    if (signal.wakeId == null) return coordinator.runOnce()
+    val started = android.os.SystemClock.elapsedRealtime()
+    Log.i("CheckInService", "Users wake ${signal.wakeId} received")
+    val lock = runCatching {
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mdmesh:users").apply {
+            setReferenceCounted(false)
+            acquire(USERS_WAKE_TIMEOUT_MS)
+        }
+    }.onFailure { Log.w("CheckInService", "Users wake lock unavailable", it) }.getOrNull()
+    try {
+        coordinator.runOnce()
+    } finally {
+        runCatching { if (lock?.isHeld == true) lock.release() }
+        val elapsed = android.os.SystemClock.elapsedRealtime() - started
+        Log.i("CheckInService", "Users wake ${signal.wakeId} finished in ${elapsed}ms")
+    }
+}
+
 /**
  * Foreground service that owns the **wake-to-sync** command channel.
  *
@@ -174,7 +196,7 @@ class CheckInService : LifecycleService() {
                 interactiveUntil = System.currentTimeMillis() + (signal.ttlSec ?: 120) * 1000L
                 startFastSync()
             }
-            else -> runCatching { coordinator.runOnce() }
+            else -> runCatching { syncOnWake(signal) }
                 .onFailure { Log.w(TAG, "wake check-in failed", it) }
         }
         wake.reevaluate() // a device.powerMode command may have just changed the mode

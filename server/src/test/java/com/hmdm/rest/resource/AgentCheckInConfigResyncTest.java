@@ -324,6 +324,10 @@ public class AgentCheckInConfigResyncTest {
             c.setDeliveredAt(at);
             return copy(c);
         }
+        @Override public AgentCommand findByDeviceAndId(String n, Integer id) {
+            return commands.stream().filter(c -> n.equals(c.getDeviceNumber()) && id.equals(c.getId()))
+                    .findFirst().orElse(null);
+        }
         @Override public void markResultWithTime(String n, Integer id, String status, String detail, Long at) {
             AgentCommand c = commands.get(id - 1);
             // status NOT IN ('done','failed','unsupported'): a device result overwrites only an open or expired row
@@ -407,6 +411,25 @@ public class AgentCheckInConfigResyncTest {
         state.setAppliedConfigRevision(revision);
         req.setState(state);
         return req;
+    }
+
+    @Test
+    public void earlyUsersResultIsAuthenticatedScopedAndIdempotent() throws Exception {
+        assertEquals(1, checkIn("0.3.2", null).size());
+        AgentCommand command = commandDAO.commands.get(0);
+        AgentCheckInRequest request = progressRequest("done", "unused");
+        String auth = "Bearer " + SECRET;
+        resource.commandResults(auth, request);
+        assertEquals("delivered", command.getStatus());
+        command.setType("users.create");
+        assertEquals(Response.ResponseStatus.ERROR, resource.commandResults("Bearer wrong", request).getStatus());
+        assertEquals("delivered", command.getStatus());
+        resource.commandResults(auth, request);
+        assertEquals("done", command.getStatus());
+        request.getResults().get(0).setStatus("failed");
+        resource.commandResults(auth, request);
+        assertEquals("done", command.getStatus());
+        assertEquals(1, commandDAO.commands.size());
     }
 
     @Test

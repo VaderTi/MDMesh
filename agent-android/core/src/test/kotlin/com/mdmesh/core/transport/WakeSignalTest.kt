@@ -18,6 +18,13 @@ class WakeSignalTest {
 
     @Test fun readsOrDropsOtherFrames() = assertReads("agentReads")
 
+    @Test fun acknowledgesOnlyTrackedHints() {
+        val tracked = vectors.getValue("tracked").jsonObject
+        val signal = WakeSignal.parse(tracked.getValue("text").jsonPrimitive.content)
+        assertEquals(tracked.getValue("receipt").jsonPrimitive.content, signal?.receipt())
+        assertEquals(null, WakeSignal.parse("""{"wake":"commands","wakeId":-1}""")?.receipt())
+    }
+
     private fun assertReads(group: String) {
         val cases = vectors.getValue(group).jsonArray
         assertTrue("the vector has $group", cases.isNotEmpty())

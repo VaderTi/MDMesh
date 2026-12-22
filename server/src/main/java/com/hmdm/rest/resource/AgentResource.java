@@ -347,6 +347,35 @@ public class AgentResource {
     }
 
     // =================================================================================================================
+    /** Early Users result. Never claim work or reconcile an unfinished configuration here. */
+    @POST
+    @Path("/command-results")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response commandResults(@HeaderParam("Authorization") String authorization, AgentCheckInRequest request) {
+        String number = request == null ? null : request.getDeviceId();
+        if (number == null || unsecureDAO.getDeviceByNumber(number) == null || !authenticate(authorization, number)) {
+            return Response.ERROR("error.agent.unauthorized");
+        }
+        if (request.getResults() == null || request.getResults().size() != 1) return Response.OK();
+        AgentCommandResult result = request.getResults().get(0);
+        if (result == null || result.getCommandId() == null || !ALLOWED_RESULT_STATUS.contains(result.getStatus())
+                || "accepted".equals(result.getStatus())) return Response.OK();
+        Integer id = parseCommandId(result.getCommandId());
+        if (id == null || id <= 0) return Response.OK();
+        AgentCommand command = commandDAO.findByDeviceAndId(number, id);
+        if (command == null || !"delivered".equals(command.getStatus())
+                || !(AndroidUsers.command(command.getType()) || CommandPayloads.userAppCommand(command.getType()))) {
+            return Response.OK();
+        }
+        String detail = withoutNul(result.getDetail());
+        if (detail != null && detail.length() > MAX_RESULT_DETAIL_CHARS) return Response.OK();
+        commandDAO.markResultWithTime(number, id, result.getStatus(), detail, System.currentTimeMillis());
+        logger.debug("Users command {} delivered at {}, result recorded at {}", id, command.getDeliveredAt(),
+                System.currentTimeMillis());
+        return Response.OK();
+    }
+
     /** A batch still running may report its configuration without claiming work or triggering reconciliation. */
     @POST
     @Path("/config-progress")

@@ -104,6 +104,18 @@ class FakeMdmApi : MdmApi {
     val progressRequests = mutableListOf<AgentCheckInRequest>()
     var onProgress: suspend (String, AgentCheckInRequest) -> Unit = { _, _ -> }
 
+    val userResults = mutableListOf<AgentCheckInRequest>()
+    var onUserResult: suspend () -> Unit = {}
+
+    override suspend fun userResult(
+        authorization: String,
+        request: AgentCheckInRequest,
+    ): ResponseEnvelope<String> {
+        userResults += request
+        onUserResult()
+        return ResponseEnvelope(status = "OK")
+    }
+
     override suspend fun configProgress(
         authorization: String,
         request: AgentCheckInRequest,

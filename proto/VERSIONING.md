@@ -58,3 +58,4 @@ version; one cut from `main` would take the open row with it, and the next featu
 | 1.23 | next | Optional `appInventory` per Android user in a complete `telemetry.androidUsers` report. The console can read non-system packages by user serial. |
 | 1.24 | next | Optional `canManageApps`, `signerSha256` and `firstInstallTime`. Device Owner can advertise `device.androidUserApps` for `users.apps.installExisting`, `users.apps.install` and `users.apps.uninstall`. |
 | 1.25 | next | Optional `device.androidUserAppPermissions` for `users.apps.permissions.scan` and `users.apps.permissions.set`. A report and its revision cover one installation in one Android user. |
+| 1.26 | next | Optional `userResults` check-in response flag and authenticated `POST /command-results` for reporting individual Users command results as they finish. Older agents continue to report results on ordinary check-ins. |

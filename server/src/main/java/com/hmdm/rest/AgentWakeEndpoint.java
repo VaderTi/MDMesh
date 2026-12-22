@@ -21,6 +21,7 @@ import javax.websocket.HandshakeResponse;
 import javax.websocket.OnClose;
 import javax.websocket.OnError;
 import javax.websocket.OnOpen;
+import javax.websocket.OnMessage;
 import javax.websocket.Session;
 import javax.websocket.server.HandshakeRequest;
 import javax.websocket.server.PathParam;
@@ -61,6 +62,12 @@ public class AgentWakeEndpoint {
             return;
         }
         hub.register(deviceNumber, session);
+    }
+
+    @OnMessage(maxMessageSize = 64)
+    public void receipt(Session session, @PathParam("deviceNumber") String number, String text) {
+        AgentWakeHub hub = AgentWakeHub.INSTANCE;
+        if (hub != null) hub.receipt(number, session, text);
     }
 
     @OnClose
