@@ -1,0 +1,21 @@
+{
+  "startRequest": {
+    "deviceId": "device-1"
+  },
+  "redeemRequest": {
+    "deviceId": "device-1",
+    "requestId": "abcd1234abcd1234abcd1234abcd1234abcd1234abc"
+  },
+  "start": {
+    "requestId": "abcd1234abcd1234abcd1234abcd1234abcd1234abc",
+    "code": "01234567",
+    "expiresInSeconds": 120
+  },
+  "pending": {
+    "status": "pending"
+  },
+  "granted": {
+    "status": "granted",
+    "sessionSeconds": 180
+  }
+}

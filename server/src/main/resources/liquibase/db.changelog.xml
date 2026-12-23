@@ -3659,4 +3659,13 @@
                     AND status IN ('pending', 'delivered');
         </rollback>
     </changeSet>
+    <changeSet id="26.12.23-agent-diagnostics-permission" author="mdmesh" context="common">
+        <comment>Permission to approve a device's short-lived local diagnostics session.</comment>
+        <sql>
+            INSERT INTO permissions (name, description) VALUES ('agent_diagnostics', 'Approve local agent diagnostics sessions');
+            INSERT INTO userRolePermissions (roleId, permissionId)
+            SELECT id, currval('permissions_id_seq') FROM userroles WHERE id IN (1, 2);
+        </sql>
+        <rollback>DELETE FROM permissions WHERE name = 'agent_diagnostics';</rollback>
+    </changeSet>
 </databaseChangeLog>

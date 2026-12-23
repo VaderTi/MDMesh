@@ -285,6 +285,7 @@ export function DeviceDetailPage() {
   const tabsId = useId();
   // What the role may change (ext/core/access.ts); the reads stay for everyone.
   const canEdit = usePermission(CORE_ACTION_ACCESS.editDevices);
+  const canApproveDiagnostics = usePermission(CORE_ACTION_ACCESS.approveDiagnostics);
   const canRename = usePermission(CORE_ACTION_ACCESS.renameDevice);
 
   const [device, setDevice] = useState<DeviceView | null>(null);
@@ -1240,7 +1241,7 @@ export function DeviceDetailPage() {
           deviceName={device.description || device.number} configurationId={device.configurationId ?? undefined}
           canEdit={canEdit && !wiped} refresh={refresh} now={now} />,
         activity: (
-          <ActivityTab events={events} eventsLoaded={eventsLoaded} commands={history} commandsLoaded={historyLoaded} now={now} />
+          <ActivityTab deviceId={device.number} canApproveDiagnostics={canApproveDiagnostics} events={events} eventsLoaded={eventsLoaded} commands={history} commandsLoaded={historyLoaded} now={now} />
         ),
         location: (
           <LocationTab

@@ -234,6 +234,22 @@ EDGE_ACCESS_LOG_DAYS=30    # days to keep, 1 to 3650 (default 30)
       EDGE_ACCESS_LOG_DAYS: ${EDGE_ACCESS_LOG_DAYS:-30}
   ```
 
+## Local agent diagnostics
+
+On the Android device, open the agent status screen in Owner outside kiosk and touch and hold the MDMesh
+wordmark while the app manages the device as Device Owner. Request access, then open the same device in the
+console under **Activity**. Enter the phone's code in **Approve device diagnostics**. The approver must sign
+in directly and have the diagnostics permission and access to the device. Keep the phone's diagnostics screen
+in the foreground during the session.
+
+The device shows the last received and successfully applied configuration revisions, selected observed values
+and up to 100 locally recorded operations. Search for a command ID under **Activity** to compare its server
+status. An older Activity entry might fall outside the loaded history range. The device keeps collecting its
+local history while offline. Opening it requires an online approval. The console receives no local history.
+
+Approval uses short-lived state in the server process. Use a single application instance for all three request
+steps. A server restart cancels pending requests. Start a new request on the phone if this happens.
+
 ## Health checks
 
 Docker installs have two unauthenticated probes for uptime monitors. Each answers `200 ok`, or `503` with a reason.

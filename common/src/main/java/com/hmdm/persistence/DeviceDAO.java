@@ -442,14 +442,16 @@ public class DeviceDAO extends AbstractDAO<Device> {
      * @return <code>true</code> if the device is accessible to the current user.
      */
     public boolean isAccessibleToUser(Device device) {
+        return isAccessibleToUser(device, SecurityContext.get().getCurrentUser().orElse(null));
+    }
+
+    /** Same canonical device-scope check for an explicitly reloaded user in internal agent authorization flows. */
+    public boolean isAccessibleToUser(Device device, com.hmdm.persistence.domain.User user) {
         if (device == null || device.getId() == null) {
             return false;
         }
-        return SecurityContext.get().getCurrentUser()
-                .filter(u -> u.getCustomerId() == device.getCustomerId())
-                .map(u -> u.isSuperAdmin()
-                        || this.mapper.isDeviceAccessibleToUser(device.getId(), u.getId(), u.getCustomerId()))
-                .orElse(false);
+        return user != null && user.getCustomerId() == device.getCustomerId()
+                && (user.isSuperAdmin() || this.mapper.isDeviceAccessibleToUser(device.getId(), user.getId(), user.getCustomerId()));
     }
 
     /**

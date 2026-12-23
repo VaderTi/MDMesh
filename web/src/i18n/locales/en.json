@@ -258,6 +258,15 @@
   "device.actions.destructive": {
     "defaultMessage": "Destructive actions"
   },
+  "device.activity.commandId": {
+    "defaultMessage": "Command ID"
+  },
+  "device.activity.noMatchingCommandId": {
+    "defaultMessage": "No command ID in the current history matches."
+  },
+  "device.activity.searchCommandId": {
+    "defaultMessage": "Search command ID"
+  },
   "device.apps.androidUser": {
     "defaultMessage": "Android user"
   },
@@ -377,6 +386,33 @@
   },
   "device.connection.syncsNextBatterySaver": {
     "defaultMessage": "Its connection is set to Battery-saver: it connects only while its screen is on or it’s charging. It syncs at its next check-in, usually within 10 minutes. Always-on keeps it reachable."
+  },
+  "device.diagnostics.approve": {
+    "defaultMessage": "Approve briefly"
+  },
+  "device.diagnostics.approved": {
+    "defaultMessage": "Approved. You can now view diagnostics on the phone for up to three minutes."
+  },
+  "device.diagnostics.code": {
+    "defaultMessage": "Code shown on phone"
+  },
+  "device.diagnostics.failed": {
+    "defaultMessage": "Could not approve diagnostics. Try again."
+  },
+  "device.diagnostics.forbidden": {
+    "defaultMessage": "Your role cannot approve diagnostics for this device."
+  },
+  "device.diagnostics.instructions": {
+    "defaultMessage": "Enter the short code shown in Diagnostics on the phone. Approval lasts only while that screen stays in the foreground."
+  },
+  "device.diagnostics.privacy": {
+    "defaultMessage": "This approval does not upload local logs."
+  },
+  "device.diagnostics.title": {
+    "defaultMessage": "Approve device diagnostics"
+  },
+  "device.diagnostics.unavailable": {
+    "defaultMessage": "That code is invalid, expired, already used, or belongs to another device."
   },
   "device.identifiers.title": {
     "defaultMessage": "Device identifiers"

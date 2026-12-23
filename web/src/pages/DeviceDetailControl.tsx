@@ -35,6 +35,8 @@ import {
   IconSync,
   IconWarning,
   Input,
+  SearchInput,
+  CopyText,
   Modal,
   Segmented,
   Skeleton,
@@ -55,6 +57,12 @@ import { fmtDateTime } from '../ui/format';
 import { versionAtLeast } from '../data/kiosk';
 
 export const TEMPLATE: Record<string, CommandTemplateExt> = Object.fromEntries(ACTION_TEMPLATES.map((t) => [t.key, t]));
+
+const commandCardMessages = defineMessages({
+  commandId: { id: 'device.activity.commandId', defaultMessage: 'Command ID' },
+  searchCommandId: { id: 'device.activity.searchCommandId', defaultMessage: 'Search command ID' },
+  noMatchingId: { id: 'device.activity.noMatchingCommandId', defaultMessage: 'No command ID in the current history matches.' },
+});
 
 /* ===============================================================================================================
    Configuration status panel ("Configuration didn't fully apply")
@@ -865,7 +873,11 @@ export function CommandsCard({
 }) {
   const titleId = useId();
   const intl = useIntl();
-    const columns: Column<CommandHistoryItem>[] = [
+  const [idSearch, setIdSearch] = useState('');
+  const visibleItems = idSearch.trim()
+    ? items.filter((c) => String(c.id ?? '').toLowerCase().includes(idSearch.trim().toLowerCase()))
+    : items;
+  const columns: Column<CommandHistoryItem>[] = [
     {
       key: 'command',
       header: 'Command',
@@ -887,6 +899,11 @@ export function CommandsCard({
               </>
             ) : null}
             {timing?.(c)}
+            {c.id !== undefined && c.id !== null ? (
+              <span className="v2-device-cmds__detail">
+                {' · '}<CopyText value={String(c.id)} aria-label={intl.formatMessage(commandCardMessages.commandId)} />
+              </span>
+            ) : null}
           </>
         );
       },
@@ -932,10 +949,23 @@ export function CommandsCard({
           ) : null
         }
       />
+      {items.length ? (
+        <div className="v2-device-cmds__toolbar">
+          <SearchInput
+            value={idSearch}
+            onChange={setIdSearch}
+            aria-label={intl.formatMessage(commandCardMessages.searchCommandId)}
+            placeholder={intl.formatMessage(commandCardMessages.searchCommandId)}
+          />
+          {idSearch.trim() ? <span className="v2-device-meta">{visibleItems.length} / {items.length}</span> : null}
+        </div>
+      ) : null}
       {!loaded && !items.length ? (
         <SkeletonRows compact count={4} label={`Loading ${title.toLowerCase()}`} />
+      ) : items.length && visibleItems.length ? (
+        <Table<CommandHistoryItem> aria-label={title} rowPad={10} rows={visibleItems} rowKey={(c) => String(c.id)} columns={columns} />
       ) : items.length ? (
-        <Table<CommandHistoryItem> aria-label={title} rowPad={10} rows={items} rowKey={(c) => String(c.id)} columns={columns} />
+        <div className="v2-device-cmds__empty">{intl.formatMessage(commandCardMessages.noMatchingId)}</div>
       ) : (
         <div className="v2-device-cmds__empty">
           <EmptyState bare icon={<IconHistory />} title="No commands yet">

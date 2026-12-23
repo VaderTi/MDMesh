@@ -161,6 +161,9 @@ public class AgentResource {
     private com.hmdm.rest.resource.support.InstallHashes installHashes;
     private com.hmdm.rest.resource.support.KioskLockoutAlert kioskLockoutAlert;
     private AgentEnrollmentDAO enrollments;
+    @Inject private com.hmdm.rest.resource.support.AgentDiagnosticsStore diagnosticsStore;
+    @Inject private com.hmdm.persistence.UserDAO userDAO;
+    @Inject private com.hmdm.persistence.DeviceDAO deviceDAO;
 
     /**
      * <p>A constructor required by Swagger.</p>
@@ -190,6 +193,62 @@ public class AgentResource {
     }
 
     // =================================================================================================================
+    @POST
+    @Path("/diagnostics/start")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response diagnosticsStart(@HeaderParam("Authorization") String authorization,
+                                     com.hmdm.rest.json.agent.AgentDiagnosticsStartRequest request) {
+        String number = request == null ? null : request.getDeviceId();
+        Device device = number == null ? null : unsecureDAO.getDeviceByNumber(number);
+        String binding = number == null ? null : commandDAO.getDeviceSecretHash(number);
+        if (device == null || !authenticatedBinding(authorization, binding)) return Response.ERROR("error.agent.unauthorized");
+        if (com.hmdm.rest.resource.support.AdminCommandPolicy.refusalFor(device) != null)
+            return Response.ERROR(com.hmdm.rest.resource.support.AdminCommandPolicy.WIPED);
+        com.hmdm.rest.resource.support.AgentDiagnosticsStore.Start start = diagnosticsStore.start(number, binding, System.currentTimeMillis());
+        if (start == null) return Response.ERROR("error.agent.diagnostics.unavailable");
+        return Response.OK(start);
+    }
+
+    @POST
+    @Path("/diagnostics/redeem")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response diagnosticsRedeem(@HeaderParam("Authorization") String authorization,
+                                      com.hmdm.rest.json.agent.AgentDiagnosticsRedeemRequest body) {
+        String number = body == null ? null : body.getDeviceId();
+        String requestId = body == null ? null : body.getRequestId();
+        Device device = number == null ? null : unsecureDAO.getDeviceByNumber(number);
+        String binding = device == null ? null : commandDAO.getDeviceSecretHash(number);
+        if (device == null || requestId == null || !authenticatedBinding(authorization, binding)) return Response.ERROR("error.agent.unauthorized");
+        if (com.hmdm.rest.resource.support.AdminCommandPolicy.refusalFor(device) != null)
+            return Response.ERROR(com.hmdm.rest.resource.support.AdminCommandPolicy.WIPED);
+        com.hmdm.persistence.domain.User approver = diagnosticsApprover(requestId, device);
+        boolean allowed = approver != null;
+        com.hmdm.rest.resource.support.AgentDiagnosticsStore.Result result = diagnosticsStore.redeem(requestId, number,
+                binding, approver == null ? null : approver.getId(), allowed, System.currentTimeMillis());
+        if ("granted".equals(result.status)) logger.info("Agent diagnostics redeemed: device {}, operator {}, phase granted",
+                number, approver.getId());
+        return Response.OK(result);
+    }
+
+    private static boolean authenticatedBinding(String authorization, String expectedHash) {
+        String presented = bearer(authorization);
+        return presented != null && expectedHash != null
+                && CryptoUtil.constantTimeEquals(CryptoUtil.getSHA256String(presented), expectedHash);
+    }
+
+    private com.hmdm.persistence.domain.User diagnosticsApprover(String requestId, Device device) {
+        Integer id = diagnosticsStore.approver(requestId, System.currentTimeMillis());
+        if (id == null) return null;
+        com.hmdm.persistence.domain.User user = userDAO.findForAuthorizationRecheck(id);
+        if (user == null || user.getUserRole() == null || (!user.getUserRole().isSuperAdmin()
+                && (user.getUserRole().getPermissions() == null || user.getUserRole().getPermissions().stream()
+                .noneMatch(p -> "agent_diagnostics".equals(p.getName()))))) return null;
+        if (com.hmdm.rest.resource.support.AdminCommandPolicy.refusalFor(device) != null) return null;
+        return deviceDAO.isAccessibleToUser(device, user) ? user : null;
+    }
+
     @ApiOperation(value = "Enroll an agent", notes = "Validates an enrollment token, uses one of its uses, and registers the device.")
     @POST
     @Path("/enroll")

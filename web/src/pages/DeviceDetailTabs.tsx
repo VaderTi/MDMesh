@@ -43,6 +43,7 @@ import {
   type KeyValueItem,
 } from '../ui';
 import { CommandsCard } from './DeviceDetailControl';
+import { DeviceDiagnosticsApproval } from './DeviceDiagnosticsApproval';
 import { LocationMap } from '../ui/LocationMap';
 import { eventDetail, eventLabel } from '../data/deviceActivity';
 import { setupWaitMessages } from '../data/kiosk';
@@ -379,12 +380,16 @@ export function EventIcon({ type }: { type: string }) {
 }
 
 export function ActivityTab({
+  deviceId,
+  canApproveDiagnostics,
   events,
   eventsLoaded,
   commands,
   commandsLoaded,
   now,
 }: {
+  deviceId: number | string;
+  canApproveDiagnostics: boolean;
   events: DeviceEvent[];
   eventsLoaded: boolean;
   commands: CommandHistoryItem[];
@@ -395,6 +400,7 @@ export function ActivityTab({
   const titleId = useId();
   return (
     <>
+      {canApproveDiagnostics ? <DeviceDiagnosticsApproval deviceId={deviceId} /> : null}
       <Card padding="list" clip aria-labelledby={titleId}>
         <CardHeader
           inset

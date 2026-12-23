@@ -111,6 +111,7 @@ public class AgentAdminResource {
     private KioskCommandImages kioskImages;
     @Inject private DeviceLocationPolicyDAO locationPolicyDAO;
     @Inject private ApplicationDAO applicationDAO;
+    @Inject private com.hmdm.rest.resource.support.AgentDiagnosticsStore diagnosticsStore;
 
     /**
      * <p>A constructor required by Swagger.</p>
@@ -169,6 +170,27 @@ public class AgentAdminResource {
     }
 
     // =================================================================================================================
+    @POST
+    @Path("/devices/{deviceId}/diagnostics/approve")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response approveDiagnostics(@PathParam("deviceId") String deviceId, JsonNode body) {
+        SecurityContext context = SecurityContext.get();
+        if (context == null || !context.hasPermission("agent_diagnostics"))
+            return Response.ERROR("error.agent.diagnostics.forbidden");
+        if (com.hmdm.security.Actor.current().getAs() != null) return Response.ERROR("error.agent.diagnostics.forbidden");
+        Device device = unsecureDAO.getDeviceByNumber(deviceId);
+        if (device == null || !deviceDAO.isAccessibleToUser(device)) return Response.ERROR("error.agent.diagnostics.forbidden");
+        String code = body == null ? null : body.path("code").asText(null);
+        if (code == null || !code.matches("[0-9]{8}")) return Response.ERROR("error.agent.diagnostics.unavailable");
+        Integer userId = context.getCurrentUser().map(com.hmdm.persistence.domain.User::getId).orElse(null);
+        String currentBinding = commandDAO.getDeviceSecretHash(deviceId);
+        if (userId == null || !diagnosticsStore.approve(deviceId, code, userId, currentBinding, System.currentTimeMillis()))
+            return Response.ERROR("error.agent.diagnostics.unavailable");
+        logger.info("Agent diagnostics approved: device {}, operator {}", deviceId, userId);
+        return Response.OK();
+    }
+
     @ApiOperation(value = "Mint enrollment token", notes = "Creates an enrollment token for the current customer. "
             + "An optional configurationId binds the enrolled devices to that configuration. An optional maxUses (1 to "
             + "1000, default 1: single use) lets one token enroll that many devices, and an optional validHours (1 to "

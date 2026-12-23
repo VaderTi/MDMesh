@@ -2,6 +2,10 @@ package com.mdmesh.core.sync
 
 import com.mdmesh.core.capability.CapabilitySource
 import com.mdmesh.core.net.MdmApi
+import com.mdmesh.core.net.DiagnosticsRedeemRequest
+import com.mdmesh.core.net.DiagnosticsRedeemResponse
+import com.mdmesh.core.net.DiagnosticsStartRequest
+import com.mdmesh.core.net.DiagnosticsStartResponse
 import com.mdmesh.core.net.ResponseEnvelope
 import com.mdmesh.core.store.DeviceIdentity
 import com.mdmesh.core.store.EnrollTokenProvider
@@ -84,6 +88,22 @@ class FakeCapabilitySource(
 
 /** Records calls and returns scripted responses (or throws). */
 class FakeMdmApi : MdmApi {
+    override suspend fun startDiagnostics(
+        authorization: String,
+        request: DiagnosticsStartRequest,
+    ): ResponseEnvelope<DiagnosticsStartResponse> = ResponseEnvelope(
+        status = "OK",
+        data = DiagnosticsStartResponse("request-1", "123456", 60),
+    )
+
+    override suspend fun redeemDiagnostics(
+        authorization: String,
+        request: DiagnosticsRedeemRequest,
+    ): ResponseEnvelope<DiagnosticsRedeemResponse> = ResponseEnvelope(
+        status = "OK",
+        data = DiagnosticsRedeemResponse("pending"),
+    )
+
     var enrollResponse: ResponseEnvelope<AgentEnrollResponse> =
         ResponseEnvelope(status = "OK", data = AgentEnrollResponse(deviceId = "srv-1", deviceSecret = "sek-1"))
     var checkInResponse: ResponseEnvelope<AgentCheckInResponse> =

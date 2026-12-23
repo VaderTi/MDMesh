@@ -71,6 +71,11 @@ public class UserDAO extends AbstractDAO<User> {
         return getSingleRecord(() -> mapper.findById( id ), SecurityException::onUserAccessViolation);
     }
 
+    /** Reloads current user and role state for an internal authorization recheck tied to an agent request. */
+    public User findForAuthorizationRecheck(int id) {
+        return mapper.findById(id);
+    }
+
     /**
      * <p>Gets the persisted user account which the current user is allowed to administer: an account of the same
      * customer, or of any customer for a super-admin. Only a super-admin may administer a super-admin account, and

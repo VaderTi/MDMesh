@@ -33,6 +33,8 @@ object NetworkModule {
     @ApiHttpClient
     fun provideApiOkHttp(serverConfig: ServerConfigStore): OkHttpClient {
         val logging = HttpLoggingInterceptor().apply {
+            // Device bearer credentials must never be written to logcat, even on ordinary API calls.
+            redactHeader("Authorization")
             level = if (BuildConfig.DEBUG) {
                 HttpLoggingInterceptor.Level.BODY
             } else {
@@ -43,7 +45,14 @@ object NetworkModule {
             // Resolve the real server (provisioned at enrollment) per-request, so the Retrofit base
             // below is only a placeholder and one APK serves every deployment.
             .addInterceptor(BaseUrlInterceptor(serverConfig))
-            .addInterceptor(logging)
+            // BODY logging would expose the short lived human approval code and request id. Keep normal
+            // diagnostics network activity out of logcat while preserving existing logs for other routes.
+            .addInterceptor { chain ->
+                val path = chain.request().url.encodedPath
+                if (path.endsWith("/rest/public/agent/v1/diagnostics/start") ||
+                    path.endsWith("/rest/public/agent/v1/diagnostics/redeem")
+                ) chain.proceed(chain.request()) else logging.intercept(chain)
+            }
             // OkHttp's default 10 s gave up on a busy server's answer, and with it on the commands in it.
             .readTimeout(API_READ_TIMEOUT_S, TimeUnit.SECONDS)
             .build()

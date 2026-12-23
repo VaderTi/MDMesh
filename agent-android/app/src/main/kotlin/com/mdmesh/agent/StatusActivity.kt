@@ -43,6 +43,13 @@ class StatusActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (closedOverKiosk()) return
         setContentView(R.layout.activity_status)
+        // A deliberately hidden entry; the diagnostics screen itself requires server approval.
+        findViewById<View>(R.id.status_wordmark).setOnLongClickListener {
+            if (diagnosticsOwnerEligible(this)) {
+                startActivity(Intent(this, DiagnosticsActivity::class.java))
+            }
+            true
+        }
         val screen = StatusScreen(
             this,
             onReturn = ::confirmReturnToKiosk,

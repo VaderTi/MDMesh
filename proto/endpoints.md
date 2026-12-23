@@ -328,6 +328,22 @@ The response is an ordinary status envelope without commands. This endpoint neve
 A stale or duplicate report can be ignored. The agent retains the updated result for the next ordinary check-in
 even if this request fails. Servers without the flag receive only ordinary check-ins.
 
+## Local diagnostics approval
+
+The agent opens a request only when someone uses the diagnostics screen on the device. Agent requests use
+the enrollment bearer and the normal response envelope. These endpoints never claim or complete commands.
+
+- `POST /diagnostics/start` accepts `{ "deviceId": "…" }`. Its data contains the private `requestId`,
+  the display `code` and `expiresInSeconds`. Starting again replaces a previous request for that device.
+- `POST /rest/private/agent/v1/devices/{deviceId}/diagnostics/approve` accepts `{ "code": "…" }`.
+  The operator needs the diagnostics permission and access to the device.
+- `POST /diagnostics/redeem` accepts `{ "deviceId": "…", "requestId": "…" }`. Its data contains a
+  `status` of `pending`, `expired` or `granted`. A successful redemption includes `sessionSeconds` for
+  the one local foreground session. Redemption rechecks the approving operator and the device enrollment.
+
+The device never sends the local journal or the diagnostic configuration snapshot through these endpoints.
+An older server cannot approve a session. Its normal check-in and command endpoints remain usable.
+
 ## Auth posture (v1)
 
 - `/enroll` is gated by the `enrollToken` (minted by an authenticated admin via a private

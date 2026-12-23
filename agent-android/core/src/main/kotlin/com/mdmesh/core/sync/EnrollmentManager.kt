@@ -3,6 +3,7 @@ package com.mdmesh.core.sync
 import com.mdmesh.core.capability.CapabilitySource
 import com.mdmesh.core.config.ServerAddress
 import com.mdmesh.core.net.MdmApi
+import com.mdmesh.core.store.AgentDiagnostics
 import com.mdmesh.core.store.DeviceIdentity
 import com.mdmesh.core.store.EnrollTokenProvider
 import com.mdmesh.core.telemetry.EventSink
@@ -30,6 +31,7 @@ import javax.inject.Singleton
  * response was lost get the same device back (servers from protocol 1.9).
  */
 @Singleton
+@Suppress("LongParameterList")
 class EnrollmentManager @Inject constructor(
     private val api: MdmApi,
     private val identity: DeviceIdentity,
@@ -37,6 +39,7 @@ class EnrollmentManager @Inject constructor(
     private val capabilitySource: CapabilitySource,
     private val eventSink: EventSink,
     private val environment: EnrollmentEnvironment = EnrollmentEnvironment(),
+    private val diagnostics: AgentDiagnostics? = null,
 ) {
 
     private val mutex = Mutex()
@@ -174,6 +177,7 @@ class EnrollmentManager @Inject constructor(
      */
     private suspend fun persist(data: AgentEnrollResponse, resumeSupported: Boolean? = null) {
         withContext(NonCancellable) {
+            if (resumeSupported != null) diagnostics?.resetForEnrollment()
             identity.saveCredentials(data.deviceId, data.deviceSecret)
             // Credentials the server accepts again: whatever was lost is not any more.
             bestEffort { tokenProvider.setCredentialsLost(null) }

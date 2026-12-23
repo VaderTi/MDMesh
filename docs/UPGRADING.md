@@ -509,6 +509,10 @@ The first report is available after **Devices → Permissions → Scan now**.
 
 ### Unreleased
 
+Update the server, console and Android agent to use local diagnostics. The server migration adds a
+diagnostics approval permission. Review role assignments before granting access to other operators.
+The agent starts collecting the local history after the update. See [Local agent diagnostics](OPERATIONS.md#local-agent-diagnostics).
+
 Update the server and console together, then install the protocol 1.28 agent and run a fresh
 **Permissions** scan. No database migration or re-enrollment is required for permission provenance.
 The agent checks all visible packages once more, regardless of installer. Only installation-specific

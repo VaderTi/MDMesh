@@ -2,6 +2,7 @@ package com.mdmesh.core.config
 
 import com.mdmesh.core.kiosk.KioskApplier
 import com.mdmesh.core.kiosk.UserSetup
+import com.mdmesh.core.store.AgentDiagnostics
 import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.core.store.configuredKiosk
 import com.mdmesh.kiosk.KioskResult
@@ -43,7 +44,7 @@ import kotlinx.coroutines.withContext
  * @param userSetup the setup wizard, which a configuration's kiosk waits for ([UserSetup]). The default is for tests.
  */
 // Coordinator for independently releasable desired-state sections; each collaborator is one section's device side.
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LongParameterList")
 class ConfigApplier(
     private val toggles: () -> ResolvedToggles,
     private val kiosk: KioskApplier,
@@ -51,6 +52,7 @@ class ConfigApplier(
     private val sections: List<ConfigSection>,
     private val userSetup: UserSetup = UserSetup.Complete,
     private val uninstall: suspend (String) -> String = { ConfigOutcome.UNSUPPORTED },
+    private val diagnostics: AgentDiagnostics? = null,
 ) {
     private val mutex = Mutex()
     private val permissions = sections.filterIsInstance<AppPermissionsSection>().singleOrNull()
@@ -60,6 +62,7 @@ class ConfigApplier(
      * store's [ConfigStateStore.staleMarks] once it was applied.
      */
     private class Waiting(
+        val commandId: String?,
         var result: ConfigApplyResult,
         val marks: Long,
         val installed: MutableMap<String, String> = mutableMapOf(),
@@ -83,10 +86,11 @@ class ConfigApplier(
     }
 
     suspend fun apply(doc: ConfigApplyPayload, commandId: String? = null): ConfigApplyResult = locked {
-        applyDeliveredLocked(doc).also { r ->
+        applyDeliveredLocked(doc, receivedFromServer = true).also { r ->
+            diagnostics?.configurationResult(commandId, r)
             permissions?.installTracker?.start(commandId, doc, r)
             val waits = AppPermissionsSection.INSTALL_PENDING in r.outcomes.values
-            waiting = if (waits) Waiting(r, store.staleMarks) else null
+            waiting = if (waits) Waiting(commandId, r, store.staleMarks) else null
         }
     }
 
@@ -129,6 +133,7 @@ class ConfigApplier(
         if (!waits && succeeded(result) && store.staleMarks == batch.marks) {
             store.load()?.takeIf { it.revision == revision }?.let(store::save)
         }
+        diagnostics?.configurationResult(batch.commandId, result)
         result
     }
 
@@ -149,12 +154,16 @@ class ConfigApplier(
     private suspend fun <T> locked(block: suspend () -> T): T =
         mutex.withLock { withContext(NonCancellable) { block() } }
 
-    private suspend fun applyDeliveredLocked(doc: ConfigApplyPayload): ConfigApplyResult {
+    private suspend fun applyDeliveredLocked(
+        doc: ConfigApplyPayload,
+        receivedFromServer: Boolean = false,
+    ): ConfigApplyResult {
         // What came before: the last saved document, and the last delivered one if a failed section kept it unsaved.
         val previous = listOfNotNull(store.load(), store.delivered)
         val policies = toggles()
         endWifiRadioHold(doc.revision, policies)
         store.delivered = doc
+        if (receivedFromServer) diagnostics?.delivered(doc)
         val result = applyLocked(doc, policies, previous, store.unreleased)
         // A partially applied B can leave a grant behind. If reverting to the saved A fails, delivered and
         // saved now both say A, so reportedRevision needs an explicit stale mark to request another attempt.
@@ -196,6 +205,7 @@ class ConfigApplier(
                 }
             }
         }
+        diagnostics?.configurationResult(null, result, source = "afterInstall")
         result
     }
 
@@ -421,6 +431,7 @@ class ConfigApplier(
         applyLocked(doc, toggles(), listOfNotNull(saved, doc).distinct(), persist = false).also {
             if (!succeeded(it) && doc.revision == saved?.revision) store.markStale()
             permissions?.installTracker?.record(doc, it.outcomes)
+            diagnostics?.configurationResult(null, it, source = "reapply")
         }
     }
 

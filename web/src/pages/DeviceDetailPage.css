@@ -463,6 +463,34 @@
 .v2 .v2-device-cmds__empty {
   border-top: var(--hairline) solid var(--line-soft);
 }
+.v2 .v2-device-cmds__toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--hairline) solid var(--line-soft);
+}
+.v2 .v2-device-cmds__toolbar .v2-search {
+  width: min(100%, 22rem);
+}
+.v2 .v2-device-diagnostics form {
+  display: flex;
+  align-items: end;
+  gap: var(--space-3);
+}
+.v2 .v2-device-diagnostics form .v2-field {
+  flex: 1;
+  min-width: 0;
+}
+.v2 .v2-device-diagnostics > p {
+  margin: 0;
+}
+.v2 .v2-device-diagnostics > p + form {
+  margin-top: var(--space-2);
+}
+.v2 .v2-device-diagnostics form + p {
+  margin-top: var(--space-2);
+}
 .v2 .v2-device-cmds__cmd {
   min-width: 240px;
   overflow-wrap: anywhere;

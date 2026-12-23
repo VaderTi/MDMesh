@@ -53,6 +53,8 @@ export const CORE_ACTION_ACCESS = {
    * actions and selection; the Overview's Sync now; pushing to devices from Deploy in Apps; and the links to Enroll.
    */
   editDevices: EDIT_DEVICES,
+  /** One short diagnostics approval from the device's Activity tab. */
+  approveDiagnostics: { permission: 'agent_diagnostics' },
   /**
    * Settings' Users & roles section. UserResource GET /all and GET /{id} check settings; GET /management says whether
    * the account administers users (a super-admin or an org admin) and roles. The writes check that for themselves

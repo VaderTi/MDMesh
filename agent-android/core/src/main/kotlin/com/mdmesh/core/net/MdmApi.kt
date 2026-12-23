@@ -17,6 +17,20 @@ import retrofit2.http.POST
  * early check-in.
  */
 interface MdmApi {
+    /** Request a short lived, administrator approved, read only local diagnostics session. */
+    @POST("rest/public/agent/v1/diagnostics/start")
+    suspend fun startDiagnostics(
+        @Header("Authorization") authorization: String,
+        @Body request: DiagnosticsStartRequest,
+    ): ResponseEnvelope<DiagnosticsStartResponse>
+
+    /** Poll the administrator approval state for a diagnostics request. */
+    @POST("rest/public/agent/v1/diagnostics/redeem")
+    suspend fun redeemDiagnostics(
+        @Header("Authorization") authorization: String,
+        @Body request: DiagnosticsRedeemRequest,
+    ): ResponseEnvelope<DiagnosticsRedeemResponse>
+
     @POST("rest/public/agent/v1/command-results")
     suspend fun userResult(
         @Header("Authorization") authorization: String,
