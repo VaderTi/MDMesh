@@ -10,11 +10,11 @@ import com.mdmesh.proto.DeviceAction
  * The location mode, as `device.locationMode` sets it. A mode this agent doesn't know is stored as passive and
  * reported applied (`LocationModeStore`). The server always sends it, so nothing is ever released.
  */
-class LocationSection(private val setLocationMode: (String) -> Unit) : ValueSection<ConfigLocation>("location") {
+class LocationSection(private val setLocation: (ConfigLocation) -> Unit) : ValueSection<ConfigLocation>("location") {
     override fun desired(doc: ConfigApplyPayload): ConfigLocation? = doc.location
 
     override fun set(value: ConfigLocation): PolicyOutcome =
-        runCatching { setLocationMode(value.mode); PolicyOutcome.Applied }
+        runCatching { setLocation(value); PolicyOutcome.Applied }
             .getOrElse { PolicyOutcome.Failed(it.message ?: "location mode") }
 }
 

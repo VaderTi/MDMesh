@@ -4,10 +4,11 @@ package com.hmdm.persistence.domain;
 import lombok.Getter;
 import lombok.Setter;
 
-/** Per-device choices. An absent row inherits both settings from the assigned configuration. */
+/** Per-device choices. An absent row inherits settings from the assigned configuration. */
 @Getter @Setter
 public class DeviceLocationPolicy {
     private Integer deviceId;
     private String services;
     private String reporting;
+    private Integer intervalMinutes;
 }

@@ -3677,4 +3677,14 @@
             CHECK (wifiRadioOverride IN ('notManaged', 'on', 'off', 'keepOn'));</sql>
         <rollback>ALTER TABLE devices DROP COLUMN wifiRadioOverride;</rollback>
     </changeSet>
+    <changeSet id="26.12.23-location-reporting-interval" author="mdmesh" context="common">
+        <sql>
+            ALTER TABLE configurations ADD COLUMN locationIntervalMinutes INTEGER CHECK (locationIntervalMinutes BETWEEN 0 AND 1440);
+            ALTER TABLE device_location_policy ADD COLUMN intervalMinutes INTEGER CHECK (intervalMinutes BETWEEN 0 AND 1440);
+        </sql>
+        <rollback>
+            ALTER TABLE device_location_policy DROP COLUMN intervalMinutes;
+            ALTER TABLE configurations DROP COLUMN locationIntervalMinutes;
+        </rollback>
+    </changeSet>
 </databaseChangeLog>

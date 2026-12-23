@@ -14,6 +14,9 @@
   "api.error.internalServer": {
     "defaultMessage": "The server couldn’t do this. Try again. If it keeps failing, the server log has the cause."
   },
+  "api.error.locationIntervalInvalid": {
+    "defaultMessage": "Enter a whole number from 0 to 1440 minutes."
+  },
   "api.error.notFound": {
     "defaultMessage": "The server no longer has this. It may have been deleted. Reload the page."
   },
@@ -97,6 +100,18 @@
   },
   "config.allowExternalAppInstalls.label": {
     "defaultMessage": "Install apps outside MDMesh"
+  },
+  "config.locationInterval.help": {
+    "defaultMessage": "0 sends coordinates at each check-in. The interval only limits location reports."
+  },
+  "config.locationInterval.invalid": {
+    "defaultMessage": "Enter a whole number from 0 to 1440 minutes."
+  },
+  "config.locationInterval.label": {
+    "defaultMessage": "Location reporting interval (minutes)"
+  },
+  "config.locationInterval.profileHelp": {
+    "defaultMessage": "Leave blank or enter 0 to send coordinates at each check-in."
   },
   "config.restrictAppUseToAssigned.empty": {
     "defaultMessage": "Assign at least one app for installation in Apps before enabling this policy."
@@ -495,6 +510,9 @@
   "device.locationPolicy.doNotTrackEffective": {
     "defaultMessage": "Do not track is effective. The server discards location reports from older agents."
   },
+  "device.locationPolicy.eachCheckIn": {
+    "defaultMessage": "Every check-in"
+  },
   "device.locationPolicy.effective": {
     "defaultMessage": "Effective: services {services}; reporting {reporting}."
   },
@@ -503,6 +521,15 @@
   },
   "device.locationPolicy.inherit": {
     "defaultMessage": "Use profile"
+  },
+  "device.locationPolicy.intervalMinutes": {
+    "defaultMessage": "{count, plural, one {# minute} other {# minutes}}"
+  },
+  "device.locationPolicy.intervalSummary": {
+    "defaultMessage": "Location interval · Configuration: {profile} · Effective: {effective}"
+  },
+  "device.locationPolicy.intervalUnsupported": {
+    "defaultMessage": "The current agent must be updated to apply this interval."
   },
   "device.locationPolicy.loading": {
     "defaultMessage": "Loading location policy…"

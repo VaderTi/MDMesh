@@ -1,6 +1,7 @@
 package com.hmdm.util;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.extension.DesiredConfigContributor;
 import com.hmdm.persistence.domain.Application;
@@ -30,6 +31,25 @@ import java.util.Set;
 import static org.junit.Assert.*;
 
 public class DesiredConfigBuilderTest {
+
+    @Test public void device_location_interval_overrides_and_can_restore_profile_without_revisions_leaking() throws Exception {
+        JsonNode vector = new ObjectMapper().readTree(new java.io.File("../proto/vectors/location-reporting-interval.json"));
+        Configuration cfg = kioskConfig();
+        cfg.setId(vector.get("configurationId").asInt());
+        cfg.setRequestUpdates(RequestUpdatesType.GPS);
+        cfg.setLocationIntervalMinutes(60);
+        DesiredConfigBuilder builder = DesiredConfigBuilder.prepare(cfg, null, null);
+        DeviceLocationPolicy pin = new DeviceLocationPolicy();
+        pin.setIntervalMinutes(30);
+        DesiredConfig override = builder.forDevice(Collections.emptyList(), pin);
+        assertEquals(vector.get("location"), new ObjectMapper().readTree(DesiredConfigBuilder.toPayloadJson(override)).get("location"));
+        assertEquals(Integer.valueOf(60), builder.forDevice(Collections.emptyList()).getLocation().getIntervalMinutes());
+
+        pin.setIntervalMinutes(0);
+        assertNull(builder.forDevice(Collections.emptyList(), pin).getLocation().getIntervalMinutes());
+        pin.setIntervalMinutes(null);
+        assertEquals(builder.forDevice(Collections.emptyList()).getRevision(), builder.forDevice(Collections.emptyList(), pin).getRevision());
+    }
 
     @Test public void location_choices_are_independent_and_do_not_mutate_shared_policy() {
         Configuration cfg = kioskConfig();

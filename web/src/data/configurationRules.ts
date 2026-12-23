@@ -62,6 +62,10 @@ export function locationServicesAction(value: unknown): 'on' | 'off' | 'notManag
   return value === true ? 'on' : value === false ? 'off' : 'notManaged';
 }
 
+export function validLocationInterval(value: unknown): boolean {
+  return value == null || (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 1440);
+}
+
 export function wifiRadioMode(config: Configuration): 'notManaged' | 'on' | 'keepOn' | 'off' {
   if (config.wifiRadio === true) return config.wifiRadioKeepOn === true ? 'keepOn' : 'on';
   return config.wifiRadio === false ? 'off' : 'notManaged';

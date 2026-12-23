@@ -8,10 +8,19 @@ import {
   type LocationServicesPolicy,
 } from '../api/deviceLocations';
 import { apiErrorText } from '../api/errorText';
-import { Button, Callout, Card, CardHeader, ErrorState, Field, Select, useToast } from '../ui';
+import { LOCATION_INTERVAL_MESSAGES } from '../data/configFields';
+import { validLocationInterval } from '../data/configurationRules';
+import { Button, Callout, Card, CardHeader, ErrorState, Field, Input, Select, useToast } from '../ui';
 import './DeviceLocationPolicyCard.css';
 
-const messages = defineMessages<{ profile: { services: string; reporting: string }; effective: { services: string; reporting: string }; actual: { services: string; reporting: string }; [key: string]: NoMessageValues | { services: string; reporting: string } }>({
+const messages = defineMessages<{
+  profile: { services: string; reporting: string };
+  effective: { services: string; reporting: string };
+  actual: { services: string; reporting: string };
+  intervalSummary: { profile: string; effective: string };
+  minutes: { count: number };
+  [key: string]: NoMessageValues | { services: string; reporting: string } | { profile: string; effective: string } | { count: number };
+}>({
   title: { id: 'device.locationPolicy.title', defaultMessage: 'Location' },
   services: { id: 'device.locationPolicy.services', defaultMessage: 'Location services' },
   reporting: { id: 'device.locationPolicy.reporting', defaultMessage: 'Location reporting' },
@@ -31,9 +40,18 @@ const messages = defineMessages<{ profile: { services: string; reporting: string
   loading: { id: 'device.locationPolicy.loading', defaultMessage: 'Loading location policy…' },
   reset: { id: 'device.locationPolicy.reset', defaultMessage: 'Reset' },
   apply: { id: 'device.locationPolicy.apply', defaultMessage: 'Apply' },
+  intervalSummary: { id: 'device.locationPolicy.intervalSummary', defaultMessage: 'Location interval · Configuration: {profile} · Effective: {effective}' },
+  eachCheckIn: { id: 'device.locationPolicy.eachCheckIn', defaultMessage: 'Every check-in' },
+  minutes: { id: 'device.locationPolicy.intervalMinutes', defaultMessage: '{count, plural, one {# minute} other {# minutes}}' },
+  intervalUnsupported: { id: 'device.locationPolicy.intervalUnsupported', defaultMessage: 'The current agent must be updated to apply this interval.' },
 });
 
-type Draft = { services: LocationServicesPolicy; reporting: LocationReportingPolicy };
+type Draft = { services: LocationServicesPolicy; reporting: LocationReportingPolicy; intervalMinutes: number | null };
+const inherited: Draft = { services: 'inherit', reporting: 'inherit', intervalMinutes: null };
+const draftOf = (policy: DeviceLocationPolicy): Draft =>
+  ({ services: policy.services, reporting: policy.reporting, intervalMinutes: policy.intervalMinutes ?? null });
+const hasChanges = (draft: Draft, policy: DeviceLocationPolicy) =>
+  draft.services !== policy.services || draft.reporting !== policy.reporting || draft.intervalMinutes !== (policy.intervalMinutes ?? null);
 
 export function DeviceLocationPolicyCard({ number, canEdit, onPolicy, reportAt }: {
   number: number | string;
@@ -45,7 +63,7 @@ export function DeviceLocationPolicyCard({ number, canEdit, onPolicy, reportAt }
   const toast = useToast();
   const titleId = useId();
   const [policy, setPolicy] = useState<DeviceLocationPolicy | null>(null);
-  const [draft, setDraft] = useState<Draft>({ services: 'inherit', reporting: 'inherit' });
+  const [draft, setDraft] = useState<Draft>(inherited);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const requestId = useRef(0);
@@ -60,8 +78,8 @@ export function DeviceLocationPolicyCard({ number, canEdit, onPolicy, reportAt }
       setPolicy(next);
       onPolicy?.(next);
       setDraft((current) => {
-        if (preserveDraft && policy && (current.services !== policy.services || current.reporting !== policy.reporting)) return current;
-        return { services: next.services, reporting: next.reporting };
+        if (preserveDraft && policy && hasChanges(current, policy)) return current;
+        return draftOf(next);
       });
     } catch (e) {
       if (request !== requestId.current) return;
@@ -70,7 +88,7 @@ export function DeviceLocationPolicyCard({ number, canEdit, onPolicy, reportAt }
   }
   useEffect(() => {
     setPolicy(null);
-    setDraft({ services: 'inherit', reporting: 'inherit' });
+    setDraft(inherited);
     requestId.current++;
     onPolicy?.(null);
     void load();
@@ -85,20 +103,26 @@ export function DeviceLocationPolicyCard({ number, canEdit, onPolicy, reportAt }
   }, [reportAt, busy]);
 
   async function apply(next: Draft) {
+    if (!validLocationInterval(next.intervalMinutes)) return;
     const request = ++requestId.current;
     const effectiveNext = next.reporting === 'inherit' ? policy?.profileReporting : next.reporting;
-    const tracking = next.reporting !== 'off' && (
+    const tracking = next.reporting !== policy?.reporting && next.reporting !== 'off' && (
       (effectiveNext !== 'off' && (policy?.effectiveReporting === 'off' || policy?.effectiveReporting === undefined)) ||
       (policy?.profileReporting === 'off' && (next.reporting === 'active' || next.reporting === 'passive'))
     );
     if (tracking && !window.confirm(intl.formatMessage(messages.confirm))) return;
     setBusy(true);
     try {
-      const result = await updateDeviceLocationPolicy(number, { ...next, ...(tracking ? { confirmTracking: true as const } : {}) });
+      const { intervalMinutes, services, reporting } = next;
+      const result = await updateDeviceLocationPolicy(number, {
+        services, reporting,
+        ...(intervalMinutes !== (policy?.intervalMinutes ?? null) ? { intervalMinutes } : {}),
+        ...(tracking ? { confirmTracking: true as const } : {}),
+      });
       if (request !== requestId.current) return;
       setPolicy(result);
       onPolicy?.(result);
-      setDraft({ services: result.services, reporting: result.reporting });
+      setDraft(draftOf(result));
       setError(null);
       toast.push('ok', intl.formatMessage(messages.saved), '');
       void load(true);
@@ -111,7 +135,11 @@ export function DeviceLocationPolicyCard({ number, canEdit, onPolicy, reportAt }
   }
 
   const label = (v: string) => intl.formatMessage(v === 'inherit' ? messages.inherit : v === 'on' ? messages.on : v === 'off' ? messages.off : v === 'user' ? messages.user : v === 'passive' ? messages.passive : messages.active);
-  const changed = !!policy && (draft.services !== policy.services || draft.reporting !== policy.reporting);
+  const changed = !!policy && hasChanges(draft, policy);
+  const intervalLabel = (minutes?: number) => minutes
+    ? intl.formatMessage(messages.minutes, { count: minutes })
+    : intl.formatMessage(messages.eachCheckIn);
+  const invalidInterval = !validLocationInterval(draft.intervalMinutes);
   return (
     <Card aria-labelledby={titleId} gap={12}>
       <CardHeader title={intl.formatMessage(messages.title)} titleId={titleId} />
@@ -128,15 +156,27 @@ export function DeviceLocationPolicyCard({ number, canEdit, onPolicy, reportAt }
               {(['inherit', 'off', 'passive', 'active'] as const).map((v) => <option key={v} value={v}>{label(v)}</option>)}
             </Select>
           </Field>
+          <Field label={intl.formatMessage(LOCATION_INTERVAL_MESSAGES.label)} help={intl.formatMessage(LOCATION_INTERVAL_MESSAGES.help)}
+            error={invalidInterval ? intl.formatMessage(LOCATION_INTERVAL_MESSAGES.invalid) : undefined}>
+            <Input type="number" min={0} max={1440} aria-label={intl.formatMessage(LOCATION_INTERVAL_MESSAGES.label)}
+              placeholder={intl.formatMessage(messages.inherit)} value={draft.intervalMinutes ?? ''} disabled={!canEdit || busy}
+              onChange={(e) => setDraft((d) => ({ ...d, intervalMinutes: e.target.value === '' ? null : Number(e.target.value) }))} />
+          </Field>
         </div>
         <p>{intl.formatMessage(messages.profile, { services: label(policy.profileServices), reporting: label(policy.profileReporting) })}</p>
         <p>{intl.formatMessage(messages.effective, { services: label(policy.effectiveServices), reporting: label(policy.effectiveReporting) })}</p>
+        <p>{intl.formatMessage(messages.intervalSummary, {
+          profile: intervalLabel(policy.profileIntervalMinutes),
+          effective: intervalLabel(policy.effectiveIntervalMinutes),
+        })}</p>
+        {policy.intervalSupported === false && !!policy.effectiveIntervalMinutes && policy.effectiveReporting !== 'off'
+          ? <Callout tone="info">{intl.formatMessage(messages.intervalUnsupported)}</Callout> : null}
         {policy.actualServices !== undefined || policy.actualReporting !== undefined ? <p>{intl.formatMessage(messages.actual, { services: policy.actualServices === undefined ? '—' : label(policy.actualServices ? 'on' : 'off'), reporting: policy.actualReporting ? label(policy.actualReporting) : '—' })}</p> : null}
         {policy.effectiveReporting === 'off' ? <Callout tone="info">{intl.formatMessage(messages.doNotTrackEffective)}</Callout> : null}
         <div className="v2-device-location-policy__actions">
           {canEdit ? <>
-            <Button size="sm" disabled={busy || (policy.services === 'inherit' && policy.reporting === 'inherit')} onClick={() => void apply({ services: 'inherit', reporting: 'inherit' })}>{intl.formatMessage(messages.reset)}</Button>
-            <Button size="sm" variant="primary" disabled={busy || !changed} pending={busy} onClick={() => void apply(draft)}>{intl.formatMessage(messages.apply)}</Button>
+            <Button size="sm" disabled={busy || !hasChanges(inherited, policy)} onClick={() => void apply(inherited)}>{intl.formatMessage(messages.reset)}</Button>
+            <Button size="sm" variant="primary" disabled={busy || !changed || invalidInterval} pending={busy} onClick={() => void apply(draft)}>{intl.formatMessage(messages.apply)}</Button>
           </> : null}
           <Button size="sm" disabled={busy} onClick={() => void load(true)}>{intl.formatMessage(messages.refresh)}</Button>
         </div>

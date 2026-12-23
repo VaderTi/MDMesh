@@ -38,7 +38,7 @@ data class ConfigAppAccess(
 )
 
 @Serializable
-data class ConfigLocation(val mode: String = DeviceAction.LOCATION_PASSIVE)
+data class ConfigLocation(val mode: String = DeviceAction.LOCATION_PASSIVE, val intervalMinutes: Int = 0)
 
 @Serializable
 data class ConfigConnectivity(val mode: String = DeviceAction.POWER_ADAPTIVE)

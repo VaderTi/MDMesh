@@ -90,6 +90,7 @@ string, except `configApply`, `androidUsers`, `androidUserApps`, `androidUserApp
 | `androidUserApps` | `device.androidUserApps` | User-specific app commands (1.24, system Device Owner only) |
 | `androidUserAppPermissions` | `device.androidUserAppPermissions` | Runtime permissions in one Android user (1.25, system Device Owner only) |
 | `locationOff` | `device.locationOff` | `device.locationMode` with `mode: "off"` (1.4: the agent honours `off`; older agents read it as passive) |
+| `locationInterval` | `device.locationInterval` | Applies `config.apply`'s location reporting interval (1.32). |
 | `kioskClearPinLockout` | `device.kioskClearPinLockout` | `kiosk.clearPinLockout` (1.11, agent 0.5.0) |
 
 ## Command types

@@ -18,4 +18,5 @@ import lombok.Setter;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class DesiredLocation {
     private String mode;
+    private Integer intervalMinutes;
 }

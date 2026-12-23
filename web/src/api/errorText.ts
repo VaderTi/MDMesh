@@ -45,6 +45,10 @@ const common = defineMessages({
     id: 'api.error.wifiRadioPolicyInvalid',
     defaultMessage: 'Choose a valid Wi-Fi radio mode.',
   },
+  'error.locationPolicy.intervalInvalid': {
+    id: 'api.error.locationIntervalInvalid',
+    defaultMessage: 'Enter a whole number from 0 to 1440 minutes.',
+  },
   // The client's own reasons (api/client.ts).
   [UNREACHABLE]: { id: 'api.error.unreachable', defaultMessage: 'The server can’t be reached.' },
   [REFUSED]: { id: 'api.error.refused', defaultMessage: 'The server turned the request down.' },

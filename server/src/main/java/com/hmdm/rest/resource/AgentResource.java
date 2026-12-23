@@ -587,6 +587,7 @@ public class AgentResource {
                 }
                 ((ObjectNode) tel).put("publicIp", clientIp(httpRequest));
             }
+            boolean retainedLocation = retainLocationBetweenReports(deviceNumber, tel);
             dropLocationWhenNotTracked(device, tel);
             dropUnknownLocationProvider(tel);
             // An authenticated device can still be hostile/buggy: cap the stored blob so a single
@@ -616,7 +617,7 @@ public class AgentResource {
                         () -> commandDAO.updateAndroidVersion(deviceNumber, androidRelease));
             }
             // Append the reported location (dynamic.location) to the device's breadcrumb trail.
-            recordLocation(deviceNumber, tel);
+            if (!retainedLocation) recordLocation(deviceNumber, tel);
         }
 
         int eventsAccepted = ingestEvents(device, request.getEvents(),
@@ -1218,6 +1219,25 @@ public class AgentResource {
             ((com.fasterxml.jackson.databind.node.ObjectNode) tel.path("dynamic")).remove("location");
             logger.warn("Location dropped for {}: configuration {} unreadable: {}", device.getNumber(),
                     device.getConfigurationId(), e.getMessage());
+        }
+    }
+
+    /** Keep the original position and capture time in telemetry between scheduled reports. */
+    private boolean retainLocationBetweenReports(String deviceNumber, JsonNode tel) {
+        if (tel == null || !(tel.path("dynamic") instanceof ObjectNode)) return false;
+        ObjectNode dynamic = (ObjectNode) tel.path("dynamic");
+        JsonNode deferred = dynamic.remove("locationDeferred");
+        if (deferred == null || !deferred.isBoolean() || !deferred.booleanValue() || dynamic.hasNonNull("location")) return false;
+        try {
+            com.hmdm.persistence.domain.DeviceState previous = commandDAO.getState(deviceNumber);
+            if (previous == null || previous.getTelemetry() == null) return false;
+            JsonNode last = MAPPER.readTree(previous.getTelemetry()).path("dynamic").path("location");
+            if (!last.isObject()) return false;
+            dynamic.set("location", last);
+            return true;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            logger.debug("Could not read the previous location for {}", deviceNumber, e);
+            return false;
         }
     }
 

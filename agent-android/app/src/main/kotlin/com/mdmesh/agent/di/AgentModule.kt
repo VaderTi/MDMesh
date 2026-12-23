@@ -341,6 +341,7 @@ object AgentModule {
         security = { security.collect() },
         androidUsers = androidUsers::snapshot,
         userApps = userApps,
+        locationDelivered = dynamic::locationDelivered,
     )
 
     @Provides
@@ -654,7 +655,7 @@ object AgentModule {
         installManager: InstallManager,
         diagnostics: AgentDiagnostics,
     ): ConfigApplier = ConfigApplier(registry::togglePolicies, kiosk, store,
-        standardSections(location::set, power::set, store, appPermissions, grantLock, installs,
+        standardSections(location::applyPolicy, power::set, store, appPermissions, grantLock, installs,
             AppAccessSection(context, store, packageSuspension)), userSetup, uninstall = { pkg ->
             com.mdmesh.core.config.ConfigAppUninstaller(context, installManager, kiosk::protectsApp).apply(pkg)
         }, diagnostics = diagnostics)

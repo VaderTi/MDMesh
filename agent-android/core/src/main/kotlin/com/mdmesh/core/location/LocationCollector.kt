@@ -40,6 +40,10 @@ class LocationCollector @Inject constructor(
     /** What one collection reads, per location mode. */
     enum class Plan { NONE, LAST_KNOWN, FRESH_FIX }
 
+    fun reportDeferred(): Boolean = modeStore.reportDeferred()
+
+    fun reportDelivered() = modeStore.reportDelivered()
+
     fun collect(): LocationDto? {
         val plan = plan(modeStore.get())
         if (plan == Plan.NONE) return null

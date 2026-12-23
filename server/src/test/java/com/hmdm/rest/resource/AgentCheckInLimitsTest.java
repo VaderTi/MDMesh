@@ -55,8 +55,9 @@ public class AgentCheckInLimitsTest {
     static final String DEVICE = "dev-1";
 
     static final class FakeUnsecureDAO extends UnsecureDAO {
+        com.hmdm.persistence.domain.DeviceLocationPolicy locationPolicy;
         @Override public com.hmdm.persistence.domain.DeviceLocationPolicy getDeviceLocationPolicy(Integer id) {
-            return null;
+            return locationPolicy;
         }
         FakeUnsecureDAO() {
             super(null, null, null, null, null, null, null, null, null, null, null, null, null, null, "unused", 0, null);
@@ -129,6 +130,7 @@ public class AgentCheckInLimitsTest {
             return cmd;
         }
         DeviceState state;
+        @Override public DeviceState getState(String number) { return state; }
         final List<String> androidVersions = new ArrayList<>();
         /** Set: the database fails the state's write with this SQL state. */
         String stateWriteFails;
@@ -202,6 +204,7 @@ public class AgentCheckInLimitsTest {
 
     private RecordingAlert alerts;
     private FakeCommandDAO commands;
+    private FakeUnsecureDAO data;
     private NoopReconciler reconciler;
     private AgentResource resource;
 
@@ -210,7 +213,8 @@ public class AgentCheckInLimitsTest {
         commands = new FakeCommandDAO();
         alerts = new RecordingAlert();
         reconciler = new NoopReconciler();
-        resource = new AgentResource(new FakeUnsecureDAO(), null, commands,
+        data = new FakeUnsecureDAO();
+        resource = new AgentResource(data, null, commands,
                 reconciler, new AppReconciler(null, null, null, null),
                 new NoopRequeuer(),
                 new InstallHashes(null, null), alerts, null);
@@ -1034,6 +1038,29 @@ public class AgentCheckInLimitsTest {
     public void keepsAPlainProviderName() {
         assertEquals("fused", checkInWithProvider("fused").getProvider());
         assertTrue(commands.telemetry, commands.telemetry.contains("\"provider\":\"fused\""));
+    }
+
+    @Test
+    public void deferredLocationKeepsItsCaptureTimeWithoutAddingAHistoryPoint() throws Exception {
+        checkInWithProvider("fused");
+        ObjectNode tel = JsonNodeFactory.instance.objectNode();
+        tel.putObject("dynamic").put("locationDeferred", true).put("batteryPct", 72);
+        AgentCheckInRequest req = new AgentCheckInRequest();
+        req.setState(new AgentDeviceState());
+        req.setTelemetry(tel);
+        assertEquals(Response.ResponseStatus.OK, checkin(req).getStatus());
+        JsonNode dynamic = new ObjectMapper().readTree(commands.telemetry).path("dynamic");
+        assertEquals(1L, dynamic.path("location").path("capturedAt").asLong());
+        assertEquals(72, dynamic.path("batteryPct").asInt());
+        assertEquals(1, commands.locations.size());
+
+        data.locationPolicy = new com.hmdm.persistence.domain.DeviceLocationPolicy();
+        data.locationPolicy.setReporting("off");
+        req.setTelemetry(JsonNodeFactory.instance.objectNode().set("dynamic",
+                JsonNodeFactory.instance.objectNode().put("locationDeferred", true)));
+        assertEquals(Response.ResponseStatus.OK, checkin(req).getStatus());
+        assertFalse(new ObjectMapper().readTree(commands.telemetry).path("dynamic").has("location"));
+        assertEquals(1, commands.locations.size());
     }
 
     @Test

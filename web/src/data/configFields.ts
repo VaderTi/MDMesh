@@ -104,6 +104,12 @@ const CONNECTIVITY_MORE = 'Older agents ignore it. Battery-saver holds the live 
 const NOT_MANAGED_LIFTS_MORE = 'On agent 0.7.0 or later, Not managed lifts a block this configuration set. A block an older agent left in place stays until you choose Allow.';
 const LOCATION_MORE = 'Do not track collects no location with agent 0.3.4 or later, and the server drops any location an older agent still reports. Last known (passive) reports the location the device already has at each check-in; GPS (fresh fix) asks for a new fix each time (more accurate, more battery).';
 const LOCATION_SERVICES_MORE = 'Needs a Device Owner device on Android 11 or later; older agents report it unsupported. While managed, the user cannot change the setting. Not managed restores the user setting control but leaves Location services in their current state. This is separate from Location reporting, which controls what MDMesh collects.';
+export const LOCATION_INTERVAL_MESSAGES = defineMessages({
+  label: { id: 'config.locationInterval.label', defaultMessage: 'Location reporting interval (minutes)' },
+  help: { id: 'config.locationInterval.help', defaultMessage: '0 sends coordinates at each check-in. The interval only limits location reports.' },
+  profileHelp: { id: 'config.locationInterval.profileHelp', defaultMessage: 'Leave blank or enter 0 to send coordinates at each check-in.' },
+  invalid: { id: 'config.locationInterval.invalid', defaultMessage: 'Enter a whole number from 0 to 1440 minutes.' },
+});
 const APP_INSTALL_SOURCE_MESSAGES = defineMessages({
   label: { id: 'config.allowExternalAppInstalls.label', defaultMessage: 'Install apps outside MDMesh' },
   help: { id: 'config.allowExternalAppInstalls.help', defaultMessage: 'Blocks app stores and sideloaded APKs across all users.' },
@@ -167,6 +173,7 @@ export const CONFIG_FIELDS: FieldDef[] = [
   { key: 'wifi', label: 'Wi-Fi settings', type: 'tri', group: 'Network', enforced: true, segments: ALLOW_BLOCK, help: 'Block locks the Wi-Fi settings so users can’t change networks.', more: `It does not turn Wi-Fi off: that is Wi-Fi radio. Allow lifts the lock. ${NOT_MANAGED_LIFTS_MORE}` },
   { key: 'wifiRadio', label: 'Wi-Fi radio', type: 'tri', group: 'Network', enforced: true, help: WIFI_RADIO_MESSAGES.help.defaultMessage, messages: { help: WIFI_RADIO_MESSAGES.help }, more: WIFI_RADIO_MORE, agent: '0.3.4' },
   { key: 'locationServices', label: 'Location services', type: 'tri', group: 'Network', enforced: true, segments: DEFAULT_SEGMENTS, help: 'Turns Android Location services on or off, and locks the setting.', more: LOCATION_SERVICES_MORE, agent: '0.5.0' },
+  { key: 'locationIntervalMinutes', label: LOCATION_INTERVAL_MESSAGES.label.defaultMessage, type: 'int', group: 'Network', enforced: true, min: 0, max: 1440, help: LOCATION_INTERVAL_MESSAGES.profileHelp.defaultMessage, messages: { label: LOCATION_INTERVAL_MESSAGES.label, help: LOCATION_INTERVAL_MESSAGES.profileHelp } },
   { key: 'bluetooth', label: 'Bluetooth', type: 'tri', group: 'Network', enforced: true, segments: ALLOW_BLOCK, help: 'Block turns Bluetooth off and stops users turning it on. Allow lifts the block but does not turn Bluetooth on.', more: NOT_MANAGED_LIFTS_MORE },
   { key: 'requestUpdates', wire: 'location', label: 'Location reporting', type: 'enum', group: 'Network', enforced: true, help: 'Which location the device reports at each check-in.', more: LOCATION_MORE, options: [
     { value: 'DONOTTRACK', label: 'Do not track' }, { value: 'WIFI', label: 'Last known (passive)' }, { value: 'GPS', label: 'GPS (fresh fix)' },

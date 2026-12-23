@@ -259,6 +259,9 @@ public class ConfigurationResource {
             throw badRequest("a configuration is required");
         }
         trimName(configuration);
+        if (!DesiredConfigBuilder.validLocationInterval(configuration.getLocationIntervalMinutes())) {
+            throw badRequest("error.locationPolicy.intervalInvalid");
+        }
         if (configuration.getConnectivityMode() != null
                 && DesiredConfigBuilder.connectivityMode(configuration.getConnectivityMode()) == null) {
             // An unknown mode would be stored and sent as not managed; a long one used to fail with a 500.

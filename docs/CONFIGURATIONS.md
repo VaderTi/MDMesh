@@ -127,9 +127,14 @@ Open the device's **Control** tab and find **Location**. Each setting starts at 
 * **Location reporting** controls what the agent sends. **Off** stops reporting, **Last known** can
   return an older position, and **GPS** requests a fresh fix. Reporting alone cannot enable Android
   location services or grant permissions. Confirm the exception when enabling reporting over **Do not track**.
+* **Location reporting interval** controls the minimum time between coordinate reports to MDMesh. In the
+  configuration, leave it blank or set it to **0** to report at each check-in. On a device, leave the
+  interval blank to inherit the configuration or enter **0** to explicitly use every check-in.
+  The agent sends on the first successful check-in after the interval elapses. Other telemetry and
+  commands keep using their usual check-ins. Agents without interval support report at each check-in.
 
 Apply saves only this device's choices. Explicit settings survive profile edits and reassignment.
-Choose **Use profile** for one setting or **Reset** for both. Compare the profile and effective values
+Choose **Use profile** for a mode or **Reset** for all of this device's location choices. Compare the profile and effective values
 with the last state reported by the phone. A disconnected phone applies changes after reconnecting.
 Once reporting is off on the server, subsequent check-ins cannot add coordinates, even from an older
 agent. Existing history is retained. Changes appear in the device event log.

@@ -6,6 +6,7 @@ import com.mdmesh.policy.AppRuntimePermissions
 import com.mdmesh.policy.PermissionGrantLock
 import com.mdmesh.policy.PolicyOutcome
 import com.mdmesh.proto.ConfigApplyPayload
+import com.mdmesh.proto.ConfigLocation
 import com.mdmesh.proto.ConfigOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -111,7 +112,7 @@ abstract class ValueSection<T : Any>(name: String) : KeyedSection<T>(name) {
 /** The one list and order: the app and the tests both build it here. */
 @Suppress("LongParameterList")
 fun standardSections(
-    setLocationMode: (String) -> Unit,
+    setLocation: (ConfigLocation) -> Unit,
     setPowerMode: (String) -> Unit,
     store: ConfigStateStore,
     appPermissions: AppRuntimePermissions,
@@ -119,7 +120,7 @@ fun standardSections(
     installs: PendingInstalls,
     appAccess: AppAccessSection? = null,
 ): List<ConfigSection> = listOf(
-    LocationSection(setLocationMode),
+    LocationSection(setLocation),
     ConnectivitySection(setPowerMode),
     AppPermissionsSection(store, appPermissions, grantLock, installs),
 ) + listOfNotNull(appAccess)

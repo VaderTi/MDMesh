@@ -82,6 +82,7 @@ public interface ConfigurationMapper {
             "desktopHeaderTemplate=#{desktopHeaderTemplate}, " +
             "displayStatus=#{displayStatus}, " +
             "requestUpdates=#{requestUpdates}, " +
+            "locationIntervalMinutes=COALESCE(#{locationIntervalMinutes,jdbcType=INTEGER}, locationIntervalMinutes), " +
             "disableLocation=#{disableLocation}, " +
             "appPermissions=#{appPermissions}, " +
             "pushOptions=#{pushOptions}, " +

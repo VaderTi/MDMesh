@@ -156,6 +156,7 @@ public final class DesiredConfigBuilder {
         d.setKiosk(cfg.isKioskMode() ? kiosk(cfg, appList) : null);
         DesiredLocation loc = new DesiredLocation();
         loc.setMode(locationMode(cfg.getRequestUpdates()));
+        loc.setIntervalMinutes(wireLocationInterval(cfg.getLocationIntervalMinutes()));
         d.setLocation(loc);
         String connectivity = connectivityMode(cfg.getConnectivityMode());
         if (connectivity != null) {
@@ -191,6 +192,9 @@ public final class DesiredConfigBuilder {
             if ("user".equals(services)) doc.getPolicies().remove("locationServices");
             else doc.getPolicies().put("locationServices", "on".equals(services));
             doc.getLocation().setMode(resolveReporting(base.getLocation().getMode(), location));
+            if (location.getIntervalMinutes() != null) {
+                doc.getLocation().setIntervalMinutes(wireLocationInterval(location.getIntervalMinutes()));
+            }
         }
         if (wifiRadio != null) applyWifiRadioMode(doc.getPolicies(), wifiRadio);
         doc.setRevision(revision(doc));
@@ -227,6 +231,14 @@ public final class DesiredConfigBuilder {
 
     public static String profileReporting(Configuration cfg) {
         return cfg == null ? "off" : locationMode(cfg.getRequestUpdates());
+    }
+
+    public static boolean validLocationInterval(Integer minutes) {
+        return minutes == null || (minutes >= 0 && minutes <= 1440);
+    }
+
+    private static Integer wireLocationInterval(Integer minutes) {
+        return minutes == null || minutes == 0 ? null : minutes;
     }
 
     public static String effectiveReporting(Configuration cfg, DeviceLocationPolicy policy) {

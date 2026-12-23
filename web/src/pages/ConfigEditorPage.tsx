@@ -28,6 +28,7 @@ import {
   LEGACY_FIELDS,
   PRIMARY_FIELDS,
   APP_USE_ALLOWLIST_EMPTY_MESSAGE,
+  LOCATION_INTERVAL_MESSAGES,
   WIFI_RADIO_MESSAGES,
   type FieldDef,
 } from '../data/configFields';
@@ -40,6 +41,7 @@ import {
   hasNoPin,
   isLocked,
   locationServicesAction,
+  validLocationInterval,
   wifiRadioMode,
 } from '../data/configurationRules';
 import { configuredKiosk } from '../data/kiosk';
@@ -352,7 +354,7 @@ const LAYOUT: Record<'kiosk' | 'network' | 'security' | 'enrollment', Item[]> = 
     'textColor',
     'iconSize',
   ],
-  network: ['wifi', 'wifiRadio', 'bluetooth', 'locationServices', 'requestUpdates', 'connectivityMode'],
+  network: ['wifi', 'wifiRadio', 'bluetooth', 'locationServices', 'requestUpdates', 'locationIntervalMinutes', 'connectivityMode'],
   security: ['camera', 'modifyAccounts', 'usbStorage', 'disableScreenshots', 'disableFactoryReset', 'disableSafeBoot', 'allowExternalAppInstalls', 'restrictAppUseToAssigned'],
   enrollment: ['wifiSSID', 'wifiPassword', 'wifiSecurityType', 'qrParameters'],
 };
@@ -642,6 +644,11 @@ function Editor({
   };
 
   function requestSave() {
+    if (!validLocationInterval(draft.locationIntervalMinutes)) {
+      toast.push('err', intl.formatMessage(LOCATION_INTERVAL_MESSAGES.label), intl.formatMessage(LOCATION_INTERVAL_MESSAGES.invalid));
+      focusSection('network');
+      return;
+    }
     if (backgroundUploading) {
       toast.push('err', 'Image still uploading', 'Wait for the selected background image to finish uploading before saving.');
       return;
@@ -713,7 +720,8 @@ function Editor({
       // unreadable text for the Enroll page to leave out and say so.
       const qrObject = qrEdited || !String(draft.qrParameters ?? '').trim().startsWith('{') ? storedQrParameters(draft.qrParameters) : null;
       const qrParameters = qrObject == null ? draft.qrParameters : qrObject || null;
-      await saveConfiguration({ ...draft, name, qrParameters, extensions: baseline.extensions }, host.changed);
+      const locationIntervalMinutes = changed.has('locationIntervalMinutes') ? draft.locationIntervalMinutes ?? 0 : draft.locationIntervalMinutes;
+      await saveConfiguration({ ...draft, name, qrParameters, locationIntervalMinutes, extensions: baseline.extensions }, host.changed);
       toast.push('ok', isNew ? 'Configuration created' : 'Configuration saved', name);
       const watch: ConfigWatch | undefined =
         initial.id != null ? { id: initial.id, until: Date.now() + WATCH_MS } : undefined;

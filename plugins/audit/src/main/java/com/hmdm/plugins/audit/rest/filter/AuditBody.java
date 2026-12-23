@@ -135,7 +135,7 @@ enum AuditBody {
     private static final Set<String> CONFIGURATION_FIELDS = new HashSet<>(Arrays.asList(
             "id", "name", "description", "type", "customerId", "blockStatusBar", "systemUpdateType",
             "systemUpdateFrom", "systemUpdateTo", "scheduleAppUpdate", "appUpdateFrom", "appUpdateTo",
-            "downloadUpdates", "gps", "bluetooth", "camera", "wifi", "mobileData", "usbStorage", "requestUpdates",
+            "downloadUpdates", "gps", "bluetooth", "camera", "wifi", "mobileData", "usbStorage", "requestUpdates", "locationIntervalMinutes",
             "disableLocation", "appPermissions", "pushOptions", "keepaliveTime", "autoBrightness", "brightness",
             "manageTimeout", "timeout", "lockVolume", "manageVolume", "volume", "passwordMode", "orientation",
             "runDefaultLauncher", "disableScreenshots", "disableFactoryReset", "disableSafeBoot", "kioskLockVolume",

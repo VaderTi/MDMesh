@@ -190,7 +190,7 @@ public interface DeviceMapper {
             "WHERE d.id = #{deviceId} AND (a.customerId = d.customerId OR c.master) AND NOT a.system")
     Application overrideApplication(DeviceAppOverride row);
 
-    @Select("SELECT deviceId, services, reporting FROM device_location_policy WHERE deviceId = ANY(" + IDS + ")")
+    @Select("SELECT deviceId, services, reporting, intervalMinutes FROM device_location_policy WHERE deviceId = ANY(" + IDS + ")")
     List<DeviceLocationPolicy> getDeviceLocationPolicies(@Param("ids") Integer[] ids);
 
     @Delete("DELETE FROM deviceAppPermissions WHERE deviceId = #{deviceId} AND applicationId = #{applicationId} " +

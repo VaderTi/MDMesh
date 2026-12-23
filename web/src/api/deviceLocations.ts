@@ -29,11 +29,15 @@ export interface DeviceLocationPolicy {
   profileReporting: 'off' | 'passive' | 'active';
   effectiveServices: EffectiveLocationServicesPolicy;
   effectiveReporting: EffectiveLocationReportingPolicy;
+  intervalMinutes?: number | null;
+  profileIntervalMinutes?: number;
+  effectiveIntervalMinutes?: number;
+  intervalSupported?: boolean;
   actualServices?: boolean;
   actualReporting?: string;
 }
 
-export type DeviceLocationPolicyUpdate = Pick<DeviceLocationPolicy, 'services' | 'reporting'> & { confirmTracking?: true };
+export type DeviceLocationPolicyUpdate = Pick<DeviceLocationPolicy, 'services' | 'reporting' | 'intervalMinutes'> & { confirmTracking?: true };
 
 const locationPolicyPath = (number: number | string) => `/private/agent/v1/devices/${number}/location-policy`;
 

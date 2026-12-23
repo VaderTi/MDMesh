@@ -23,6 +23,7 @@ class TelemetryAssembler(
     private val security: () -> SecurityPosture,
     private val androidUsers: () -> AndroidUsersSnapshot? = { null },
     private val userApps: UserAppReports? = null,
+    private val locationDelivered: () -> Unit = {},
 ) : TelemetrySource {
     // A GPS fix can take seconds: collect off the caller's thread (the check-in service calls from Main).
     override suspend fun snapshot(): TelemetrySnapshot = withContext(Dispatchers.IO) {
@@ -38,6 +39,7 @@ class TelemetryAssembler(
     }
 
     override fun delivered(snapshot: TelemetrySnapshot) {
+        if (snapshot.dynamic.location != null) locationDelivered()
         snapshot.androidUsers?.let { userApps?.delivered(it) }
     }
 }

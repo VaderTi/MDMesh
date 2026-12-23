@@ -1182,6 +1182,14 @@ public class AgentAdminResource {
         public String services;
         public String reporting;
         public Boolean confirmTracking;
+        private Integer intervalMinutes;
+        private boolean intervalProvided;
+
+        @com.fasterxml.jackson.annotation.JsonSetter("intervalMinutes")
+        public void setIntervalMinutes(Integer value) {
+            intervalMinutes = value;
+            intervalProvided = true;
+        }
     }
 
     @PUT
@@ -1196,18 +1204,24 @@ public class AgentAdminResource {
                 || !java.util.Arrays.asList("inherit", "off", "passive", "active").contains(request.reporting)) {
             return Response.ERROR("error.locationPolicy.invalid");
         }
+        if (!DesiredConfigBuilder.validLocationInterval(request.intervalMinutes)) {
+            return Response.ERROR("error.locationPolicy.intervalInvalid");
+        }
         Response saved = unsecureDAO.withLockedPolicy(deviceId, current -> {
             if (current == null || !current.getId().equals(device.getId())
                     || !java.util.Objects.equals(current.getCustomerId(), device.getCustomerId())) return Response.PERMISSION_DENIED();
             if (AdminCommandPolicy.refusalFor(current) != null) return Response.ERROR(AdminCommandPolicy.WIPED);
             Configuration cfg = unsecureDAO.getConfigurationById(current.getConfigurationId());
             if (cfg == null) return Response.ERROR("error.notfound.object");
+            DeviceLocationPolicy previous = locationPolicyDAO.get(deviceId);
             if (("active".equals(request.reporting) || "passive".equals(request.reporting))
+                    && (previous == null || !request.reporting.equals(previous.getReporting()))
                     && DesiredConfigBuilder.isDoNotTrack(cfg) && !Boolean.TRUE.equals(request.confirmTracking)) {
                 return Response.ERROR("error.locationPolicy.confirmTracking");
             }
             Actor actor = Actor.current();
-            locationPolicyDAO.save(deviceId, request.services, request.reporting, actor.getOrigin() + "/" + actor.getUserId());
+            Integer interval = request.intervalProvided || previous == null ? request.intervalMinutes : previous.getIntervalMinutes();
+            locationPolicyDAO.save(deviceId, request.services, request.reporting, interval, actor.getOrigin() + "/" + actor.getUserId());
             return Response.OK(locationPolicyView(cfg, locationPolicyDAO.get(deviceId), deviceId));
         });
         if (saved.getStatus() == Response.ResponseStatus.OK) {
@@ -1289,6 +1303,13 @@ public class AgentAdminResource {
         m.put("profileReporting", DesiredConfigBuilder.profileReporting(cfg));
         m.put("effectiveServices", DesiredConfigBuilder.effectiveServices(cfg, p));
         m.put("effectiveReporting", DesiredConfigBuilder.effectiveReporting(cfg, p));
+        Integer interval = p == null ? null : p.getIntervalMinutes();
+        int profileInterval = cfg == null || cfg.getLocationIntervalMinutes() == null ? 0 : cfg.getLocationIntervalMinutes();
+        m.put("intervalMinutes", interval);
+        m.put("profileIntervalMinutes", profileInterval);
+        m.put("effectiveIntervalMinutes", interval == null ? profileInterval : interval);
+        m.put("intervalSupported", AgentCapabilityTokens.flatten(commandDAO.getDeviceCapabilities(number))
+                .contains("device.locationInterval"));
         DeviceState state = commandDAO.getState(number);
         if (state != null) {
             if (state.getLocationServicesEnabled() != null) m.put("actualServices", state.getLocationServicesEnabled());

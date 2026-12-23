@@ -9,6 +9,27 @@ const policy = {
 };
 
 describe('DeviceLocationPolicyCard', () => {
+  it('overrides the reporting interval without changing the location modes and clears it to inherit', async () => {
+    let intervalMinutes: number | null = null;
+    const fetch = stubApi((_path, init) => {
+      if (init?.method === 'PUT') intervalMinutes = JSON.parse(String(init.body)).intervalMinutes;
+      return { ...policy, intervalMinutes, profileIntervalMinutes: 45, effectiveIntervalMinutes: intervalMinutes ?? 45 };
+    });
+    renderInConsole(<DeviceLocationPolicyCard number="WH-1" canEdit />, { user: ROLES.superAdmin });
+    const interval = await screen.findByRole('spinbutton', { name: 'Location reporting interval (minutes)' });
+    fireEvent.change(interval, { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await screen.findByText('Location interval · Configuration: 45 minutes · Effective: 30 minutes');
+    fireEvent.change(interval, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await screen.findByText('Location interval · Configuration: 45 minutes · Effective: 45 minutes');
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { services: 'inherit', reporting: 'inherit', intervalMinutes: 30 },
+      { services: 'inherit', reporting: 'inherit', intervalMinutes: null },
+    ]);
+    await settled();
+  });
+
   it('confirms an explicit reporting exception, applies independent choices, and can reset saved overrides', async () => {
     let current = policy;
     const fetch = stubApi((_path, init) => {

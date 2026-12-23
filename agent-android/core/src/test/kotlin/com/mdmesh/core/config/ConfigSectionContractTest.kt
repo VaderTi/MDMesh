@@ -205,7 +205,7 @@ class ConfigSectionContractTest {
         permissions.throwsFor += "org.example/$camera"
         val sections = listOf(
             AppPermissionsSection(store, permissions, PermissionGrantLock(), PendingInstalls()),
-            LocationSection { locations += it },
+            LocationSection { locations += it.mode },
         )
         val r = ConfigApplier(fixedToggles(), noKiosk(), store, sections).apply(
             ConfigApplyPayload("p1", location = ConfigLocation("active"), appPermissions = rules(camera, mic)),
@@ -224,7 +224,7 @@ class ConfigSectionContractTest {
         }
         val sections = listOf(
             AppPermissionsSection(broken, permissions, PermissionGrantLock(), PendingInstalls()),
-            LocationSection { locations += it },
+            LocationSection { locations += it.mode },
         )
         val r = ConfigApplier(fixedToggles(), noKiosk(), store, sections).apply(
             ConfigApplyPayload("p1", location = ConfigLocation("active"), appPermissions = rules(camera)),

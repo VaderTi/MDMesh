@@ -51,6 +51,7 @@ readers disagree, a reader's test fails.
 
 | File | Readers' tests |
 |------|----------------|
+| `vectors/location-reporting-interval.json` | server `DesiredConfigBuilderTest`, agent `LocationModeTest` |
 | `vectors/apps-permissions.json` | server `DeviceAppPermissionsPgTest`, agent `RuntimePermissionPolicyTest`, console `DevicePermissions.test.tsx` |
 | `vectors/deferred-permissions.json` | server `DeviceAppPermissionsPgTest`, agent `DeferredPermissionsTest`, console `DeviceConfigProgress.test.tsx` |
 | `vectors/user-permission-inventory.json` | server `UserPermissionInventoryTest`, agent `UserAppCommandsTest`, console `UserPermissionInventoryView.test.tsx` |

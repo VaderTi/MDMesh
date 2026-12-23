@@ -12,8 +12,9 @@ public class DeviceLocationPolicyDAO {
     private final DeviceLocationPolicyMapper mapper;
     @Inject public DeviceLocationPolicyDAO(DeviceLocationPolicyMapper mapper) { this.mapper = mapper; }
     public DeviceLocationPolicy get(String number) { return mapper.get(number); }
-    @Transactional public void save(String number, String services, String reporting, String actor) {
-        mapper.upsert(number, services, reporting);
-        mapper.audit(number, System.currentTimeMillis(), "services=" + services + ", reporting=" + reporting + ", actor=" + actor);
+    @Transactional public void save(String number, String services, String reporting, Integer intervalMinutes, String actor) {
+        mapper.upsert(number, services, reporting, intervalMinutes);
+        mapper.audit(number, System.currentTimeMillis(), "services=" + services + ", reporting=" + reporting
+                + ", intervalMinutes=" + (intervalMinutes == null ? "inherit" : intervalMinutes) + ", actor=" + actor);
     }
 }

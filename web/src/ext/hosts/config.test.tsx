@@ -888,6 +888,17 @@ describe('configuration editor: the exit PIN', () => {
   });
 });
 
+it('clears a saved profile location interval to every check-in', async () => {
+  const { puts } = open({ config: { locationIntervalMinutes: 45 } });
+  const interval = await screen.findByRole('spinbutton', { name: 'Location reporting interval (minutes)' });
+  fireEvent.change(interval, { target: { value: '' } });
+  await save();
+  const review = await screen.findByRole('dialog', { name: 'Review configuration changes' });
+  fireEvent.click(within(review).getByRole('button', { name: 'Save and apply' }));
+  await waitFor(() => expect(puts).toHaveLength(1));
+  expect(puts[0].locationIntervalMinutes).toBe(0);
+});
+
 describe('configuration editor: Wi-Fi radio', () => {
   it.each([
     { stored: false, initial: 'On', mode: 'Keep Wi-Fi on', wifiRadio: true, keepOn: true },

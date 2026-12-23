@@ -1,6 +1,7 @@
 package com.mdmesh.core.location
 
 import android.content.Context
+import com.mdmesh.proto.ConfigLocation
 import com.mdmesh.proto.DeviceAction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -22,8 +23,27 @@ class LocationModeStore @Inject constructor(@ApplicationContext context: Context
         prefs.edit().putString(KEY, normalize(mode)).apply()
     }
 
+    fun applyPolicy(policy: ConfigLocation) {
+        require(policy.intervalMinutes in 0..1440) { "Invalid location reporting interval" }
+        prefs.edit().putString(KEY, normalize(policy.mode)).putInt(KEY_INTERVAL, policy.intervalMinutes).apply()
+    }
+
+    fun reportDeferred(nowMs: Long = System.currentTimeMillis()): Boolean =
+        get() != DeviceAction.LOCATION_OFF &&
+            reportDeferred(prefs.getInt(KEY_INTERVAL, 0), prefs.getLong(KEY_DELIVERED, 0), nowMs)
+
+    fun reportDelivered(nowMs: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong(KEY_DELIVERED, nowMs).apply()
+    }
+
     companion object {
         private const val KEY = "mode"
+        private const val KEY_INTERVAL = "intervalMinutes"
+        private const val KEY_DELIVERED = "lastReportDeliveredMs"
+
+        /** A clock correction backwards permits a report immediately. Missing fixes never advance this timestamp. */
+        internal fun reportDeferred(intervalMinutes: Int, deliveredAt: Long, nowMs: Long): Boolean =
+            deliveredAt > 0 && nowMs >= deliveredAt && nowMs - deliveredAt < intervalMinutes * 60_000L
 
         /** Known modes are kept; anything else (absent, or a value from a newer server) is passive. */
         fun normalize(mode: String?): String = when (mode) {

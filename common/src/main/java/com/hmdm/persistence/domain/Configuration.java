@@ -93,6 +93,7 @@ public class Configuration implements CustomerData, Serializable {
     private Boolean usbStorage;
     @ApiModelProperty("A type of location tracking")
     private RequestUpdatesType requestUpdates = RequestUpdatesType.DONOTTRACK;
+    private Integer locationIntervalMinutes;
     @ApiModelProperty("A flag indicating if location permission shouldn't be granted")
     private Boolean disableLocation;
     @ApiModelProperty("Strategy of app permission auto-granting")
@@ -810,6 +811,14 @@ public class Configuration implements CustomerData, Serializable {
         this.requestUpdates = requestUpdates;
     }
 
+    public Integer getLocationIntervalMinutes() {
+        return locationIntervalMinutes;
+    }
+
+    public void setLocationIntervalMinutes(Integer locationIntervalMinutes) {
+        this.locationIntervalMinutes = locationIntervalMinutes;
+    }
+
     public Boolean getDisableLocation() {
         return disableLocation;
     }
@@ -1158,6 +1167,7 @@ public class Configuration implements CustomerData, Serializable {
         copy.setMobileData(getMobileData());
         copy.setUsbStorage(getUsbStorage());
         copy.setRequestUpdates(getRequestUpdates());
+        copy.setLocationIntervalMinutes(getLocationIntervalMinutes());
         copy.setDisableLocation(getDisableLocation());
         copy.setAppPermissions(getAppPermissions());
         copy.setPushOptions(getPushOptions());

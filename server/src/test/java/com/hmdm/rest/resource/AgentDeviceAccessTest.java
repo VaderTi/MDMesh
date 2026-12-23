@@ -369,10 +369,10 @@ public class AgentDeviceAccessTest {
         lp.setAccessible(true);
         lp.set(resource, new com.hmdm.persistence.DeviceLocationPolicyDAO(null) {
             @Override public com.hmdm.persistence.domain.DeviceLocationPolicy get(String number) { return locationOverrides.get(number); }
-            @Override public void save(String number, String services, String reporting, String actor) {
+            @Override public void save(String number, String services, String reporting, Integer intervalMinutes, String actor) {
                 locationSaves.add(number + ":" + services + ":" + reporting + ":" + actor);
                 com.hmdm.persistence.domain.DeviceLocationPolicy p = new com.hmdm.persistence.domain.DeviceLocationPolicy();
-                p.setServices(services); p.setReporting(reporting); locationOverrides.put(number, p);
+                p.setServices(services); p.setReporting(reporting); p.setIntervalMinutes(intervalMinutes); locationOverrides.put(number, p);
             }
         });
         rollouts = construct(RolloutResource.class, deps);
@@ -505,6 +505,25 @@ public class AgentDeviceAccessTest {
         routes.put("forceSync", () -> resource.forceSync(number));
         routes.put("retryConfig", () -> resource.retryConfig(number));
         return routes;
+    }
+
+    @Test
+    public void locationIntervalCanInheritAndIsPreservedForOlderConsoleRequests() {
+        AgentAdminResource.LocationPolicyRequest req = new AgentAdminResource.LocationPolicyRequest();
+        req.services = "inherit";
+        req.reporting = "inherit";
+        req.setIntervalMinutes(30);
+        assertEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(VISIBLE, req).getStatus());
+        assertEquals(Integer.valueOf(30), locationOverrides.get(VISIBLE).getIntervalMinutes());
+
+        AgentAdminResource.LocationPolicyRequest legacy = new AgentAdminResource.LocationPolicyRequest();
+        legacy.services = "on";
+        legacy.reporting = "inherit";
+        assertEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(VISIBLE, legacy).getStatus());
+        assertEquals(Integer.valueOf(30), locationOverrides.get(VISIBLE).getIntervalMinutes());
+        legacy.setIntervalMinutes(null);
+        assertEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(VISIBLE, legacy).getStatus());
+        assertNull(locationOverrides.get(VISIBLE).getIntervalMinutes());
     }
 
     @Test

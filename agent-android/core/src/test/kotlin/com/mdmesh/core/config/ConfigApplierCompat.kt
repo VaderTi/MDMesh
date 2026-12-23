@@ -23,5 +23,5 @@ fun ConfigApplier(
     installs: PendingInstalls = PendingInstalls(),
 ): ConfigApplier = ConfigApplier(
     toggles, kiosk, store,
-    standardSections(setLocationMode, setPowerMode, store, appPermissions, grantLock, installs), userSetup,
+    standardSections({ setLocationMode(it.mode) }, setPowerMode, store, appPermissions, grantLock, installs), userSetup,
 )

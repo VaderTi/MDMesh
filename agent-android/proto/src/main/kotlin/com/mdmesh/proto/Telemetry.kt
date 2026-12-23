@@ -107,6 +107,8 @@ data class DynamicState(
     val location: LocationDto? = null,
     /** What a configured kiosk that isn't running waits for: `"setupWizard"`, or absent (protocol 1.13). */
     val kioskWaitsFor: String? = null,
+    /** The reporting interval has not elapsed. The server may retain the prior fix and its original timestamp. */
+    val locationDeferred: Boolean = false,
 )
 
 /** A device location fix. [capturedAt] is the fix's own timestamp (epoch millis), not report time. */
