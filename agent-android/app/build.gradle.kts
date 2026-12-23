@@ -94,6 +94,8 @@ android {
     packaging {
         // GoBackend uses libwg-go. The AAR also includes tools for the root/kernel backend.
         jniLibs.excludes += setOf("**/libwg.so", "**/libwg-quick.so")
+        // These dependency AARs already strip all packaged ABIs. Copy them on SDK-only builds.
+        jniLibs.keepDebugSymbols += setOf("**/libwg-go.so", "**/libdatastore_shared_counter.so")
     }
 
     testOptions {

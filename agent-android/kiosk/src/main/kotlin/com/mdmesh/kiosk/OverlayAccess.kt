@@ -48,10 +48,15 @@ class OverlayAccess(private val context: Context) : OverlayReads {
         }
     }.getOrDefault(false)
 
+    @Suppress("DEPRECATION") // The raw check was renamed in API 36.
     private fun mode(uid: Int, pkg: String): Int? = runCatching {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        context.getSystemService(AppOpsManager::class.java)
-            .unsafeCheckOpRawNoThrow(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, uid, pkg)
+        val ops = context.getSystemService(AppOpsManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            ops.checkOpRawNoThrow(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, uid, pkg, null)
+        } else {
+            ops.unsafeCheckOpRawNoThrow(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, uid, pkg)
+        }
     }.getOrNull()
 
     /**

@@ -220,6 +220,7 @@ class MdmDialog private constructor(
          * The window gives way to the keyboard (ADJUST_RESIZE): the body scrolls and the buttons stay above it. With
          * [keyboard] the keyboard opens with the dialog.
          */
+        @Suppress("DEPRECATION") // This floating dialog delegates IME resizing to the system window.
         internal fun softInputMode(keyboard: Boolean): Int =
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                 if (keyboard) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE else 0

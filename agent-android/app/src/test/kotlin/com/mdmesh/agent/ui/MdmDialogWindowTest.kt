@@ -14,6 +14,7 @@ class MdmDialogWindowTest {
         assertEquals(1554, MdmDialog.windowWidth(screenWidthPx = 1554, fraction = 1f, maxPx = 1554))
     }
 
+    @Suppress("DEPRECATION") // Assert the system resize flag used by the floating dialog.
     @Test fun `the keyboard resizes the window, and opens with the PIN dialog`() {
         val plain = MdmDialog.softInputMode(keyboard = false)
         val pin = MdmDialog.softInputMode(keyboard = true)

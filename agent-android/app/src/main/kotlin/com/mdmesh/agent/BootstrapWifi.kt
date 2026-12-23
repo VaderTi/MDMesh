@@ -1,3 +1,6 @@
+// Device Owner Wi-Fi setup uses Android's saved-network APIs to select an exact network by ID.
+@file:Suppress("DEPRECATION")
+
 package com.mdmesh.agent
 
 import android.app.admin.DevicePolicyManager
@@ -81,7 +84,6 @@ internal object BootstrapWifiConnector {
     private const val HEX_BYTE_MASK = 0xFF
     private const val HEX_BYTE_FORMAT = "%02x"
 
-    @Suppress("DEPRECATION")
     suspend fun connect(context: Context, network: BootstrapWifi, networkId: Int?, onCreated: (Int) -> Unit): Result =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -111,7 +113,6 @@ private object WifiConnection {
     private const val RAW_PSK_LENGTH = 64
     private const val UNKNOWN_SSID = "<unknown ssid>"
 
-    @Suppress("DEPRECATION")
     suspend fun connect(
         context: Context,
         network: BootstrapWifi,
@@ -160,7 +161,6 @@ private object WifiConnection {
         return if (enabled) BootstrapWifiConnector.Result.CONNECTED else BootstrapWifiConnector.Result.TIMEOUT
     }
 
-    @Suppress("DEPRECATION")
     private suspend fun WifiManager.connectConfigured(
         context: Context,
         network: BootstrapWifi,
@@ -186,7 +186,6 @@ private object WifiConnection {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun findOrCreateNetwork(
         wifi: WifiManager,
         network: BootstrapWifi,
@@ -208,7 +207,6 @@ private object WifiConnection {
         else awaitConnection(wifi, connectivity, id)
     }
 
-    @Suppress("DEPRECATION")
     private fun createNetwork(wifi: WifiManager, network: BootstrapWifi, onCreated: (Int) -> Unit): Int? {
         val config = WifiConfiguration().apply {
             SSID = BootstrapWifiConnector.quote(network.ssid)
