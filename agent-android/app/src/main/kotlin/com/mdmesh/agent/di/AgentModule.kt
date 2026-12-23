@@ -130,6 +130,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.ElementsIntoSet
 import dagger.multibindings.IntoSet
+import com.mdmesh.agent.vpn.WireGuardController
+import com.mdmesh.proto.WireGuardCommand
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 
@@ -276,12 +278,14 @@ object AgentModule {
 
     @Provides
     @Singleton
-    fun provideCapabilityCollector(
+    @Suppress("LongParameterList") // One producer per capability area.
+    internal fun provideCapabilityCollector(
         registry: CapabilityRegistry,
         remoteTierDetector: RemoteControlTierDetector,
         oemAdapter: OemAdapter,
         handle: DpmHandle,
         androidUsers: AndroidUsers,
+        wireGuard: WireGuardController,
     ): CapabilityCollector {
         val packageName = handle.admin.packageName
         return CapabilityCollector(
@@ -303,6 +307,7 @@ object AgentModule {
                 },
                 deviceActionKeys = DeviceAction.ADVERTISED_KEYS,
                 androidUsersAvailable = androidUsers::available,
+                vpnKeys = { if (wireGuard.available()) listOf("wireguard") else emptyList() },
             ),
         )
     }
@@ -310,6 +315,11 @@ object AgentModule {
     /** Expose the collector behind its interface for the Android-free sync/enroll logic. */
     @Provides
     fun provideCapabilitySource(collector: CapabilityCollector): CapabilitySource = collector
+
+    @Provides
+    @ElementsIntoSet
+    internal fun provideWireGuardHandlers(wireGuard: WireGuardController): Set<CommandHandler> =
+        WireGuardCommand.types.map(wireGuard::handler).toSet()
 
     /** Stable, permission-free device id for enrollment de-duplication. */
     @Provides
@@ -327,13 +337,14 @@ object AgentModule {
     @Provides
     @Singleton
     @Suppress("LongParameterList") // One producer per census section.
-    fun provideTelemetrySource(
+    internal fun provideTelemetrySource(
         deviceInfo: DeviceInfoCollector,
         identity: IdentityCollector,
         dynamic: DynamicStateCollector,
         security: SecurityCollector,
         androidUsers: AndroidUsers,
         userApps: UserAppReports,
+        wireGuard: WireGuardController,
     ): TelemetrySource = TelemetryAssembler(
         hardware = { deviceInfo.collect() },
         identity = { identity.collect() },
@@ -342,6 +353,7 @@ object AgentModule {
         androidUsers = androidUsers::snapshot,
         userApps = userApps,
         locationDelivered = dynamic::locationDelivered,
+        wireGuard = wireGuard::snapshot,
     )
 
     @Provides

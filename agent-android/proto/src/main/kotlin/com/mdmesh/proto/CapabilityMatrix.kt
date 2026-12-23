@@ -55,6 +55,7 @@ data class Capabilities(
     val device: List<String> = emptyList(),
     val remoteControl: RemoteControlCapability = RemoteControlCapability(),
     val oem: OemCapability = OemCapability(),
+    val vpn: List<String> = emptyList(),
 )
 
 @Serializable

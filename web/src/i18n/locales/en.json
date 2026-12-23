@@ -1869,5 +1869,395 @@
   },
   "whatsNew.release.sections": {
     "defaultMessage": "Release notes by section"
+  },
+  "wireguard.actions": {
+    "defaultMessage": "Actions"
+  },
+  "wireguard.activateConflict": {
+    "defaultMessage": "Another tunnel is active or locked on this device."
+  },
+  "wireguard.addPeer": {
+    "defaultMessage": "Add peer"
+  },
+  "wireguard.allDevices": {
+    "defaultMessage": "All devices"
+  },
+  "wireguard.alreadyUnlocked": {
+    "defaultMessage": "The tunnel is already unlocked."
+  },
+  "wireguard.anyLock": {
+    "defaultMessage": "Any lock state"
+  },
+  "wireguard.anyStatus": {
+    "defaultMessage": "Any status"
+  },
+  "wireguard.apply": {
+    "defaultMessage": "Apply"
+  },
+  "wireguard.applyQueued": {
+    "defaultMessage": "Apply queued."
+  },
+  "wireguard.assignTitle": {
+    "defaultMessage": "Assign a profile"
+  },
+  "wireguard.autoStart": {
+    "defaultMessage": "Bring up after apply"
+  },
+  "wireguard.bulkAction": {
+    "defaultMessage": "{action} selected"
+  },
+  "wireguard.cancel": {
+    "defaultMessage": "Cancel"
+  },
+  "wireguard.chooseGroup": {
+    "defaultMessage": "Select a group"
+  },
+  "wireguard.close": {
+    "defaultMessage": "Close"
+  },
+  "wireguard.commandPending": {
+    "defaultMessage": "A command is pending."
+  },
+  "wireguard.configFormat": {
+    "defaultMessage": "Configuration format"
+  },
+  "wireguard.configText": {
+    "defaultMessage": "WireGuard configuration"
+  },
+  "wireguard.confirmDelete": {
+    "defaultMessage": "Delete profile “{name}”?"
+  },
+  "wireguard.confirmExport": {
+    "defaultMessage": "Export the configuration with its private key? This action is recorded in the audit log."
+  },
+  "wireguard.confirmRemove": {
+    "defaultMessage": "Remove the selected tunnel profiles from their devices?"
+  },
+  "wireguard.confirmReveal": {
+    "defaultMessage": "Reveal the configuration and its private key? This action is recorded in the audit log."
+  },
+  "wireguard.confirmUnlock": {
+    "defaultMessage": "Allow the selected tunnels to be stopped?"
+  },
+  "wireguard.conflict": {
+    "defaultMessage": "Stop the other active tunnel or explicitly unlock it before applying this profile."
+  },
+  "wireguard.delete": {
+    "defaultMessage": "Delete"
+  },
+  "wireguard.device": {
+    "defaultMessage": "Device"
+  },
+  "wireguard.deviceNumber": {
+    "defaultMessage": "Device number"
+  },
+  "wireguard.down": {
+    "defaultMessage": "Down"
+  },
+  "wireguard.edit": {
+    "defaultMessage": "Edit"
+  },
+  "wireguard.editProfile": {
+    "defaultMessage": "Edit WireGuard profile"
+  },
+  "wireguard.empty": {
+    "defaultMessage": "No matching tunnels."
+  },
+  "wireguard.error_commandPending": {
+    "defaultMessage": "Wait for the current WireGuard command on this device to finish."
+  },
+  "wireguard.error_deviceUnavailable": {
+    "defaultMessage": "The device is unavailable or outside your access."
+  },
+  "wireguard.error_duplicateGroupIdentity": {
+    "defaultMessage": "Use a distinct private key and tunnel address for each device."
+  },
+  "wireguard.error_duplicatePeer": {
+    "defaultMessage": "Each peer must have a different public key."
+  },
+  "wireguard.error_endpoint_dns_unavailable": {
+    "defaultMessage": "The device could not resolve a WireGuard endpoint."
+  },
+  "wireguard.error_enrollment_changed": {
+    "defaultMessage": "The agent still has VPN profiles from an earlier enrollment."
+  },
+  "wireguard.error_explicitLockRequired": {
+    "defaultMessage": "Use Lock or Unlock to change an existing tunnel."
+  },
+  "wireguard.error_groupProfilesRequired": {
+    "defaultMessage": "Choose one profile per device."
+  },
+  "wireguard.error_httpsRequired": {
+    "defaultMessage": "WireGuard management requires HTTPS."
+  },
+  "wireguard.error_invalidAddress": {
+    "defaultMessage": "Check the interface addresses and AllowedIPs."
+  },
+  "wireguard.error_invalidConfig": {
+    "defaultMessage": "Enter a WireGuard configuration up to 16 KiB."
+  },
+  "wireguard.error_invalidDns": {
+    "defaultMessage": "Enter valid DNS addresses or search domains."
+  },
+  "wireguard.error_invalidEndpoint": {
+    "defaultMessage": "Use host:port or [IPv6]:port for the endpoint."
+  },
+  "wireguard.error_invalidField": {
+    "defaultMessage": "A field is duplicated or unsupported in its section."
+  },
+  "wireguard.error_invalidGroup": {
+    "defaultMessage": "Choose a group with 1–100 accessible devices."
+  },
+  "wireguard.error_invalidKey": {
+    "defaultMessage": "PrivateKey, PublicKey and PresharedKey must be valid WireGuard keys."
+  },
+  "wireguard.error_invalidName": {
+    "defaultMessage": "Enter a profile name up to 80 characters."
+  },
+  "wireguard.error_invalidNumber": {
+    "defaultMessage": "Check MTU, ListenPort and PersistentKeepalive."
+  },
+  "wireguard.error_invalidSections": {
+    "defaultMessage": "Add one [Interface] and between one and sixteen [Peer] sections."
+  },
+  "wireguard.error_invalidTimeout": {
+    "defaultMessage": "Set the rollback timeout to 5–120 seconds."
+  },
+  "wireguard.error_invalid_config": {
+    "defaultMessage": "The Android WireGuard backend rejected this configuration."
+  },
+  "wireguard.error_keyUnavailable": {
+    "defaultMessage": "The server needs a valid MDMESH_WIREGUARD_KEY."
+  },
+  "wireguard.error_lock_state_mismatch": {
+    "defaultMessage": "The last device report did not match the server lock."
+  },
+  "wireguard.error_management_dns_unavailable": {
+    "defaultMessage": "The device could not resolve the management server."
+  },
+  "wireguard.error_management_route_overlap": {
+    "defaultMessage": "AllowedIPs cover the management server. The current tunnel was kept."
+  },
+  "wireguard.error_profileAssigned": {
+    "defaultMessage": "This profile is already assigned. Remove its tunnel before deleting or moving the profile."
+  },
+  "wireguard.error_profileUnavailable": {
+    "defaultMessage": "The profile is unavailable."
+  },
+  "wireguard.error_rollback_backend_error": {
+    "defaultMessage": "VPN activation failed. The agent restored the previous VPN state."
+  },
+  "wireguard.error_rollback_checkin_timeout": {
+    "defaultMessage": "Check-in timed out. The agent restored the previous VPN state."
+  },
+  "wireguard.error_rollback_failed": {
+    "defaultMessage": "The agent could not restore the previous VPN state."
+  },
+  "wireguard.error_secretUnavailable": {
+    "defaultMessage": "The server cannot decrypt this configuration."
+  },
+  "wireguard.error_storage_unavailable": {
+    "defaultMessage": "The device could not open encrypted VPN storage."
+  },
+  "wireguard.error_tunnelConflict": {
+    "defaultMessage": "A different tunnel is active or locked on this device."
+  },
+  "wireguard.error_tunnelLimit": {
+    "defaultMessage": "The device can store up to 24 WireGuard tunnels."
+  },
+  "wireguard.error_tunnelLocked": {
+    "defaultMessage": "Unlock the tunnel before stopping or removing it."
+  },
+  "wireguard.error_tunnelMustBeUp": {
+    "defaultMessage": "Bring the tunnel up before locking it."
+  },
+  "wireguard.error_tunnelUnavailable": {
+    "defaultMessage": "This tunnel is unavailable."
+  },
+  "wireguard.error_tunnel_conflict": {
+    "defaultMessage": "Another VPN or locked tunnel is active on the device."
+  },
+  "wireguard.error_tunnel_locked": {
+    "defaultMessage": "The agent refused to stop a locked tunnel."
+  },
+  "wireguard.error_tunnel_missing": {
+    "defaultMessage": "The profile has not been applied to this device."
+  },
+  "wireguard.error_tunnel_must_be_up": {
+    "defaultMessage": "The tunnel must be active before it can be locked."
+  },
+  "wireguard.error_unsupported": {
+    "defaultMessage": "This device has not reported native WireGuard support."
+  },
+  "wireguard.error_vpn_permission_required": {
+    "defaultMessage": "Android did not grant VPN permission to the agent."
+  },
+  "wireguard.error_vpn_unavailable": {
+    "defaultMessage": "The native VPN is unavailable on this device."
+  },
+  "wireguard.export": {
+    "defaultMessage": "Export .conf"
+  },
+  "wireguard.fileRead": {
+    "defaultMessage": "Could not read the file."
+  },
+  "wireguard.fileTooLarge": {
+    "defaultMessage": "Use a .conf file up to 16 KiB."
+  },
+  "wireguard.group": {
+    "defaultMessage": "Group"
+  },
+  "wireguard.groupQueued": {
+    "defaultMessage": "Queued for {count, plural, one {# device} other {# devices}}."
+  },
+  "wireguard.groupTarget": {
+    "defaultMessage": "Device group"
+  },
+  "wireguard.handshake": {
+    "defaultMessage": "Handshake and traffic"
+  },
+  "wireguard.importConfig": {
+    "defaultMessage": "Import .conf"
+  },
+  "wireguard.interfaceSection": {
+    "defaultMessage": "Interface"
+  },
+  "wireguard.lastReport": {
+    "defaultMessage": "Reported {time}"
+  },
+  "wireguard.lock": {
+    "defaultMessage": "Lock"
+  },
+  "wireguard.lockFirst": {
+    "defaultMessage": "Lock on first apply"
+  },
+  "wireguard.lockOnApply": {
+    "defaultMessage": "Lock on apply"
+  },
+  "wireguard.locked": {
+    "defaultMessage": "Locked"
+  },
+  "wireguard.lockedProfile": {
+    "defaultMessage": "{name} (locked)"
+  },
+  "wireguard.newProfile": {
+    "defaultMessage": "New profile"
+  },
+  "wireguard.newWgProfile": {
+    "defaultMessage": "New WireGuard profile"
+  },
+  "wireguard.onePerDevice": {
+    "defaultMessage": "{name} already has a command for this device."
+  },
+  "wireguard.peerSection": {
+    "defaultMessage": "Peer"
+  },
+  "wireguard.pendingState": {
+    "defaultMessage": "Pending"
+  },
+  "wireguard.profileName": {
+    "defaultMessage": "Profile name"
+  },
+  "wireguard.profiles": {
+    "defaultMessage": "Profiles"
+  },
+  "wireguard.queued": {
+    "defaultMessage": "{action} queued for {count, plural, one {# device} other {# devices}}."
+  },
+  "wireguard.raw": {
+    "defaultMessage": "WireGuard .conf"
+  },
+  "wireguard.refreshDevice": {
+    "defaultMessage": "Refresh device"
+  },
+  "wireguard.refreshQueued": {
+    "defaultMessage": "Refresh queued."
+  },
+  "wireguard.reload": {
+    "defaultMessage": "Reload list"
+  },
+  "wireguard.remove": {
+    "defaultMessage": "Remove"
+  },
+  "wireguard.removePeer": {
+    "defaultMessage": "Remove peer"
+  },
+  "wireguard.replaceConfig": {
+    "defaultMessage": "Replace configuration"
+  },
+  "wireguard.reveal": {
+    "defaultMessage": "Reveal configuration"
+  },
+  "wireguard.rollbackTimeout": {
+    "defaultMessage": "Rollback timeout (seconds)"
+  },
+  "wireguard.saveProfile": {
+    "defaultMessage": "Save profile"
+  },
+  "wireguard.search": {
+    "defaultMessage": "Search tunnels"
+  },
+  "wireguard.selectColumn": {
+    "defaultMessage": "Select"
+  },
+  "wireguard.selectProfile": {
+    "defaultMessage": "Select a profile"
+  },
+  "wireguard.selectRow": {
+    "defaultMessage": "Select {name} on {device}"
+  },
+  "wireguard.showKeys": {
+    "defaultMessage": "Show keys and edit imported text"
+  },
+  "wireguard.state": {
+    "defaultMessage": "State"
+  },
+  "wireguard.status": {
+    "defaultMessage": "Refresh"
+  },
+  "wireguard.statusLabel": {
+    "defaultMessage": "Status"
+  },
+  "wireguard.structured": {
+    "defaultMessage": "Structured fields"
+  },
+  "wireguard.target": {
+    "defaultMessage": "Target"
+  },
+  "wireguard.title": {
+    "defaultMessage": "WireGuard tunnels"
+  },
+  "wireguard.traffic": {
+    "defaultMessage": "Rx {rx} B / Tx {tx} B"
+  },
+  "wireguard.tunnel": {
+    "defaultMessage": "Tunnel"
+  },
+  "wireguard.tunnelProfile": {
+    "defaultMessage": "Tunnel profile"
+  },
+  "wireguard.unappliedState": {
+    "defaultMessage": "Not applied"
+  },
+  "wireguard.unconfirmedState": {
+    "defaultMessage": "Not confirmed"
+  },
+  "wireguard.unknownError": {
+    "defaultMessage": "The agent reported an unsuccessful operation."
+  },
+  "wireguard.unlock": {
+    "defaultMessage": "Unlock"
+  },
+  "wireguard.unlockFirst": {
+    "defaultMessage": "Unlock the tunnel first."
+  },
+  "wireguard.unlocked": {
+    "defaultMessage": "Unlocked"
+  },
+  "wireguard.up": {
+    "defaultMessage": "Up"
+  },
+  "wireguard.upAndUnlocked": {
+    "defaultMessage": "The tunnel must be up and unlocked."
   }
 }

@@ -58,6 +58,11 @@
           "items": { "type": "string" },
           "description": "Device-action keys, e.g. lock, wipe; flattened server-side to device.<key> (registry.md)."
         },
+        "vpn": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Optional VPN capability keys, flattened as vpn.<key>. wireguard enables vpn.wg commands."
+        },
         "remoteControl": {
           "type": "object",
           "additionalProperties": true,

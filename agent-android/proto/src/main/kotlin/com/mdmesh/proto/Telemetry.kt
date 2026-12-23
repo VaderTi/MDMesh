@@ -11,6 +11,7 @@ data class TelemetrySnapshot(
     val identity: IdentityInfo? = null,
     val security: SecurityPosture? = null,
     val androidUsers: AndroidUsersSnapshot? = null,
+    val wireGuard: List<WireGuardTunnelStatus>? = null,
 )
 
 /** Device Owner's view of Android users. Only complete snapshots replace the last known census. */

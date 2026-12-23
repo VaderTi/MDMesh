@@ -91,6 +91,11 @@ android {
         jvmTarget = "17"
     }
 
+    packaging {
+        // GoBackend uses libwg-go. The AAR also includes tools for the root/kernel backend.
+        jniLibs.excludes += setOf("**/libwg.so", "**/libwg-quick.so")
+    }
+
     testOptions {
         // Robolectric dialog tests inflate the app's real layouts, styles and drawables.
         unitTests.isIncludeAndroidResources = true
@@ -99,6 +104,7 @@ android {
         unitTests.all { it.maxHeapSize = "2g" }
         // The shared legibility vectors live outside the module: a change to them must rerun the tests.
         unitTests.all { it.inputs.file(rootProject.file("../proto/vectors/kiosk-scrim.json")) }
+        unitTests.all { it.inputs.file(rootProject.file("../proto/vectors/wireguard.json")) }
     }
 }
 
@@ -142,7 +148,8 @@ abstract class LicenceAssets : DefaultTask() {
 androidComponents {
     onVariants { variant ->
         val licenceAssets = tasks.register<LicenceAssets>("${variant.name}LicenceAssets") {
-            files.from(rootProject.file("../LICENSE"), rootProject.file("../NOTICE"))
+            files.from(rootProject.file("../LICENSE"), rootProject.file("../NOTICE"),
+                rootProject.file("../docs/licenses/wireguard-go"))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(licenceAssets, LicenceAssets::outputDir)
     }
@@ -159,6 +166,9 @@ dependencies {
     implementation(project(":remote"))
 
     implementation(libs.androidx.core.ktx)
+    implementation("com.wireguard.android:tunnel:1.0.20260102")
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.serialization.json)
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation(libs.androidx.appcompat)
     // Bootstrap and user setup share Notify Rules' Material 3 Expressive components and dynamic colors.

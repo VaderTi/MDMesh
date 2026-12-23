@@ -58,6 +58,12 @@ export const CORE_ROUTES: readonly RoutePageContribution[] = [
   },
   {
     slot: 'route.page',
+    id: 'wireguard',
+    path: paths.wireGuard,
+    component: lazyComponent(() => import('../../pages/WireGuardPage'), 'WireGuardPage'),
+  },
+  {
+    slot: 'route.page',
     id: 'settings',
     path: paths.settings,
     component: lazyComponent(() => import('../../pages/SettingsPage'), 'SettingsPage'),

@@ -13,6 +13,7 @@ cooperating planes plus shared protocol and docs.
 ├── agent-android/                                     # PLANE 3 — Device agent (new, Kotlin Device-Owner app)
 │   ├── core/src/{main,test}/kotlin/com/mdmesh/core/users/  # Sessions, app inventory, package changes and permission rules by user
 │   ├── app/src/main/kotlin/com/mdmesh/agent/service/       # Device Owner bindings and secondary user permission worker
+│   ├── app/src/main/kotlin/com/mdmesh/agent/vpn/           # WireGuard VPN, protected storage and management check-in
 │   └── (remote-control transport lives in :remote)    # PLANE 4 — Remote control (planned: WebRTC + coturn, signaling over WebSocket)
 ├── proto/                                             # Shared protocol: capability matrix + command model (source of truth)
 ├── supervisor/                                        # Updater + recovery page (Node): polls releases, verifies, applies/rolls back
@@ -32,6 +33,9 @@ cooperating planes plus shared protocol and docs.
 ```
 
 `setup.sh` (Docker or `--native`) and `quickstart.sh` (published images) at the root are the install entry points.
+
+Managed WireGuard spans the Agent v1 queue, server profile and assignment storage, the console's WireGuard page and
+the Android VPN package. See [Managed WireGuard](docs/WIREGUARD.md) for the operator setup and API.
 
 ## The four planes
 

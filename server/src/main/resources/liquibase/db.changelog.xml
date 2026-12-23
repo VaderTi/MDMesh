@@ -3687,4 +3687,56 @@
             ALTER TABLE configurations DROP COLUMN locationIntervalMinutes;
         </rollback>
     </changeSet>
+    <changeSet id="26.12.23-wireguard" author="mdmesh" context="common">
+        <sql>
+            CREATE TABLE wg_profiles (
+                id VARCHAR(36) PRIMARY KEY,
+                customerId INT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                endpoints TEXT NOT NULL,
+                addresses TEXT NOT NULL,
+                defaultLocked BOOLEAN NOT NULL DEFAULT FALSE,
+                ciphertext TEXT NOT NULL
+            );
+            CREATE INDEX wg_profiles_customer ON wg_profiles(customerId);
+            CREATE TABLE wg_assignments (
+                id VARCHAR(36) PRIMARY KEY,
+                profileId VARCHAR(36) NOT NULL UNIQUE REFERENCES wg_profiles(id) ON DELETE CASCADE,
+                deviceNumber VARCHAR(255) NOT NULL REFERENCES devices(number) ON UPDATE CASCADE ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                endpoints TEXT NOT NULL,
+                addresses TEXT NOT NULL,
+                locked BOOLEAN NOT NULL DEFAULT FALSE,
+                active BOOLEAN NOT NULL DEFAULT FALSE,
+                wantedUp BOOLEAN NOT NULL DEFAULT FALSE,
+                lastHandshakeSec BIGINT,
+                rxBytes BIGINT,
+                txBytes BIGINT,
+                lastError TEXT,
+                reportedAt BIGINT,
+                commandId INT REFERENCES agentCommand(id) ON DELETE SET NULL
+            );
+            CREATE INDEX wg_assignments_device ON wg_assignments(deviceNumber);
+            CREATE UNIQUE INDEX wg_one_open_command ON agentCommand(deviceNumber)
+                WHERE type LIKE 'vpn.wg.%' AND status IN ('pending', 'delivered');
+            CREATE TABLE wg_audit (
+                id BIGSERIAL PRIMARY KEY,
+                customerId INT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+                deviceNumber TEXT,
+                profileId VARCHAR(36),
+                tunnelId VARCHAR(36),
+                action TEXT NOT NULL,
+                actorId INT,
+                actorLogin TEXT,
+                ts BIGINT NOT NULL
+            );
+            CREATE INDEX wg_audit_customer ON wg_audit(customerId, ts DESC);
+        </sql>
+        <rollback>
+            DROP TABLE wg_audit;
+            DROP INDEX wg_one_open_command;
+            DROP TABLE wg_assignments;
+            DROP TABLE wg_profiles;
+        </rollback>
+    </changeSet>
 </databaseChangeLog>

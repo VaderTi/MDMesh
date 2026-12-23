@@ -1,0 +1,63 @@
+.wg-stack {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.wg-fields,
+.wg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.wg-stack label {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.wg-stack .wg-check {
+  display: flex;
+  align-items: center;
+}
+
+.wg-stack input,
+.wg-stack select,
+.wg-stack textarea {
+  font: inherit;
+}
+
+.wg-stack textarea {
+  width: 100%;
+  font-family: var(--font-mono);
+}
+
+.wg-stack textarea[aria-invalid="true"] {
+  outline: var(--hairline) solid currentcolor;
+}
+
+.wg-scroll {
+  overflow: auto;
+}
+
+.wg-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.wg-table th,
+.wg-table td {
+  padding: var(--space-2);
+  border-bottom: var(--hairline) solid var(--line-soft);
+  vertical-align: top;
+}
+
+.wg-table td:last-child {
+  min-width: 16rem;
+}
+
+.wg-table small {
+  display: block;
+  overflow-wrap: anywhere;
+}

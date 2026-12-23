@@ -57,6 +57,7 @@ class CapabilityCollector(
                 } else details.deviceActionKeys,
                 remoteControl = remoteControl(),
                 oem = oem(),
+                vpn = details.vpnKeys(),
             ),
         )
     }
@@ -70,6 +71,7 @@ data class CapabilityDetails(
     val deviceActionKeys: List<String> = emptyList(),
     val buildInfo: BuildInfo = BuildInfo.fromAndroid(),
     val androidUsersAvailable: () -> Boolean = { false },
+    val vpnKeys: () -> List<String> = { emptyList() },
 )
 
 /**

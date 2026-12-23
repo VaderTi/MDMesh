@@ -6,6 +6,7 @@ import com.mdmesh.proto.HardwareInfo
 import com.mdmesh.proto.IdentityInfo
 import com.mdmesh.proto.SecurityPosture
 import com.mdmesh.proto.TelemetrySnapshot
+import com.mdmesh.proto.WireGuardTunnelStatus
 import com.mdmesh.core.users.UserAppReports
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,6 +25,7 @@ class TelemetryAssembler(
     private val androidUsers: () -> AndroidUsersSnapshot? = { null },
     private val userApps: UserAppReports? = null,
     private val locationDelivered: () -> Unit = {},
+    private val wireGuard: suspend () -> List<WireGuardTunnelStatus>? = { null },
 ) : TelemetrySource {
     // A GPS fix can take seconds: collect off the caller's thread (the check-in service calls from Main).
     override suspend fun snapshot(): TelemetrySnapshot = withContext(Dispatchers.IO) {
@@ -35,6 +37,7 @@ class TelemetryAssembler(
             androidUsers = runCatching { androidUsers() }.getOrNull()?.let { users ->
                 userApps?.collect(users) ?: users
             },
+            wireGuard = wireGuard(),
         )
     }
 

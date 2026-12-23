@@ -2,14 +2,15 @@
 // location fixes) and code (the map, the action dialogs), which stay in the page's chunk: the page builds them and
 // hands them over with the device value (withCoreParts), and the contributions here only pick theirs out. So core
 // and extension tabs share one host: ordering, `requires`, the error boundary and the `?tab=` URL.
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { IconApps, IconControl, IconHistory, IconPin, IconPulse, IconUsers } from '../../ui/icons';
 import type { KeyValueItem } from '../../ui/KeyValueList';
 import { coreComponent, type DeviceContextValue, type DeviceRailGroupContribution, type DeviceTabContribution } from '../types';
 import { useDevice } from '../useDevice';
 import { ORDER } from './order';
+import { WIREGUARD_LABEL } from './wireGuardLabel';
 
-type CoreTab = Exclude<keyof typeof ORDER.deviceTab, 'permissions'>;
+type CoreTab = Exclude<keyof typeof ORDER.deviceTab, 'permissions' | 'wireguard'>;
 type CoreRailGroup = keyof typeof ORDER.deviceRailGroup;
 
 /**
@@ -47,6 +48,13 @@ function coreRailGroup(id: CoreRailGroup, title: string): DeviceRailGroupContrib
   return { slot: 'device.railGroup', id, order: ORDER.deviceRailGroup[id], title, items: (d) => partsOf(d)?.rail[id] ?? [] };
 }
 
+const WireGuardTunnels = lazy(() => import('../../pages/WireGuardPage').then((module) => ({ default: module.WireGuardTunnels })));
+
+function WireGuardTab() {
+  const { device } = useDevice();
+  return <Suspense fallback={null}><WireGuardTunnels device={device.number} /></Suspense>;
+}
+
 /** Every role sees them: the reads they show need no permission (the server checks edit_devices on each action). */
 export const CORE_DEVICE_TABS: readonly DeviceTabContribution[] = [
   coreTab('control', 'Control', IconControl),
@@ -54,6 +62,7 @@ export const CORE_DEVICE_TABS: readonly DeviceTabContribution[] = [
   coreTab('apps', 'Apps', IconApps),
 
   coreTab('users', 'Users', IconUsers),
+  { slot: 'device.tab', id: 'wireguard', order: ORDER.deviceTab.wireguard, label: WIREGUARD_LABEL, icon: IconPulse, component: coreComponent(WireGuardTab) },
   { ...coreTab('activity', 'Activity', IconHistory), count: (d) => partsOf(d)?.activityCount },
   coreTab('location', 'Location', IconPin),
 ];

@@ -526,6 +526,11 @@ The first report is available after **Devices → Permissions → Scan now**.
 
 ### Unreleased
 
+Update the server, console and Android agent to use managed WireGuard. Configure HTTPS and persist
+`MDMESH_WIREGUARD_KEY` in the server environment before creating profiles. If an older Docker
+deployment keeps its Compose file, add the key to `server.environment` and recreate the server.
+Liquibase creates the WireGuard tables on startup. See [Managed WireGuard](WIREGUARD.md).
+
 Update the server, console and Android agent to use local diagnostics. The server migration adds a
 diagnostics approval permission. Review role assignments before granting access to other operators.
 The agent starts collecting the local history after the update. See [Local agent diagnostics](OPERATIONS.md#local-agent-diagnostics).

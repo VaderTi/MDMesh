@@ -4,7 +4,7 @@ Open string registries. Adding a row is an additive (MINOR) change. Keep this fi
 with the agent's capability advertisement and the server's command catalog.
 
 A command's `requiresCapability` is a flattened **token**, not a bare key: the server turns each
-advertised key into `policy.<key>`, `app.<key>` or `device.<key>` (plus `remote.<tier>` and `oem.knox`;
+advertised key into `policy.<key>`, `app.<key>`, `device.<key>` or `vpn.<key>` (plus `remote.<tier>` and `oem.knox`;
 see `endpoints.md` and `AgentCapabilityTokens`), and delivers a command only if its token is in the
 device's set. A command with no `requiresCapability` is always delivered.
 
@@ -174,3 +174,22 @@ an agent ignores a key it doesn't know. Values are strings; a list is comma-sepa
 | `com.mdmesh.ENROLL_TOKEN` | the enrollment code | 0.1.0 | 24 |
 | `com.mdmesh.SERVER_URL` | the server the agent enrolls with | 0.1.0 | 24 |
 | `com.mdmesh.HIDE_PACKAGES` | system apps to hide during setup (`EnrollmentHiddenApps`); absent ones and those setup needs are left out | 0.7.0 | 31 |
+## WireGuard commands
+
+The optional `capabilities.vpn` entry `wireguard` maps to `vpn.wireguard`. All commands below
+require this capability. See [the shared vector](vectors/wireguard.json).
+
+| Type | Payload |
+|---|---|
+| `vpn.wg.apply` | `tunnelId`, `name`, `configContent`, optional `locked` (false), `autoStart` (true), `rollbackTimeoutSec` (30). |
+| `vpn.wg.set_lock` | `tunnelId`, `locked`. |
+| `vpn.wg.set_state` | `tunnelId`, `state` (`up` or `down`), optional `rollbackTimeoutSec` (30). |
+| `vpn.wg.remove` | `tunnelId`. |
+| `vpn.wg.status` | Empty. |
+
+`tunnelId` is a UUID. Successful results carry a JSON string in `detail` with a `tunnels` array.
+Each item has `tunnelId`, `name`, `state`, `locked`, and may have `endpoint`, `lastHandshakeSec`
+(Unix seconds), `rxBytes`, `txBytes` and `lastError`. Failures add an `error` key, including
+`tunnel_locked`, `tunnel_conflict`, `management_route_overlap` and `rollback_checkin_timeout`.
+The optional `telemetry.wireGuard` on check-in uses the same array of status items and carries no
+configuration.

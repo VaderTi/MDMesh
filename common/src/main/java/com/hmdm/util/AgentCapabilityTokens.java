@@ -117,6 +117,7 @@ public final class AgentCapabilityTokens {
         addArrayTokens(tokens, capabilities.get("appManagement"), "app.");
         addArrayTokens(tokens, capabilities.get("packageAccess"), "packageAccess.");
         addArrayTokens(tokens, capabilities.get("device"), "device.");
+        addArrayTokens(tokens, capabilities.get("vpn"), "vpn.");
 
         JsonNode remoteControl = capabilities.get("remoteControl");
         if (remoteControl != null && remoteControl.isObject()) {

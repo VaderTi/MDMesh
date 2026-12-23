@@ -7,6 +7,7 @@ import androidx.work.Configuration
 import com.mdmesh.agent.provisioning.EnrollmentHideDevice
 import com.mdmesh.agent.service.WakeKeepAlive
 import com.mdmesh.agent.service.UserAppAccess
+import com.mdmesh.agent.vpn.WireGuardController
 import com.mdmesh.core.config.ConfigApplier
 import com.mdmesh.core.di.AgentScope
 import com.mdmesh.core.kiosk.AndroidUserSetup
@@ -37,6 +38,7 @@ class MdmApplication : Application(), Configuration.Provider {
     @Inject lateinit var kioskGuard: KioskGuard
     @Inject lateinit var configApplier: Lazy<ConfigApplier>
     @Inject @AgentScope lateinit var scope: CoroutineScope
+    @Inject internal lateinit var wireGuard: WireGuardController
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -48,6 +50,7 @@ class MdmApplication : Application(), Configuration.Provider {
         // Also runs when an older secondary installation first starts after upgrading.
         scope.launch(Dispatchers.IO) { UserAppAccess(this@MdmApplication).prepare() }
         if (!(getSystemService(USER_SERVICE) as android.os.UserManager).isSystemUser) return
+        wireGuard.watch()
         CheckInWorker.schedule(this)   // periodic reconcile (WorkManager floor)
         CheckInWorker.scheduleOnProcessStart(this) // prompt check-in on every cold start (install, reboot, kill)
         WakeKeepAlive.schedule(this)   // doze-proof reconcile heartbeat

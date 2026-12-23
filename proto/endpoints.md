@@ -4,9 +4,9 @@ Base path `/rest/public/agent/v1` (public filter chain). All bodies are JSON wra
 server's `Response{status,message,data}` envelope on the response side. Requests are the raw
 objects below. Mirrors the schemas in this directory.
 
-The server treats `capabilities`, command `type`, and command `payload` as **opaque** — it
-stores/forwards them and gates only on capability *tokens* (below). No command-type enum lives
-on the server; new command types need zero server changes.
+The server stores/forwards ordinary command types and payloads and gates them on capability
+tokens (below). Managed workflows such as WireGuard also validate their commands and reports
+on the server.
 
 ## Capability tokens (the gating key space)
 
@@ -364,3 +364,9 @@ An older server cannot approve a session. Its normal check-in and command endpoi
 - `/checkin` is authenticated by a per-device secret (`Authorization: Bearer <deviceSecret>`),
   minted at `/enroll`, stored server-side only as a SHA-256 hash, verified before any state
   change. Bare `deviceId` is not sufficient — this prevents IDOR / device spoofing.
+## WireGuard connectivity check (1.33)
+
+`POST /rest/public/agent/v1/vpn-checkin` uses the ordinary check-in authentication and device ID
+over HTTPS. It returns an empty successful check-in response after authentication. It claims no
+commands and acknowledges no results, so an activation can check management connectivity without
+interfering with the running command batch. See [WireGuard commands](registry.md#wireguard-commands).

@@ -71,13 +71,18 @@ public final class ClientAddress {
         if (!isAddress(peer)) {
             return null;
         }
-        boolean proxy = isLoopback(peer)
-                || (trustedProxies != null && trustedProxies.contains(peer))
-                || (privatePeersAreProxies && isLocalOrPrivate(peer));
+        boolean proxy = isTrustedProxy(peer, trustedProxies, privatePeersAreProxies);
         if (proxy) {
             return ipOrNull(lastForwardedFor(request.getHeaders("X-Forwarded-For")));
         }
         return peer;
+    }
+
+    public static boolean isTrustedProxy(String peer, java.util.Collection<String> trustedProxies,
+                                         boolean privatePeersAreProxies) {
+        return isAddress(peer) && (isLoopback(peer)
+                || (trustedProxies != null && trustedProxies.contains(peer))
+                || (privatePeersAreProxies && isLocalOrPrivate(peer)));
     }
 
     private static boolean isLoopback(String addr) {

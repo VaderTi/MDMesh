@@ -49,7 +49,8 @@ object NetworkModule {
             // diagnostics network activity out of logcat while preserving existing logs for other routes.
             .addInterceptor { chain ->
                 val path = chain.request().url.encodedPath
-                if (path.endsWith("/rest/public/agent/v1/diagnostics/start") ||
+                if (path.endsWith("/rest/public/agent/v1/checkin") ||
+                    path.endsWith("/rest/public/agent/v1/diagnostics/start") ||
                     path.endsWith("/rest/public/agent/v1/diagnostics/redeem")
                 ) chain.proceed(chain.request()) else logging.intercept(chain)
             }

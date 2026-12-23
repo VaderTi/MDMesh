@@ -50,6 +50,7 @@ public class PrivateRestModule extends ServletModule {
         this.bind(HintResource.class);
         this.bind(UserRoleResource.class);
         this.bind(AgentAdminResource.class);
+        this.bind(WireGuardResource.class);
         this.bind(DeviceAppPermissionsResource.class);
         this.bind(FDroidResource.class);
         // Eager so AgentWakeHub.INSTANCE is set at boot, before any device WebSocket connects.

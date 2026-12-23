@@ -169,6 +169,8 @@
 		handle @ambiguous {
 			respond 400
 		}
+		vars mdmesh_public_scheme http
+		vars @https mdmesh_public_scheme https
 
 		# Your own rules (DEPLOY.md, "Your own edge rules"): the *.caddy files of the install directory's site.d/,
 		# mounted read-only at /etc/caddy/site.d (MDMESH_SITE_DIR in .env), that docker/edge-peers.sh let through at
@@ -192,6 +194,7 @@
 		handle @backend {
 			reverse_proxy server:8080 {
 				import client_address
+				header_up X-Forwarded-Proto {http.vars.mdmesh_public_scheme}
 			}
 		}
 

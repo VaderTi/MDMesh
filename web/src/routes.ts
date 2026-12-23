@@ -5,6 +5,7 @@ export const paths = {
   devices: '/devices',
   device: (id: string | number) => `/devices/${encodeURIComponent(String(id))}`,
   configurations: '/configurations',
+  wireGuard: '/wireguard',
   configuration: (id: string | number) => `/configurations/${encodeURIComponent(String(id))}`,
   apps: '/apps',
   enroll: '/enroll',

@@ -429,7 +429,8 @@ public class AgentAdminResource {
         if (!UserPermissionChanges.validRelease(type, payload, false)) {
             throw new CommandRejectedException(Response.ERROR("error.agent.command.invalid"));
         }
-        if (UserAppOperations.misdirected(type, payload, capability)) {
+        if (UserAppOperations.misdirected(type, payload, capability)
+                || com.hmdm.rest.resource.support.WireGuardService.command(type)) {
             throw new CommandRejectedException(Response.ERROR(AdminCommandPolicy.SERVER_OWNED));
         }
         // A kiosk PIN sent by the client follows the configurations' rule. The configured kiosk's PIN is never sent:

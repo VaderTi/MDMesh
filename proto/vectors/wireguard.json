@@ -1,0 +1,31 @@
+{
+  "command": {
+    "protocolVersion": "1.33",
+    "commandId": "38",
+    "issuedAt": "2026-12-23T12:00:00Z",
+    "type": "vpn.wg.apply",
+    "requiresCapability": "vpn.wireguard",
+    "payload": {
+      "tunnelId": "98765432-89ab-4cde-8fed-0123456789ab",
+      "name": "Office",
+      "configContent": "[Interface]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\nAddress = 10.77.0.2/32, fd66::2/128\n\n[Peer]\nPublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\nAllowedIPs = 10.77.0.0/24\nEndpoint = vpn.example.test:51820\n\n[Peer]\nPublicKey = AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=\nAllowedIPs = fd66::/64\nEndpoint = [2001:db8::1]:51820\n",
+      "locked": true,
+      "autoStart": true,
+      "rollbackTimeoutSec": 45
+    }
+  },
+  "result": {
+    "tunnels": [
+      {
+        "tunnelId": "98765432-89ab-4cde-8fed-0123456789ab",
+        "name": "Office",
+        "state": "up",
+        "locked": true,
+        "endpoint": "vpn.example.test:51820",
+        "lastHandshakeSec": 1798027200,
+        "rxBytes": 2048,
+        "txBytes": 512
+      }
+    ]
+  }
+}

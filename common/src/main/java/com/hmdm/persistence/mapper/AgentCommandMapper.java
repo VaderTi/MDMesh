@@ -168,6 +168,7 @@ public interface AgentCommandMapper {
     @Update({"UPDATE agentCommand SET status = #{status}, detail = #{detail}, completedAt = #{completedAt} " +
             "WHERE id = #{id} AND deviceNumber = #{deviceNumber} " +
             "AND type NOT IN ('users.apps.permissions.scan','users.apps.permissions.set','users.apps.permissions.inventory') " +
+            "AND type NOT LIKE 'vpn.wg.%' " +
             "AND status NOT IN ('done','failed','unsupported') AND NOT (androidUserApproved AND #{status} = 'accepted')"})
     int markResultWithTime(@Param("deviceNumber") String deviceNumber, @Param("id") Integer id,
                             @Param("status") String status, @Param("detail") String detail,

@@ -50,6 +50,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.inject.Inject;
+import com.hmdm.rest.resource.support.WireGuardProblem;
+import com.hmdm.rest.resource.support.WireGuardService;
+import com.hmdm.rest.resource.support.WireGuardTransport;
+import javax.servlet.ServletContext;
+import javax.servlet.http.HttpServletResponse;
 import javax.inject.Singleton;
 import javax.ws.rs.Consumes;
 import javax.ws.rs.HeaderParam;
@@ -164,6 +169,10 @@ public class AgentResource {
     @Inject private com.hmdm.rest.resource.support.AgentDiagnosticsStore diagnosticsStore;
     @Inject private com.hmdm.persistence.UserDAO userDAO;
     @Inject private com.hmdm.persistence.DeviceDAO deviceDAO;
+    @Inject private WireGuardService wireGuard;
+    @Inject private WireGuardTransport wireGuardTransport;
+    @javax.ws.rs.core.Context private ServletContext servletContext;
+    @javax.ws.rs.core.Context private HttpServletResponse httpResponse;
 
     /**
      * <p>A constructor required by Swagger.</p>
@@ -509,6 +518,20 @@ public class AgentResource {
         }
     }
 
+    /** Authenticated check-in used during route validation. It acknowledges and claims no commands. */
+    @POST
+    @Path("/vpn-checkin")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response vpnCheckin(@HeaderParam("Authorization") String authorization,
+                               @javax.ws.rs.core.Context javax.servlet.http.HttpServletRequest httpRequest,
+                               AgentCheckInRequest request) {
+        if (!wireGuardTransport.secure(httpRequest, servletContext)) return Response.ERROR("error.wireguard.httpsRequired");
+        String number = request == null ? null : request.getDeviceId();
+        if (number == null || !authenticate(authorization, number)) return Response.ERROR("error.agent.unauthorized");
+        return Response.OK(new AgentCheckInResponse(List.of()));
+    }
+
     /** {@link #checkin} once the device is authenticated. */
     private Response checkinAuthenticated(Device device, javax.servlet.http.HttpServletRequest httpRequest,
                                           AgentCheckInRequest request) {
@@ -582,6 +605,11 @@ public class AgentResource {
                 }
                 // Stored separately with its own age. Never expose unvalidated agent-supplied aliases.
                 ((ObjectNode) tel).remove("androidUsers");
+                JsonNode vpn = ((ObjectNode) tel).remove("wireGuard");
+                if (vpn != null && wireGuard != null && deviceTokens.contains(WireGuardService.CAPABILITY)
+                        && wireGuardTransport.secure(httpRequest, servletContext)) {
+                    unlessRefused(deviceNumber, "wireguard", () -> wireGuard.telemetry(deviceNumber, vpn, receivedAt));
+                }
                 if (tel.path("dynamic").isObject()) {
                     ((ObjectNode) tel.path("dynamic")).remove("wifiLastObserved");
                 }
@@ -654,6 +682,11 @@ public class AgentResource {
                             deviceNumber, commandId, detail.length());
                     status = "failed";
                     detail = "result too large (" + detail.length() + " chars)";
+                }
+                if (wireGuard != null && deviceTokens.contains(WireGuardService.CAPABILITY)
+                        && wireGuardTransport.secure(httpRequest, servletContext)
+                        && wireGuard.result(device, commandId, status, detail, System.currentTimeMillis())) {
+                    continue;
                 }
                 commandDAO.markResultWithTime(deviceNumber, commandId, status,
                         detail, System.currentTimeMillis());
@@ -752,6 +785,23 @@ public class AgentResource {
         }
         List<com.hmdm.rest.json.agent.AgentCommand> commands = new ArrayList<>();
         for (AgentCommand stored : pending) {
+            if (WireGuardService.command(stored.getType())) {
+                if (wireGuard == null || !deviceTokens.contains(WireGuardService.CAPABILITY)
+                        || device.getWipedAt() != null || !wireGuardTransport.secure(httpRequest, servletContext)) continue;
+                try {
+                    JsonNode payload = wireGuard.delivery(device, stored);
+                    AgentCommand claimed = commandDAO.claimForDelivery(stored, now);
+                    if (claimed != null) {
+                        com.hmdm.rest.json.agent.AgentCommand wire = toWire(claimed);
+                        wire.setPayload(payload);
+                        if (httpResponse != null) httpResponse.setHeader("Cache-Control", "no-store");
+                        commands.add(wire);
+                    }
+                } catch (WireGuardProblem e) {
+                    refuse(deviceNumber, stored, e.getMessage(), now);
+                }
+                continue;
+            }
             if ("device.locationMode".equals(stored.getType())) {
                 com.hmdm.persistence.domain.DeviceLocationPolicy policy = unsecureDAO.getDeviceLocationPolicy(device.getId());
                 if (policy != null && !"inherit".equals(policy.getReporting())) {
@@ -1169,6 +1219,9 @@ public class AgentResource {
                 || (change != null && change.has("release"))) {
             wire.setIssuedAt(java.time.Instant.ofEpochMilli(stored.getCreatedAt()).toString());
             wire.setTtlSeconds(AndroidUsers.TTL_SECONDS);
+        } else if (WireGuardService.command(stored.getType()) && stored.getCreatedAt() != null) {
+            wire.setIssuedAt(java.time.Instant.ofEpochMilli(stored.getCreatedAt()).toString());
+            wire.setTtlSeconds(3600);
         } else if (stored.getCreatedAt() != null) {
             wire.setIssuedAt(String.valueOf(stored.getCreatedAt()));
         }

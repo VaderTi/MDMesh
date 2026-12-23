@@ -72,6 +72,9 @@ Third-party components:
   is published with each of their releases on Maven Central (the "-sources"
   jars).
 
+  The agent uses WireGuard's Android tunnel library (Apache-2.0) with
+  wireguard-go (MIT), whose licence ships in assets/licenses/wireguard-go.txt.
+
   The Android agent also contains, compiled into its code,
   desugar_jdk_libs from Google (Maven coordinates
   com.android.tools:desugar_jdk_libs), which is derived from OpenJDK and
