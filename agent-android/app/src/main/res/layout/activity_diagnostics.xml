@@ -1,91 +1,192 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/diagnostics_scroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fillViewport="true">
 
     <LinearLayout
+        android:id="@+id/diagnostics_column"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:paddingStart="@dimen/mdm_gutter"
+        android:paddingTop="@dimen/mdm_space_24"
+        android:paddingEnd="@dimen/mdm_gutter"
+        android:paddingBottom="@dimen/mdm_space_24">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/diagnostics_close"
+                android:layout_width="@dimen/mdm_touch_target"
+                android:layout_height="@dimen/mdm_touch_target"
+                android:layout_marginEnd="@dimen/mdm_space_8"
+                android:background="@drawable/mdm_icon_button"
+                android:contentDescription="@string/diagnostics_close"
+                android:padding="@dimen/mdm_space_12"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_setup_arrow_back"
+                android:tint="@color/mdm_ink" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="horizontal">
+
+                <View
+                    android:id="@+id/diagnostics_wordmark_mark"
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/diagnostics_wordmark_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="20sp" />
+            </LinearLayout>
+
+        </LinearLayout>
 
         <TextView
             android:id="@+id/diagnostics_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/mdm_space_8"
             android:text="@string/diagnostics_title"
-            android:textAppearance="@style/TextAppearance.MdmAgent.TitleLarge" />
-
-        <TextView
-            android:id="@+id/diagnostics_message"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/diagnostics_initial"
-            android:textAppearance="@style/TextAppearance.MdmAgent.BodyMedium" />
-
-        <TextView
-            android:id="@+id/diagnostics_code"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:fontFamily="monospace"
-            android:saveEnabled="false"
-            android:textIsSelectable="false"
-            android:textSize="28sp"
-            android:visibility="gone" />
-
-        <Button
-            android:id="@+id/diagnostics_request"
-            style="@style/Widget.MdmAgent.Button"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/diagnostics_request" />
+            android:textAppearance="@style/TextAppearance.MdmAgent.HeadlineSmall" />
 
         <LinearLayout
-            android:id="@+id/diagnostics_filters"
+            style="@style/Widget.MdmAgent.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:orientation="horizontal"
-            android:visibility="gone">
+            android:layout_marginTop="@dimen/mdm_space_16">
+
+            <TextView
+                android:id="@+id/diagnostics_message"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:text="@string/diagnostics_initial"
+                android:textAppearance="@style/TextAppearance.MdmAgent.BodyMedium" />
+
+            <include
+                android:id="@+id/diagnostics_notice"
+                layout="@layout/view_callout"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/diagnostics_code"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/mdm_space_12"
+                android:background="@drawable/mdm_pill_off"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:padding="@dimen/mdm_space_12"
+                android:saveEnabled="false"
+                android:textAppearance="@style/TextAppearance.MdmAgent.HeadlineSmall"
+                android:visibility="gone" />
 
             <Button
-                android:id="@+id/diagnostics_filter_commands"
+                android:id="@+id/diagnostics_request"
                 style="@style/Widget.MdmAgent.Button"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/diagnostics_commands" />
-
-            <Button
-                android:id="@+id/diagnostics_filter_configuration"
-                style="@style/Widget.MdmAgent.Button"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/diagnostics_configuration" />
+                android:layout_marginTop="@dimen/mdm_space_12"
+                android:text="@string/diagnostics_request" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/diagnostics_copy_command"
-            style="@style/Widget.MdmAgent.Button"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/diagnostics_copy_command"
-            android:visibility="gone" />
-
-        <TextView
+        <LinearLayout
             android:id="@+id/diagnostics_results"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:fontFamily="monospace"
-            android:saveEnabled="false"
-            android:textIsSelectable="false"
-            android:textSize="14sp"
-            android:visibility="gone" />
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/mdm_space_12"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/diagnostics_filter_commands"
+                    style="@style/Widget.MdmAgent.Button"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/mdm_space_4"
+                    android:layout_weight="1"
+                    android:text="@string/diagnostics_commands" />
+
+                <Button
+                    android:id="@+id/diagnostics_filter_configuration"
+                    style="@style/Widget.MdmAgent.Button.Outlined"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/mdm_space_4"
+                    android:layout_weight="1"
+                    android:text="@string/diagnostics_configuration" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/diagnostics_config_card"
+                style="@style/Widget.MdmAgent.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/mdm_space_12"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/diagnostics_config_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/diagnostics_config_title"
+                    android:textAppearance="@style/TextAppearance.MdmAgent.TitleLarge" />
+
+                <LinearLayout
+                    android:id="@+id/diagnostics_config_rows"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/mdm_space_12"
+                    android:orientation="vertical" />
+
+                <include
+                    android:id="@+id/diagnostics_stale_notice"
+                    layout="@layout/view_callout"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/mdm_space_12"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/Widget.MdmAgent.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/mdm_space_12">
+
+                <TextView
+                    android:id="@+id/diagnostics_history_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/diagnostics_history_title"
+                    android:textAppearance="@style/TextAppearance.MdmAgent.TitleLarge" />
+
+                <LinearLayout
+                    android:id="@+id/diagnostics_history_rows"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/mdm_space_8"
+                    android:orientation="vertical" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

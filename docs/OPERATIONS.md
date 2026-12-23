@@ -242,10 +242,18 @@ console under **Activity**. Enter the phone's code in **Approve device diagnosti
 in directly and have the diagnostics permission and access to the device. Keep the phone's diagnostics screen
 in the foreground during the session.
 
-The device shows the last received and successfully applied configuration revisions, selected observed values
-and up to 100 locally recorded operations. Search for a command ID under **Activity** to compare its server
-status. An older Activity entry might fall outside the loaded history range. The device keeps collecting its
-local history while offline. Opening it requires an online approval. The console receives no local history.
+The access card on the phone shows the current request status, the approval code and its validity period while
+approval is pending. If the request fails or expires, request access again from the same screen.
+
+After approval, **Commands** opens first and shows the local command history with statuses and timestamps.
+**Configuration** shows the last delivered and successfully applied revisions alongside observed device values.
+Its history shows configuration operations and the outcomes recorded for individual settings. Each tab shows
+its operation count. The two tabs draw from up to 100 locally recorded operations.
+
+Use the copy button in an operation's row, when an ID is available, and search for it under **Activity** to
+compare its server status. An older Activity entry might fall outside the loaded history range. The device keeps
+collecting its local history while offline. Opening it requires an online approval. The console receives no local
+history.
 
 Approval uses short-lived state in the server process. Use a single application instance for all three request
 steps. A server restart cancels pending requests. Start a new request on the phone if this happens.
