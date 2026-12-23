@@ -7,8 +7,8 @@ package com.hmdm.rest.resource.support;
 import com.hmdm.persistence.AgentCommandDAO;
 import com.hmdm.persistence.domain.AgentCommand;
 import com.hmdm.persistence.domain.Device;
+import com.hmdm.persistence.domain.WireGuardAssignment;
 import com.hmdm.persistence.mapper.WireGuardMapper;
-import com.hmdm.persistence.mapper.WireGuardMapper.Assignment;
 import com.hmdm.testsupport.Fakes;
 import javax.servlet.ServletContext;
 import javax.servlet.http.HttpServletRequest;
@@ -26,7 +26,7 @@ public class WireGuardPolicyTest {
 
     @Test
     public void aStatusReportCannotUnlockAServerAssignment() {
-        Assignment tunnel = lockedTunnel();
+        WireGuardAssignment tunnel = lockedTunnel();
         WireGuardService service = service(tunnel, "vpn.wg.status", "delivered", "{}");
         assertTrue(service.result(device(), 42, "done", REPORT, 1000));
         assertTrue(tunnel.isLocked());
@@ -36,7 +36,7 @@ public class WireGuardPolicyTest {
     @Test
     public void onlyTheCurrentDeliveredUnlockChangesTheAssignment() {
         String unlock = "{\"tunnelId\":\"tunnel-a\",\"locked\":false}";
-        Assignment tunnel = lockedTunnel();
+        WireGuardAssignment tunnel = lockedTunnel();
         assertTrue(service(tunnel, "vpn.wg.set_lock", "expired", unlock).result(device(), 42, "done", REPORT, 1000));
         assertTrue(tunnel.isLocked());
         assertTrue(service(tunnel, "vpn.wg.set_lock", "delivered", unlock).result(device(), 42, "done", REPORT, 1001));
@@ -68,15 +68,15 @@ public class WireGuardPolicyTest {
         return device;
     }
 
-    private static Assignment lockedTunnel() {
-        Assignment assignment = new Assignment();
+    private static WireGuardAssignment lockedTunnel() {
+        WireGuardAssignment assignment = new WireGuardAssignment();
         assignment.setId("tunnel-a");
         assignment.setLocked(true);
         assignment.setCommandId(42);
         return assignment;
     }
 
-    private static WireGuardService service(Assignment assignment, String type, String status, String payload) {
+    private static WireGuardService service(WireGuardAssignment assignment, String type, String status, String payload) {
         AgentCommand command = new AgentCommand();
         command.setId(42);
         command.setType(type);

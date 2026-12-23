@@ -214,7 +214,13 @@ public final class Fakes {
     /** A servlet context whose init parameters (Tomcat's context parameters, such as base.url) are {@code params}. */
     public static ServletContext servletContext(Map<String, String> params) {
         return (ServletContext) Proxy.newProxyInstance(Fakes.class.getClassLoader(), new Class<?>[]{ServletContext.class},
-                (proxy, method, args) -> method.getName().equals("getInitParameter") ? params.get((String) args[0]) : null);
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "getInitParameterNames": return Collections.enumeration(params.keySet());
+                        case "getInitParameter": return params.get((String) args[0]);
+                        default: return null;
+                    }
+                });
     }
 
     public static <E> List<E> list(E... items) {

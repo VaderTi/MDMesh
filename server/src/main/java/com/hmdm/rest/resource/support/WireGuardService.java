@@ -14,9 +14,9 @@ import com.hmdm.persistence.DeviceDAO;
 import com.hmdm.persistence.domain.AgentCommand;
 import com.hmdm.persistence.domain.Device;
 import com.hmdm.persistence.mapper.AgentCommandMapper;
+import com.hmdm.persistence.domain.WireGuardAssignment;
+import com.hmdm.persistence.domain.WireGuardProfile;
 import com.hmdm.persistence.mapper.WireGuardMapper;
-import com.hmdm.persistence.mapper.WireGuardMapper.Assignment;
-import com.hmdm.persistence.mapper.WireGuardMapper.Profile;
 import com.hmdm.security.Actor;
 import com.hmdm.util.AgentCapabilityTokens;
 import org.mybatis.guice.transactional.Transactional;
@@ -60,17 +60,17 @@ public class WireGuardService {
         return type != null && type.startsWith(PREFIX);
     }
 
-    public List<Profile> profiles(int customer) {
+    public List<WireGuardProfile> profiles(int customer) {
         return db.profiles(customer);
     }
 
-    public Profile profile(int customer, String id) {
-        Profile profile = db.profileSummary(customer, id);
+    public WireGuardProfile profile(int customer, String id) {
+        WireGuardProfile profile = db.profileSummary(customer, id);
         require(profile != null, "profileUnavailable");
         return profile;
     }
 
-    public List<Assignment> assignments(int customer, String device) {
+    public List<WireGuardAssignment> assignments(int customer, String device) {
         if (device != null) {
             require(devices.getAccessibleDeviceByNumber(device) != null, "deviceUnavailable");
             return db.assignments(device);
@@ -91,7 +91,7 @@ public class WireGuardService {
         Set<String> keys = new HashSet<>();
         Set<String> addresses = new HashSet<>();
         for (String id : ids) {
-            Profile profile = db.profile(customer, id);
+            WireGuardProfile profile = db.profile(customer, id);
             require(profile != null, "profileUnavailable");
             String config = secrets.decrypt(profileBinding(customer, id), profile.getCiphertext());
             // These are canonical lines from WireGuardConfig. Never reuse a device identity inside a group.
@@ -105,12 +105,12 @@ public class WireGuardService {
     }
 
     @Transactional
-    public Profile save(int customer, String id, JsonNode body) {
+    public WireGuardProfile save(int customer, String id, JsonNode body) {
         require(body != null && body.isObject(), "invalidRequest");
-        Profile profile;
+        WireGuardProfile profile;
         boolean creating = id == null;
         if (creating) {
-            profile = new Profile();
+            profile = new WireGuardProfile();
             profile.setId(UUID.randomUUID().toString());
             profile.setCustomerId(customer);
         } else {
@@ -146,7 +146,7 @@ public class WireGuardService {
 
     @Transactional
     public String reveal(int customer, String id) {
-        Profile profile = db.profile(customer, id);
+        WireGuardProfile profile = db.profile(customer, id);
         require(profile != null, "profileUnavailable");
         String clear = secrets.decrypt(profileBinding(customer, id), profile.getCiphertext());
         audit(customer, null, id, null, "reveal");
@@ -160,14 +160,14 @@ public class WireGuardService {
         require(AgentCapabilityTokens.flatten(commands.getDeviceCapabilities(number)).contains(CAPABILITY), "unsupported");
         require(!db.busy(number), "commandPending");
 
-        List<Assignment> rows = db.assignments(number);
+        List<WireGuardAssignment> rows = db.assignments(number);
         ObjectNode payload = JSON.createObjectNode();
-        Assignment selected = null;
+        WireGuardAssignment selected = null;
         String type;
         if ("apply".equals(action)) {
             require(body != null && body.isObject(), "invalidRequest");
             String id = body.path("profileId").textValue();
-            Profile profile = id == null ? null : db.lockProfile(customer, id);
+            WireGuardProfile profile = id == null ? null : db.lockProfile(customer, id);
             require(profile != null, "profileUnavailable");
             selected = rows.stream().filter(row -> profile.getId().equals(row.getProfileId())).findFirst().orElse(null);
             require(tunnelId == null || selected != null && tunnelId.equals(selected.getId()), "tunnelUnavailable");
@@ -179,7 +179,7 @@ public class WireGuardService {
             int timeout = timeout(body);
             if (selected == null) {
                 require(rows.size() < MAX_ASSIGNMENTS, "tunnelLimit");
-                selected = new Assignment();
+                selected = new WireGuardAssignment();
                 selected.setId(UUID.randomUUID().toString());
                 selected.setProfileId(id);
                 selected.setDeviceNumber(number);
@@ -246,7 +246,7 @@ public class WireGuardService {
         return command.getId();
     }
 
-    private static void checkConflict(List<Assignment> rows, String tunnel) {
+    private static void checkConflict(List<WireGuardAssignment> rows, String tunnel) {
         require(rows.stream().noneMatch(row -> !row.getId().equals(tunnel) && (row.isWantedUp() || row.isActive() || row.isLocked())),
                 "tunnelConflict");
     }
@@ -306,7 +306,7 @@ public class WireGuardService {
             error = "invalid_report";
         }
         if (db.complete(number, id, status, error, now) != 1) return true;
-        for (Assignment assignment : db.assignments(number)) {
+        for (WireGuardAssignment assignment : db.assignments(number)) {
             boolean target = assignment.getId().equals(tunnel) && Objects.equals(assignment.getCommandId(), id);
             if (target && "done".equals(status) && remove) {
                 db.remove(tunnel);
@@ -340,7 +340,7 @@ public class WireGuardService {
     public void telemetry(String number, JsonNode snapshots, long receivedAt) {
         if (snapshots == null || !snapshots.isArray() || snapshots.isEmpty() || snapshots.size() > MAX_ASSIGNMENTS
                 || db.lockDevice(number) == null || db.busy(number)) return;
-        for (Assignment assignment : db.assignments(number)) {
+        for (WireGuardAssignment assignment : db.assignments(number)) {
             if (snapshot(assignment, reported(snapshots, assignment.getId()), receivedAt)) db.report(assignment);
         }
     }
@@ -358,7 +358,7 @@ public class WireGuardService {
         return report != null && report.path("locked").isBoolean() && report.path("locked").booleanValue() == expected;
     }
 
-    private static boolean snapshot(Assignment assignment, JsonNode report, long now) {
+    private static boolean snapshot(WireGuardAssignment assignment, JsonNode report, long now) {
         if (report == null || assignment.getReportedAt() != null && assignment.getReportedAt() >= now) return false;
         String state = report.path("state").asText();
         if (!"up".equals(state) && !"down".equals(state)) return false;
