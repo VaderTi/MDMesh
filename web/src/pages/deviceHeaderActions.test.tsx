@@ -138,4 +138,16 @@ describe('device header actions', () => {
     expect(state.queryByText('Lock', { selector: 'dt' })).toBeNull();
     expect(state.queryByText('Locked')).toBeNull();
   });
+
+  it('displays the Wi-Fi network and registered operator together, and keeps both labels when unavailable', () => {
+    const { rerender } = render(<TelemetryTab telemetry={{
+      dynamic: { networkType: 'wifi', wifiSsid: 'Office', cellularOperator: 'Test Mobile' },
+    }} loaded />);
+    const network = within(screen.getByRole('region', { name: 'Network' }));
+    expect(network.getByText('Wi-Fi network', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Office');
+    expect(network.getByText('Mobile operator', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Test Mobile');
+    rerender(<TelemetryTab telemetry={{ dynamic: { networkType: 'none' } }} loaded />);
+    expect(network.getByText('Wi-Fi network', { selector: 'dt' }).nextElementSibling?.textContent).toBe('—');
+    expect(network.getByText('Mobile operator', { selector: 'dt' }).nextElementSibling?.textContent).toBe('—');
+  });
 });

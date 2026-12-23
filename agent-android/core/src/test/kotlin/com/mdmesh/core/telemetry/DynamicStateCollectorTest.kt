@@ -4,8 +4,13 @@ import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.SupplicantState
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.UserManager
+import android.telephony.TelephonyManager
 import androidx.test.core.app.ApplicationProvider
 import com.mdmesh.core.kiosk.AndroidUserSetup
 import com.mdmesh.core.location.LocationCollector
@@ -20,6 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkCapabilities
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -49,19 +55,68 @@ class DynamicStateCollectorTest {
         val context: Context = ApplicationProvider.getApplicationContext()
         val am = context.getSystemService(ActivityManager::class.java)
         shadowOf(am).setLockTaskModeState(ActivityManager.LOCK_TASK_MODE_PINNED)
-        val dpm = context.getSystemService(DevicePolicyManager::class.java)
-        val users = context.getSystemService(UserManager::class.java)
-        val access = LocationPermissionAccess(context, DpmHandle(dpm, ComponentName(context, "Admin"), users))
-        val collector = DynamicStateCollector(
-            context,
-            LocationCollector(context, LocationModeStore(context), access),
-            AndroidUserSetup(context, bootCount = { 1L }),
-        )
-
-        val state = collector.collect()
+        val state = collector(context).collect()
 
         assertTrue(state.kioskActive)
         assertTrue(state.locked)
         assertNull(state.kioskWaitsFor)
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun `wifi reports the SSID and cellular operator together`() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val caps = ShadowNetworkCapabilities.newInstance()
+        shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+        shadowOf(connectivity).setNetworkCapabilities(connectivity.activeNetwork, caps)
+        val wifi = context.getSystemService(WifiManager::class.java)
+        shadowOf(wifi.connectionInfo).setSSID("Office")
+        val telephony = context.getSystemService(TelephonyManager::class.java)
+        shadowOf(telephony).setNetworkOperatorName("Test Mobile")
+
+        val state = collector(context).collect()
+
+        assertEquals("wifi", state.networkType)
+        assertEquals("Office", state.wifiSsid)
+        assertEquals("Test Mobile", state.cellularOperator)
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun `a local wifi association is reported with cellular as the default route`() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val caps = ShadowNetworkCapabilities.newInstance()
+        shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+        shadowOf(connectivity).setNetworkCapabilities(connectivity.activeNetwork, caps)
+        val wifi = context.getSystemService(WifiManager::class.java)
+        val info = shadowOf(wifi.connectionInfo)
+        info.setSSID("Office")
+        info.setSupplicantState(SupplicantState.COMPLETED)
+        val collector = collector(context)
+
+        val state = collector.collect()
+        assertEquals("cellular", state.networkType)
+        assertEquals("Office", state.wifiSsid)
+
+        info.setSupplicantState(SupplicantState.DISCONNECTED)
+        assertNull(collector.collect().wifiSsid)
+    }
+
+    @Test fun `redacted and missing SSIDs are not displayed as network names`() {
+        assertNull(DynamicStateCollector.wifiName(WifiManager.UNKNOWN_SSID))
+        assertNull(DynamicStateCollector.wifiName(null))
+        assertNull(DynamicStateCollector.wifiName("\"\""))
+        assertEquals(" Office ", DynamicStateCollector.wifiName("\" Office \""))
+    }
+
+    private fun collector(context: Context): DynamicStateCollector {
+        val dpm = context.getSystemService(DevicePolicyManager::class.java)
+        val users = context.getSystemService(UserManager::class.java)
+        val access = LocationPermissionAccess(context, DpmHandle(dpm, ComponentName(context, "Admin"), users))
+        return DynamicStateCollector(
+            context,
+            LocationCollector(context, LocationModeStore(context), access),
+            AndroidUserSetup(context, bootCount = { 1L }),
+        )
     }
 }

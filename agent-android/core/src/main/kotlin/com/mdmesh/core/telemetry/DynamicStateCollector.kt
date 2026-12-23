@@ -7,12 +7,16 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.SupplicantState
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import com.mdmesh.core.kiosk.AndroidUserSetup
 import com.mdmesh.core.location.LocationCollector
@@ -60,7 +64,7 @@ class DynamicStateCollector @Inject constructor(
             wifiRssi = net.rssi,
             wifiLinkSpeedMbps = net.linkSpeed,
             cellularOperator = net.operator,
-            cellularSignalLevel = if (net.type == "cellular") cellularSignalLevel() else null,
+            cellularSignalLevel = net.cellularSignal,
             roaming = net.roaming,
             screenOn = pm.isInteractive,
             locked = lockTask,
@@ -75,39 +79,58 @@ class DynamicStateCollector @Inject constructor(
 
     private data class Net(
         val type: String, val ssid: String?, val bssid: String?, val ip: String?,
-        val rssi: Int?, val linkSpeed: Int?, val operator: String?, val roaming: Boolean,
+        val rssi: Int?, val linkSpeed: Int?, val operator: String?, val cellularSignal: Int?, val roaming: Boolean,
     )
 
     @Suppress("DEPRECATION")
     @SuppressLint("MissingPermission") // ACCESS_NETWORK_STATE is declared in the app manifest
     private fun networkInfo(): Net {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val caps = cm?.let { runCatching { it.getNetworkCapabilities(it.activeNetwork) }.getOrNull() }
         val isWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         val isCell = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
-        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-        if (isWifi) {
-            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            val info = wm.connectionInfo
-            val ip = (info.ipAddress.takeIf { it != 0 })?.let {
+        val wifi = wifiConnection(isWifi)
+        val transportWifi = if (isWifi && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            caps?.transportInfo as? WifiInfo else null
+        val tm = dataTelephony()
+        val operator = runCatching { tm?.networkOperatorName }.getOrNull()?.trim()?.takeIf(String::isNotEmpty)
+        return Net(
+            type = when {
+                isWifi -> "wifi"
+                isCell -> "cellular"
+                else -> "none"
+            },
+            ssid = wifiName(transportWifi?.ssid) ?: wifiName(wifi?.ssid),
+            bssid = transportWifi?.bssid.validAccessPoint() ?: wifi?.bssid.validAccessPoint(),
+            ip = wifi?.ipAddress?.takeIf { it != 0 }?.let {
                 "%d.%d.%d.%d".format(it and 0xff, it shr 8 and 0xff, it shr 16 and 0xff, it shr 24 and 0xff)
-            }
-            return Net(
-                "wifi",
-                info.ssid?.trim('"')?.takeIf { it != "<unknown ssid>" },
-                info.bssid, ip, info.rssi, info.linkSpeed, null, false,
-            )
-        }
-        if (isCell) {
-            return Net("cellular", null, null, null, null, null, tm?.networkOperatorName, tm?.isNetworkRoaming ?: false)
-        }
-        return Net("none", null, null, null, null, null, null, false)
+            },
+            rssi = (transportWifi ?: wifi)?.rssi,
+            linkSpeed = (transportWifi ?: wifi)?.linkSpeed?.takeIf { it >= 0 },
+            operator = operator,
+            cellularSignal = if (isCell) cellularSignalLevel(tm) else null,
+            roaming = runCatching { tm?.isNetworkRoaming }.getOrNull() == true,
+        )
+    }
+
+    // The Wi-Fi association can stay up while mobile data or a VPN carries the default route.
+    @Suppress("DEPRECATION")
+    private fun wifiConnection(isDefault: Boolean): WifiInfo? = runCatching {
+        context.applicationContext.getSystemService(WifiManager::class.java)?.connectionInfo
+            ?.takeIf { isDefault || it.supplicantState == SupplicantState.COMPLETED }
+    }.getOrNull()
+
+    private fun dataTelephony(): TelephonyManager? {
+        val tm = context.getSystemService(TelephonyManager::class.java) ?: return null
+        return runCatching {
+            val id = SubscriptionManager.getDefaultDataSubscriptionId()
+            if (id == SubscriptionManager.INVALID_SUBSCRIPTION_ID) tm else tm.createForSubscriptionId(id)
+        }.getOrNull() ?: tm
     }
 
     /** Cellular signal level 0–4 (API 28+); null if unavailable. */
-    private fun cellularSignalLevel(): Int? = runCatching {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) return null
-        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+    private fun cellularSignalLevel(tm: TelephonyManager?): Int? = runCatching {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
         tm?.signalStrength?.level
     }.getOrNull()
 
@@ -133,6 +156,11 @@ class DynamicStateCollector @Inject constructor(
     }
 
     companion object {
+        internal fun wifiName(ssid: String?): String? = ssid?.removeSurrounding("\"")
+            ?.takeIf { it.isNotBlank() && it != WifiManager.UNKNOWN_SSID }
+
+        private fun String?.validAccessPoint(): String? = this?.takeIf { it.isNotBlank() && it != "02:00:00:00:00:00" }
+
         /** `"setupWizard"` while a configured kiosk waits for setup ([AndroidUserSetup.waitsNow]) and none runs. */
         fun kioskWaitsFor(lockTask: Boolean, waits: () -> Boolean): String? =
             "setupWizard".takeIf { !lockTask && runCatching(waits).getOrDefault(false) }
