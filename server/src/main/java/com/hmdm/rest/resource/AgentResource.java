@@ -582,6 +582,9 @@ public class AgentResource {
                 }
                 // Stored separately with its own age. Never expose unvalidated agent-supplied aliases.
                 ((ObjectNode) tel).remove("androidUsers");
+                if (tel.path("dynamic").isObject()) {
+                    ((ObjectNode) tel.path("dynamic")).remove("wifiLastObserved");
+                }
                 ((ObjectNode) tel).put("publicIp", clientIp(httpRequest));
             }
             dropLocationWhenNotTracked(device, tel);
@@ -601,7 +604,11 @@ public class AgentResource {
                 row.setAndroidUsersAt(receivedAt);
                 row.setAndroidUsersComplete(true);
             }
-            unlessRefused(deviceNumber, "state", () -> commandDAO.upsertState(row));
+            unlessRefused(deviceNumber, "state", () -> {
+                commandDAO.upsertState(row);
+                commandDAO.observeWifi(device.getId(), row.getTelemetry() == null ? null : tel,
+                        row.getLocationServicesEnabled(), receivedAt);
+            });
             // Mirror the Android version into the device row (infojson) so the device LIST — which
             // reads infojson->>'androidVersion', not the state table — shows it.
             if (androidRelease != null && !androidRelease.isEmpty()) {

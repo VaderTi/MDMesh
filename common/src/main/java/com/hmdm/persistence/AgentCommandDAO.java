@@ -6,6 +6,7 @@ package com.hmdm.persistence;
 
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.persistence.domain.AgentCommand;
 import com.hmdm.persistence.domain.DeviceEvent;
@@ -42,6 +43,7 @@ public class AgentCommandDAO {
     private final AgentDeviceMapper deviceMapper;
     private final DeviceStateMapper stateMapper;
     private final DeviceEventMapper eventMapper;
+    private final WifiTelemetryHistory wifiTelemetryHistory = new WifiTelemetryHistory();
 
     @Inject
     public AgentCommandDAO(AgentCommandMapper mapper, AgentDeviceMapper deviceMapper,
@@ -290,6 +292,14 @@ public class AgentCommandDAO {
                 stateMapper.pruneUserPermissions(state);
             }
         }
+    }
+
+    public void observeWifi(Integer deviceId, JsonNode telemetry, Boolean locationEnabled, long receivedAt) {
+        wifiTelemetryHistory.observe(deviceId, telemetry, locationEnabled, receivedAt);
+    }
+
+    public void addWifiObservation(Integer deviceId, JsonNode telemetry, Boolean locationEnabled, long now) {
+        wifiTelemetryHistory.decorate(deviceId, telemetry, locationEnabled, now);
     }
 
     public String userAppCounts(int deviceId) {

@@ -94,6 +94,18 @@ function duration(ms: number): string {
   return `${m}m`;
 }
 
+const WIFI_LAST_OBSERVED_MAX_AGE_MS = 15 * 60_000;
+
+function wifiLastObserved(value: unknown, now = Date.now()): string | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const ssid = typeof record.ssid === 'string' ? record.ssid : '';
+  const observedAt = record.observedAt;
+  if (!ssid.trim() || typeof observedAt !== 'number' || !Number.isSafeInteger(observedAt)
+      || observedAt <= 0 || observedAt > now || now - observedAt >= WIFI_LAST_OBSERVED_MAX_AGE_MS) return undefined;
+  return `${ssid} · ${fmtDateTime(observedAt)}`;
+}
+
 const CHARGING: Record<string, string> = { none: 'Not charging', ac: 'Charging (AC)', usb: 'Charging (USB)', wireless: 'Charging (wireless)' };
 
 const GROUPS: Array<{ title: string; rows: RowSpec[] }> = [
@@ -157,6 +169,7 @@ const GROUPS: Array<{ title: string; rows: RowSpec[] }> = [
     rows: [
       { label: 'Connection', keys: [['dynamic', 'networkType']], render: (s) => networkLabel(str(s.dynamic.networkType)) },
       { label: 'Wi-Fi network', keys: [['dynamic', 'wifiSsid'], ['dynamic', 'networkType']], render: (s) => str(s.dynamic.wifiSsid) },
+      { label: 'Last observed Wi-Fi', keys: [['dynamic', 'wifiLastObserved']], render: (s) => wifiLastObserved(s.dynamic.wifiLastObserved) },
       { label: 'Access point', keys: [['dynamic', 'wifiBssid']], render: (s) => str(s.dynamic.wifiBssid), mono: true },
       { label: 'Wi-Fi signal', keys: [['dynamic', 'wifiRssi']], render: (s) => (teleNum(s.dynamic.wifiRssi) != null ? `${s.dynamic.wifiRssi} dBm` : undefined) },
       { label: 'Link speed', keys: [['dynamic', 'wifiLinkSpeedMbps']], render: (s) => (teleNum(s.dynamic.wifiLinkSpeedMbps) != null ? `${s.dynamic.wifiLinkSpeedMbps} Mbps` : undefined) },
@@ -231,7 +244,7 @@ function raw(v: unknown): string {
   return String(v);
 }
 
-function telemetryGroups(t: TelemetrySnapshot, waitsForSetup?: boolean): Array<{ title: string; items: KeyValueItem[] }> {
+export function telemetryGroups(t: TelemetrySnapshot, waitsForSetup?: boolean): Array<{ title: string; items: KeyValueItem[] }> {
   const top = teleObj(t);
   const s: Snap = {
     hardware: teleObj(top.hardware),

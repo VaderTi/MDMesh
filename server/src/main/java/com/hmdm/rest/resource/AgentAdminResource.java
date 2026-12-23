@@ -1082,8 +1082,11 @@ public class AgentAdminResource {
         com.hmdm.persistence.domain.DeviceState s = commandDAO.getState(deviceId);
         String json = s == null ? null : s.getTelemetry();
         try {
-            return Response.OK(json == null ? null
-                    : new com.fasterxml.jackson.databind.ObjectMapper().readTree(json));
+            if (json == null) return Response.OK(null);
+            JsonNode telemetry = new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+            commandDAO.addWifiObservation(device.getWipedAt() == null ? device.getId() : null,
+                    telemetry, s.getLocationServicesEnabled(), System.currentTimeMillis());
+            return Response.OK(telemetry);
         } catch (Exception e) {
             return Response.OK(null);
         }

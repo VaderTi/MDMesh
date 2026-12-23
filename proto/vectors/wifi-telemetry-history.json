@@ -1,0 +1,17 @@
+{
+  "online": {
+    "networkType": "wifi",
+    "wifiSsid": "Office",
+    "cellularOperator": "Orange"
+  },
+  "background": {
+    "networkType": "wifi",
+    "cellularOperator": "Orange"
+  },
+  "observedAt": 1800000000000,
+  "now": 1800000060000,
+  "history": {
+    "ssid": "Office",
+    "observedAt": 1800000000000
+  }
+}

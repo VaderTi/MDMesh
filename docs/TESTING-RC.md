@@ -64,6 +64,10 @@ privately, as [SECURITY.md](../SECURITY.md#reporting) says.
    a reboot.
 4. Leaving the kiosk.
 5. A Library app push.
+6. On a device with regular Wi-Fi telemetry, verify that the console's `wifiLastObserved` appears only after a live
+   `wifiSsid` observation, expires within 15 minutes, and is omitted when the device reports that Wi-Fi or Location
+   services are off. Confirm the current Wi-Fi name remains unavailable when Android redacts it and the operator
+   stays visible. Check that the device's coordinate reporting mode stays as configured.
 
 The testing issue adds the checks for particular devices. Copy this into your report there:
 

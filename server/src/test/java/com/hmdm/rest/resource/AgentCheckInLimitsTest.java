@@ -916,6 +916,36 @@ public class AgentCheckInLimitsTest {
     }
 
     @Test
+    public void backgroundWifiReportKeepsOnlyServerObservedHistoryOutsideStoredTelemetry() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        JsonNode vector = json.readTree(new java.io.File("../proto/vectors/wifi-telemetry-history.json"));
+        AgentCheckInRequest req = new AgentCheckInRequest();
+        AgentDeviceState state = new AgentDeviceState();
+        state.setLocationServicesEnabled(true);
+        req.setState(state);
+        req.setTelemetry(json.createObjectNode().set("dynamic", vector.path("online").deepCopy()));
+        checkin(req);
+
+        ObjectNode background = vector.path("background").deepCopy();
+        background.putObject("wifiLastObserved").put("ssid", "Spoofed");
+        req.setTelemetry(json.createObjectNode().set("dynamic", background));
+        checkin(req);
+
+        JsonNode stored = json.readTree(commands.state.getTelemetry());
+        assertFalse(stored.path("dynamic").has("wifiLastObserved"));
+        assertFalse(stored.path("dynamic").has("wifiSsid"));
+        commands.addWifiObservation(50, stored, true, System.currentTimeMillis());
+        assertEquals("Office", stored.path("dynamic").path("wifiLastObserved").path("ssid").asText());
+        assertEquals("Orange", stored.path("dynamic").path("cellularOperator").asText());
+
+        state.setLocationServicesEnabled(false);
+        checkin(req);
+        JsonNode afterLocationOff = json.readTree(commands.state.getTelemetry());
+        commands.addWifiObservation(50, afterLocationOff, true, System.currentTimeMillis());
+        assertFalse(afterLocationOff.path("dynamic").has("wifiLastObserved"));
+    }
+
+    @Test
     public void userDeliveryRequiresTheCurrentReportAndBindsTheSerialAndTime() throws Exception {
         ObjectMapper json = new ObjectMapper();
         ObjectNode vector = (ObjectNode) json.readTree(new java.io.File("../proto/vectors/android-users.json"));

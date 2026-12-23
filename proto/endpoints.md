@@ -97,6 +97,14 @@ values mean unknown. These observations never authorize storing coordinates. The
 assigned configuration and device choices before generating `config.apply`. The existing
 `policies.locationServices` and `location.mode` fields carry the result.
 
+The console device telemetry response may include `dynamic.wifiLastObserved` (`ssid` and Unix-millisecond
+`observedAt`) as a presentation field. The server derives it only from an already received regular
+`dynamic.wifiSsid` observation, keeps the historical cache in process memory for at most 15 minutes, and never writes
+it to disk. It is scoped to the latest default Wi-Fi telemetry and is omitted when the device stops reporting
+Wi-Fi or stops reporting that Android Location services are on. This does not change the agent check-in contract,
+coordinate reporting, or imply that two observations came from the same access point. The server continues
+persisting the latest telemetry as before. The memory cache is local to each server process and lost on restart.
+
 Authenticated by `Authorization: Bearer <deviceSecret>` (the secret from `/enroll`); the
 server verifies it against the stored hash for `deviceId` **before any state change** and
 rejects mismatches with `error.agent.unauthorized` (a body without `deviceId` gets `error.agent.device.unknown`). Posts the current capability matrix +
