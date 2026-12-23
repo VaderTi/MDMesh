@@ -427,11 +427,7 @@ class InstallManager @Inject constructor(
             context.packageManager.getPackageInfo(packageName, PackageManager.MATCH_UNINSTALLED_PACKAGES)
         val flags = info.applicationInfo?.flags
         if (flags != null && flags and ApplicationInfo.FLAG_INSTALLED == 0) return@runCatching null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.longVersionCode
-        } else {
-            info.versionCode.toLong()
-        }
+        info.longVersionCode
     }.getOrNull()
 
     /** Starts [packageName]'s launcher activity, if it has one; best effort. */

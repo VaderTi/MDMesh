@@ -3,6 +3,7 @@ package com.mdmesh.core.telemetry
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import com.mdmesh.proto.IdentityInfo
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -20,27 +21,28 @@ class IdentityCollector @Inject constructor(
     fun collect(): IdentityInfo {
         phonePermission.ensure()
         val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-        val slots = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            runCatching { tm?.phoneCount ?: 1 }.getOrDefault(1)
-        } else 1
         val imei = mutableListOf<String>()
         val phones = mutableListOf<String>()
         if (tm != null) {
+            val slots = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) tm.activeModemCount
+                else @Suppress("DEPRECATION") tm.phoneCount
+            }.getOrDefault(1)
             for (i in 0 until slots) {
-                runCatching {
-                    val id = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        tm.getImei(i)
-                    } else {
-                        @Suppress("DEPRECATION") tm.deviceId
-                    }
-                    if (!id.isNullOrBlank()) imei.add(id)
-                }
+                runCatching { tm.getImei(i) }.getOrNull()?.takeIf { it.isNotBlank() }?.let(imei::add)
             }
-            runCatching { tm.line1Number }.getOrNull()?.takeIf { it.isNotBlank() }?.let { phones.add(it) }
+            val number = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.getSystemService(SubscriptionManager::class.java)
+                        ?.getPhoneNumber(SubscriptionManager.DEFAULT_SUBSCRIPTION_ID)
+                } else {
+                    @Suppress("DEPRECATION")
+                    tm.line1Number
+                }
+            }.getOrNull()
+            if (!number.isNullOrBlank()) phones.add(number)
         }
-        val serial = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Build.getSerial() else @Suppress("DEPRECATION") Build.SERIAL
-        }.getOrNull()?.takeIf { it.isNotBlank() && it != Build.UNKNOWN }
+        val serial = runCatching { Build.getSerial() }.getOrNull()?.takeIf { it.isNotBlank() && it != Build.UNKNOWN }
         return IdentityInfo(
             serial = serial,
             imei = imei.distinct(),

@@ -97,7 +97,8 @@ class ExitPinDialog private constructor(
     private fun submit(onSubmit: (entered: String, dialog: ExitPinDialog) -> Unit) {
         // An empty field is never a try: after a wrong PIN the field is cleared and the dialog stays open, so a second
         // tap on Exit (or Done, then Exit) would otherwise use up tries without anything being typed.
-        if (!settled && isSubmittable(field.text)) onSubmit(field.text.toString(), this)
+        val entered = field.text?.toString() ?: return
+        if (!settled && isSubmittable(entered)) onSubmit(entered, this)
     }
 
     private fun wire(onSubmit: (entered: String, dialog: ExitPinDialog) -> Unit) {

@@ -12,6 +12,7 @@ import com.mdmesh.agent.ui.IconSize
 import com.mdmesh.agent.ui.KioskExit
 import com.mdmesh.agent.ui.KioskPalette
 import com.mdmesh.agent.ui.KioskScreen
+import com.mdmesh.agent.ui.StatusCopy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -64,6 +65,19 @@ class SemanticsTest {
         for (hidden in listOf(R.id.status_device_id, R.id.status_server, R.id.status_version)) {
             assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, root.findViewById<View>(hidden).importantForAccessibility)
         }
+    }
+
+    @Test
+    @Config(sdk = [28, 35])
+    fun `only the copied button announces feedback`() {
+        val state = s.statusState(configured = true, copied = StatusCopy.Target.DEVICE_ID)
+        val root = s.status(s.kiosk, state).window.decorView
+        val device = root.findViewById<View>(R.id.status_copy_device_id)
+        val server = root.findViewById<View>(R.id.status_copy_server)
+        assertEquals(str(R.string.status_copied), device.contentDescription)
+        assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, device.accessibilityLiveRegion)
+        assertEquals(str(R.string.status_copy_server), server.contentDescription)
+        assertEquals(View.ACCESSIBILITY_LIVE_REGION_NONE, server.accessibilityLiveRegion)
     }
 
     @Test fun `the kiosk title reads with its state, and a state change is announced`() {

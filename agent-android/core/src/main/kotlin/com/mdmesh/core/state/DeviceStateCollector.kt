@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.location.LocationManager
-import android.provider.Settings
 import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
@@ -55,14 +54,9 @@ class DeviceStateCollector @Inject constructor(
     }.getOrNull()
 
     companion object {
-        /** Reads the real system switch, with the pre-API-28 secure setting fallback. */
+        /** Reads the real system switch when Android exposes the location service. */
         fun locationServicesEnabled(context: Context): Boolean? = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                context.getSystemService(LocationManager::class.java).isLocationEnabled
-            } else {
-                Settings.Secure.getInt(context.contentResolver, Settings.Secure.LOCATION_MODE) !=
-                    Settings.Secure.LOCATION_MODE_OFF
-            }
+            context.getSystemService(LocationManager::class.java)?.isLocationEnabled
         }.getOrNull()
 
         /** Pure: percent from raw level/scale, or -1 when scale is unknown. */

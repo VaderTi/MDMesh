@@ -39,7 +39,10 @@ class EssentialPackages(context: Context) {
         add("a keyboard", system(pm.queryIntentServices(Intent(INPUT_METHOD), MATCH_ALL)))
         add("Settings", activities(Intent(Settings.ACTION_SETTINGS)))
         add("provisioning", PROVISIONING.flatMap { activities(Intent(it)) })
-        add("the package installer", activities(Intent(Intent.ACTION_INSTALL_PACKAGE).setDataAndType(APK, APK_TYPE)))
+        // Query activities that handle APK installation, including the installer on Android 9.
+        @Suppress("DEPRECATION")
+        val installer = Intent(Intent.ACTION_INSTALL_PACKAGE).setDataAndType(APK, APK_TYPE)
+        add("the package installer", activities(installer))
         add("the permission controller", activities(Intent(REQUEST_PERMISSIONS)))
         val verify = Intent(Intent.ACTION_PACKAGE_NEEDS_VERIFICATION).setType(APK_TYPE)
         add("the package verifier", system(pm.queryBroadcastReceivers(verify, MATCH_ALL)))
@@ -100,7 +103,7 @@ class EssentialPackages(context: Context) {
 
         /** QR and NFC provisioning, and the Android 13+ role holder that may run it instead. */
         val PROVISIONING = listOf(
-            DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
+            @Suppress("DEPRECATION") DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE, // Android 9–11 handlers.
             "android.app.action.PROVISION_MANAGED_DEVICE_FROM_TRUSTED_SOURCE",
             "android.app.action.ROLE_HOLDER_PROVISION_MANAGED_DEVICE_FROM_TRUSTED_SOURCE",
         )

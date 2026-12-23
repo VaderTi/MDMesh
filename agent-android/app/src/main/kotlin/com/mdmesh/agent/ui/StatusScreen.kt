@@ -183,8 +183,9 @@ class StatusScreen(
         button.setImageResource(if (copied) R.drawable.ic_v2_check else R.drawable.ic_v2_copy)
         val tint = if (copied) R.color.mdm_ok_ink else R.color.mdm_control_border
         button.imageTintList = ColorStateList.valueOf(color(tint))
+        button.accessibilityLiveRegion =
+            if (copied) View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
         button.contentDescription = activity.getString(if (copied) R.string.status_copied else label)
-        if (copied) button.announceForAccessibility(activity.getString(R.string.status_copied))
     }
 
     private fun color(id: Int): Int = ContextCompat.getColor(activity, id)
