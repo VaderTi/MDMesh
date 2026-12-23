@@ -1,52 +1,45 @@
-# Resolve the release-version reference and verify upstream main without changing the checkout.
-function Get-UpstreamReleaseVersion {
+# Select the next agent APK version from the filenames in the locked output directory.
+function Get-NextAgentReleaseVersion {
     param(
-        [Parameter(Mandatory = $true)][string]$Checkout,
-        [Parameter(Mandatory = $true)][string]$UpstreamRepository
+        [string[]]$ApkNames = @(),
+        [string]$BaseVersion,
+        [ValidateRange(1, 99)][int]$BuildNumber
     )
-    # A non-ancestor or a missing local object is an expected git exit status here.
-    $PSNativeCommandUseErrorActionPreference = $false
 
-    $oldPrompt = [Environment]::GetEnvironmentVariable('GIT_TERMINAL_PROMPT', 'Process')
-    try {
-        $env:GIT_TERMINAL_PROMPT = '0'
-        $refs = @(& git ls-remote --tags --heads -- $UpstreamRepository 2>&1)
-        if ($LASTEXITCODE -ne 0) {
-            throw "Cannot read upstream main and tags from $UpstreamRepository. Check network access and try again."
-        }
-    } finally {
-        [Environment]::SetEnvironmentVariable('GIT_TERMINAL_PROMPT', $oldPrompt, 'Process')
-    }
-
-    $tags = @{}
-    $upstreamMain = $null
-    foreach ($line in $refs) {
-        if ("$line" -match '^([0-9a-fA-F]{40,64})\s+refs/heads/main$') {
-            $upstreamMain = $Matches[1]
+    $latest = $null
+    foreach ($name in $ApkNames) {
+        if ($name -notmatch '^agent-((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]?)\.(?:0|[1-9][0-9]?))-custom\.([1-9][0-9]?)\.apk$') {
             continue
         }
-        if ("$line" -notmatch '^([0-9a-fA-F]{40,64})\s+refs/tags/(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))(\^\{\})?$') { continue }
-        $hash, $name, $peeled = $Matches[1], $Matches[2], $Matches[6]
-        try { $version = [version]($name.Substring(1)) }
-        catch { throw "Unsupported upstream version: $name" }
-        if (-not $tags.ContainsKey($name)) {
-            $tags[$name] = [pscustomobject]@{ Tag = $name; Version = $version; Hash = $hash; Peeled = $false }
+        $candidate = $null
+        if ([version]::TryParse("$($Matches[1]).$($Matches[2])", [ref]$candidate) -and
+            ($null -eq $latest -or $candidate -gt $latest)) {
+            $latest = $candidate
         }
-        if ($peeled) { $tags[$name].Hash = $hash; $tags[$name].Peeled = $true }
     }
-    $ordered = @($tags.Values | Sort-Object -Property Version -Descending)
-    if ($ordered.Count -eq 0) { throw 'The upstream repository has no stable vMAJOR.MINOR.PATCH tags.' }
-    if (-not $upstreamMain) { throw 'The upstream repository has no refs/heads/main branch.' }
-    & git -C $Checkout cat-file -e "${upstreamMain}^{commit}" 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        throw 'The current upstream main commit is not available locally. Fetch upstream main and integrate it into this checkout before building.'
+
+    $base = $null
+    if ($PSBoundParameters.ContainsKey('BaseVersion')) {
+        if ($BaseVersion -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$' -or
+            -not [version]::TryParse($BaseVersion, [ref]$base)) {
+            throw 'BaseVersion must be MAJOR.MINOR.PATCH with MINOR and PATCH at most 99.'
+        }
+    } elseif ($null -ne $latest) {
+        $base = [version]$latest.ToString(3)
+    } else {
+        throw 'No agent release APKs found. Specify -BaseVersion MAJOR.MINOR.PATCH for the first build.'
     }
-    & git -C $Checkout merge-base --is-ancestor $upstreamMain HEAD 2>$null
-    if ($LASTEXITCODE -eq 1) {
-        throw 'This checkout does not include the current upstream main commit. Integrate upstream main before building.'
+
+    $latestBase = if ($null -ne $latest) { [version]$latest.ToString(3) } else { $null }
+    if ($null -ne $latestBase -and $base -lt $latestBase) {
+        throw "BaseVersion must be at least $latestBase, the greatest existing base version."
     }
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot compare upstream main with the current checkout.' }
-    $selected = $ordered[0]
-    $selected | Add-Member -NotePropertyName MainCommit -NotePropertyValue $upstreamMain
-    return $selected
+    $max = if ($base -eq $latestBase) { $latest.Revision } else { 0 }
+    $number = if ($PSBoundParameters.ContainsKey('BuildNumber')) { $BuildNumber } else { $max + 1 }
+    if ($number -le $max) { throw "BuildNumber must exceed $max for agent version $base." }
+    if ($number -gt 99) { throw "Build numbers for $base are exhausted. Specify a newer -BaseVersion." }
+
+    $versionCode = (([long]$base.Major * 10000) + ($base.Minor * 100) + $base.Build) * 100 + $number
+    if ($versionCode -gt 2100000000) { throw 'Calculated versionCode exceeds the Android limit.' }
+    [pscustomobject]@{ VersionName = "${base}-custom.$number"; VersionCode = $versionCode }
 }

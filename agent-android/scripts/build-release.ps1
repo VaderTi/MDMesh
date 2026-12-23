@@ -6,8 +6,7 @@ param(
     [string]$AndroidSdk = 'C:\MDM\android-sdk',
     [string]$Keystore = 'C:\MDM\keys\mdmesh-release.jks',
     [string]$KeyAlias = 'mdmesh-agent',
-    [Alias('Repo')]
-    [string]$UpstreamRepository = 'https://github.com/MDMesh-app/MDMesh.git'
+    [string]$BaseVersion
 )
 $ErrorActionPreference = 'Stop'
 
@@ -26,14 +25,6 @@ if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) { throw "Signing key
 
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 . (Join-Path $PSScriptRoot 'release-version.ps1')
-$upstreamRelease = Get-UpstreamReleaseVersion -Checkout $repo -UpstreamRepository $UpstreamRepository
-$tag = $upstreamRelease.Tag
-$major = [long]$upstreamRelease.Version.Major
-$minor = [long]$upstreamRelease.Version.Minor
-$patch = [long]$upstreamRelease.Version.Build
-if ($minor -gt 99 -or $patch -gt 99 -or $major -gt 2147) {
-    throw 'Release version is outside the supported numeric range.'
-}
 if (-not (Test-Path -LiteralPath $OutputDirectory)) { New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null }
 $outputPath = (Resolve-Path -LiteralPath $OutputDirectory).Path
 # Keep a persistent lock file; deleting it would allow a second process to lock a different file.
@@ -49,28 +40,19 @@ try {
             [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
     } catch { throw "Another release build may be using this checkout: $($_.Exception.Message)" }
     try {
-if (-not $PSBoundParameters.ContainsKey('BuildNumber')) {
-    $pattern = '^agent-' + [regex]::Escape("$major.$minor.$patch") + '-custom\.([1-9][0-9]?)\.apk$'
-    $numbers = @(Get-ChildItem -LiteralPath $outputPath -File | ForEach-Object {
-        if ($_.Name -match $pattern) { [int]$Matches[1] }
-    })
-    $nextNumber = if ($numbers.Count -eq 0) { 1 } else { ($numbers | Measure-Object -Maximum).Maximum + 1 }
-    if ($nextNumber -gt 99) { throw 'Build number exceeds 99 for this MDMesh version.' }
-    $BuildNumber = $nextNumber
-}
-if ($BuildNumber -gt 99) { throw 'Build number exceeds 99 for this MDMesh version.' }
-$versionCode = ($major * 10000 + $minor * 100 + $patch) * 100 + $BuildNumber
-if ($versionCode -gt 2100000000) { throw 'Calculated versionCode exceeds the Android limit.' }
-$versionName = "$major.$minor.$patch-custom.$BuildNumber"
+$versionArguments = @{ ApkNames = @(Get-ChildItem -LiteralPath $outputPath -File -Name -Filter '*.apk') }
+if ($PSBoundParameters.ContainsKey('BaseVersion')) { $versionArguments.BaseVersion = $BaseVersion }
+if ($PSBoundParameters.ContainsKey('BuildNumber')) { $versionArguments.BuildNumber = $BuildNumber }
+$releaseVersion = Get-NextAgentReleaseVersion @versionArguments
+$versionCode = $releaseVersion.VersionCode
+$versionName = $releaseVersion.VersionName
 $targetApk = Join-Path $outputPath "agent-$versionName.apk"
 if (Test-Path -LiteralPath $targetApk) { throw "Release APK already exists: $targetApk" }
 $commit = & git -C $repo rev-parse --short HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read the current Git commit.' }
 $changes = & git -C $repo status --porcelain
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read the Git working tree status.' }
-Write-Host "Upstream main: $($upstreamRelease.MainCommit); latest stable tag (version reference): $tag"
 Write-Host "Checkout commit: $commit; version: $versionName; versionCode: $versionCode"
-Write-Warning 'The release tag is a version reference; this APK is built from the current checkout, not from that tag.'
 if ($changes) { Write-Warning 'Working tree has uncommitted changes. Record them before distributing this build.' }
 Write-Warning 'Ensure versionCode is greater than every previously deployed build signed with this key.'
 
