@@ -9,9 +9,17 @@ import com.google.common.net.InetAddresses;
 import org.ini4j.Ini;
 import org.ini4j.Profile;
 
+import javax.crypto.KeyAgreement;
 import java.io.IOException;
 import java.io.StringReader;
+import java.math.BigInteger;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.spec.NamedParameterSpec;
+import java.security.spec.XECPrivateKeySpec;
+import java.security.spec.XECPublicKeySpec;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
@@ -26,16 +34,19 @@ public final class WireGuardConfig {
     private final String content;
     private final List<String> endpoints;
     private final List<String> addresses;
+    private final String devicePublicKey;
 
-    private WireGuardConfig(String content, List<String> endpoints, List<String> addresses) {
+    private WireGuardConfig(String content, List<String> endpoints, List<String> addresses, String devicePublicKey) {
         this.content = content;
         this.endpoints = endpoints;
         this.addresses = addresses;
+        this.devicePublicKey = devicePublicKey;
     }
 
     public String content() { return content; }
     public List<String> endpoints() { return endpoints; }
     public List<String> addresses() { return addresses; }
+    public String devicePublicKey() { return devicePublicKey; }
 
     public static WireGuardConfig parse(String text) {
         require(text != null && !text.isBlank() && text.length() <= 16_384, "invalidConfig");
@@ -60,7 +71,8 @@ public final class WireGuardConfig {
 
         Profile.Section iface = ini.get("interface");
         fields(iface, INTERFACE_KEYS);
-        StringBuilder config = new StringBuilder("[Interface]\nPrivateKey = ").append(key(iface, "privatekey", true));
+        String privateKey = key(iface, "privatekey", true);
+        StringBuilder config = new StringBuilder("[Interface]\nPrivateKey = ").append(privateKey);
         List<String> addresses = networks(list(iface, "address"), true);
         append(config, "Address", String.join(", ", addresses));
         if (iface.containsKey("dns")) {
@@ -94,7 +106,24 @@ public final class WireGuardConfig {
         }
         config.append('\n');
         require(config.length() <= 16_384, "invalidConfig");
-        return new WireGuardConfig(config.toString(), List.copyOf(endpoints), List.copyOf(addresses));
+        return new WireGuardConfig(config.toString(), List.copyOf(endpoints), List.copyOf(addresses), publicKey(privateKey));
+    }
+
+    private static String publicKey(String privateKey) {
+        byte[] scalar = Base64.getDecoder().decode(privateKey);
+        try {
+            NamedParameterSpec curve = NamedParameterSpec.X25519;
+            KeyFactory factory = KeyFactory.getInstance("X25519");
+            KeyAgreement agreement = KeyAgreement.getInstance("X25519");
+            agreement.init(factory.generatePrivate(new XECPrivateKeySpec(curve, scalar)));
+            // X25519 with the standard base point produces the WireGuard public key bytes.
+            agreement.doPhase(factory.generatePublic(new XECPublicKeySpec(curve, BigInteger.valueOf(9))), true);
+            return Base64.getEncoder().encodeToString(agreement.generateSecret());
+        } catch (GeneralSecurityException ex) {
+            throw new WireGuardProblem("publicKeyUnavailable");
+        } finally {
+            Arrays.fill(scalar, (byte) 0);
+        }
     }
 
     private static void fields(Profile.Section section, Set<String> accepted) {

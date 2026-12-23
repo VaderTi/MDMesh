@@ -3739,4 +3739,8 @@
             DROP TABLE wg_profiles;
         </rollback>
     </changeSet>
+    <changeSet id="26.12.23-wireguard-device-public-key" author="mdmesh" context="common">
+        <sql>ALTER TABLE wg_profiles ADD COLUMN devicePublicKey VARCHAR(44);</sql>
+        <rollback>ALTER TABLE wg_profiles DROP COLUMN devicePublicKey;</rollback>
+    </changeSet>
 </databaseChangeLog>

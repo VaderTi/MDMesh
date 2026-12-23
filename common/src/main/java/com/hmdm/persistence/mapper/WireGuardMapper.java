@@ -23,6 +23,7 @@ public interface WireGuardMapper {
         private String name;
         private String endpoints;
         private String addresses;
+        private String devicePublicKey;
         private boolean defaultLocked;
         @ToString.Exclude
         @JsonIgnore
@@ -49,10 +50,12 @@ public interface WireGuardMapper {
         private String commandStatus;
     }
 
-    @Select("SELECT id, customerId, name, endpoints, addresses, defaultLocked FROM wg_profiles WHERE customerId = #{customer} ORDER BY name, id")
+    @Select("SELECT id, customerId, name, endpoints, addresses, devicePublicKey, defaultLocked " +
+            "FROM wg_profiles WHERE customerId = #{customer} ORDER BY name, id")
     List<Profile> profiles(int customer);
 
-    @Select("SELECT id, customerId, name, endpoints, addresses, defaultLocked FROM wg_profiles WHERE customerId = #{customer} AND id = #{id}")
+    @Select("SELECT id, customerId, name, endpoints, addresses, devicePublicKey, defaultLocked " +
+            "FROM wg_profiles WHERE customerId = #{customer} AND id = #{id}")
     Profile profileSummary(@Param("customer") int customer, @Param("id") String id);
 
     @Select("SELECT * FROM wg_profiles WHERE customerId = #{customer} AND id = #{id}")
@@ -61,11 +64,12 @@ public interface WireGuardMapper {
     @Select("SELECT * FROM wg_profiles WHERE customerId = #{customer} AND id = #{id} FOR UPDATE")
     Profile lockProfile(@Param("customer") int customer, @Param("id") String id);
 
-    @Insert("INSERT INTO wg_profiles (id, customerId, name, endpoints, addresses, defaultLocked, ciphertext) " +
-            "VALUES (#{id}, #{customerId}, #{name}, #{endpoints}, #{addresses}, #{defaultLocked}, #{ciphertext})")
+    @Insert("INSERT INTO wg_profiles (id, customerId, name, endpoints, addresses, devicePublicKey, defaultLocked, ciphertext) " +
+            "VALUES (#{id}, #{customerId}, #{name}, #{endpoints}, #{addresses}, #{devicePublicKey}, #{defaultLocked}, #{ciphertext})")
     void insertProfile(Profile profile);
 
     @Update("UPDATE wg_profiles SET name = #{name}, endpoints = #{endpoints}, addresses = #{addresses}, " +
+            "devicePublicKey = #{devicePublicKey,jdbcType=VARCHAR}, " +
             "defaultLocked = #{defaultLocked}, ciphertext = COALESCE(#{ciphertext,jdbcType=VARCHAR}, ciphertext) " +
             "WHERE customerId = #{customerId} AND id = #{id}")
     int updateProfile(Profile profile);

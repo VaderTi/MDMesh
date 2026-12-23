@@ -1,7 +1,9 @@
-import { screen, within } from '@testing-library/react';
-import { expect, it } from 'vitest';
-import { renderInConsole, ROLES, stubApi } from '../test/console';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { webcrypto } from 'node:crypto';
+import { expect, it, vi } from 'vitest';
+import { renderInConsole, ROLES, settled, stubApi } from '../test/console';
 import { WireGuardTunnels } from './WireGuardPage';
+import { WireGuardProfileEditor } from './WireGuardProfileEditor';
 
 it('keeps Down and Remove disabled until a locked tunnel is unlocked', async () => {
   stubApi((url) => {
@@ -19,4 +21,117 @@ it('keeps Down and Remove disabled until a locked tunnel is unlocked', async () 
   expect((table.getByRole('button', { name: 'Down' }) as HTMLButtonElement).disabled).toBe(true);
   expect((table.getByRole('button', { name: 'Remove' }) as HTMLButtonElement).disabled).toBe(true);
   expect((table.getByRole('button', { name: 'Unlock' }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('copies a MikroTik peer command with the device public key and host routes', async () => {
+  const clipboard = vi.fn().mockResolvedValue(undefined);
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: clipboard } });
+  try {
+    const publicKey = 'AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=';
+    stubApi((url) => {
+      if (url.includes('/wireguard/tunnels')) return [];
+      if (url.includes('/wireguard/profiles')) return [{
+        id: 'one', name: 'Office', addresses: '10.77.0.2/24, fd66::2/64',
+        endpoints: 'vpn.example.test:51820', defaultLocked: false, devicePublicKey: publicKey,
+      }];
+      if (url.includes('/devices/search')) return { devices: { items: [], totalItemsCount: 0 } };
+      if (url.includes('/groups/search')) return [];
+      return null;
+    });
+    renderInConsole(<WireGuardTunnels />, { user: ROLES.admin });
+    const expected = '/interface/wireguard/peers add interface="YOUR_WIREGUARD_INTERFACE" '
+      + `public-key="${publicKey}" allowed-address=10.77.0.2/32,fd66::2/128`;
+    const button = await screen.findByRole('button', { name: 'Copy MikroTik command' });
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'MikroTik peer command' }).value).toBe(expected);
+    fireEvent.click(button);
+    expect(clipboard).toHaveBeenCalledWith(expected);
+    await screen.findByRole('button', { name: 'Copied' });
+    await settled();
+  } finally {
+    if (original) Object.defineProperty(navigator, 'clipboard', original);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});
+
+it('generates device keys, saves the server peer configuration and applies it to the selected device', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  try {
+    let configuration: string | undefined;
+    let applyRequest: unknown;
+    stubApi((url, init) => {
+      if (url.endsWith('/wireguard/profiles') && init?.method === 'POST') {
+        configuration = JSON.parse(String(init.body)).configContent;
+        return { id: 'profile' };
+      }
+      if (url.endsWith('/wireguard/devices/Phone-01/apply') && init?.method === 'POST') {
+        applyRequest = JSON.parse(String(init.body));
+        return { commandId: 7 };
+      }
+      return null;
+    });
+    const saved = vi.fn();
+    renderInConsole(<WireGuardProfileEditor onSaved={saved} onCancel={() => {}} />, { user: ROLES.admin });
+    const enter = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate device keys' }));
+    const publicKey = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Device public key' });
+    const privateKey = screen.getByLabelText<HTMLInputElement>('Device private key');
+    expect(publicKey.value).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+    expect(privateKey.value).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+    expect(privateKey.type).toBe('password');
+    enter('Profile name', 'Office');
+    enter('Device tunnel addresses (CIDR)', '10.77.0.2/32');
+    enter('Device UDP listen port (optional)', '50123');
+    enter('Server hostname or IP address', '2001:db8::1');
+    enter('Server UDP port', '51820');
+    enter('Server public key', 'AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=');
+    enter('Allowed IP addresses and CIDR ranges', '10.77.0.0/24');
+    enter('Device number for apply (optional)', 'Phone-01');
+    fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+    expect(applyRequest).toEqual({ profileId: 'profile', autoStart: true, rollbackTimeoutSec: 30 });
+    expect(configuration).toContain('Endpoint = [2001:db8::1]:51820');
+    expect(configuration).toContain('ListenPort = 50123');
+    expect(configuration).toContain('AllowedIPs = 10.77.0.0/24');
+    expect(configuration).toContain('PublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=');
+    expect(configuration).toContain(`PrivateKey = ${privateKey.value}`);
+    expect(configuration).not.toContain(publicKey.value);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(['', 'PrivateKey = placeholder\r\n'])('inserts a generated private key into an imported template (%j)', async (keyLine) => {
+  vi.stubGlobal('crypto', webcrypto);
+  try {
+    let configuration: string | undefined;
+    stubApi((url, init) => {
+      if (url.endsWith('/wireguard/profiles') && init?.method === 'POST') {
+        configuration = JSON.parse(String(init.body)).configContent;
+        return { id: 'template-profile' };
+      }
+      return null;
+    });
+    const saved = vi.fn();
+    renderInConsole(<WireGuardProfileEditor onSaved={saved} onCancel={() => {}} />, { user: ROLES.admin });
+    fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: 'Template' } });
+    fireEvent.change(screen.getByLabelText('Configuration format'), { target: { value: 'raw' } });
+    const template = [
+      '[Interface]', 'ListenPort = 51820', 'Address = 10.77.0.2/32', 'DNS = 9.9.9.9', 'MTU = 1420', '',
+      '[Peer]', 'PublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=',
+      'AllowedIPs = 10.77.0.0/24', 'Endpoint = vpn.example.test:12500', 'PersistentKeepalive = 25',
+    ].join('\r\n');
+    const supplied = template.replace('Address =', `${keyLine}Address =`);
+    const file = new File([supplied], 'template.conf', { type: 'text/plain' });
+    fireEvent.change(screen.getByLabelText('Import .conf'), { target: { files: [file] } });
+    const editor = screen.getByLabelText<HTMLTextAreaElement>('WireGuard configuration');
+    await waitFor(() => expect(editor.value).toContain('PersistentKeepalive = 25'));
+    expect(editor.value).not.toContain('placeholder');
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+    expect(configuration).toMatch(/^PrivateKey = [A-Za-z0-9+/]{43}=$/m);
+    expect(configuration?.replace(/^PrivateKey = [^\r\n]+\r\n/m, '')).toBe(template);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

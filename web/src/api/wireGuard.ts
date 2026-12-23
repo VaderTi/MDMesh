@@ -10,6 +10,7 @@ export interface WireGuardProfile {
   name: string;
   endpoints: string;
   addresses: string;
+  devicePublicKey?: string | null;
   defaultLocked: boolean;
 }
 
@@ -65,5 +66,6 @@ export function wireGuardError(error: unknown, t: WireGuardText): string {
   const code = key.replace(/^error\.wireguard\./, '');
   if (errors.has(code)) return t(`error_${code}` as WireGuardTextKey);
   if (code === 'enrollment_changed') return t('error_enrollment_changed');
+  if (code === 'publicKeyUnavailable') return t('error_publicKeyUnavailable');
   return typeof error === 'string' ? t('unknownError') : apiErrorText(error);
 }

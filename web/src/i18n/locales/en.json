@@ -1882,6 +1882,9 @@
   "wireguard.allDevices": {
     "defaultMessage": "All devices"
   },
+  "wireguard.allowedAddresses": {
+    "defaultMessage": "Allowed IP addresses and CIDR ranges"
+  },
   "wireguard.alreadyUnlocked": {
     "defaultMessage": "The tunnel is already unlocked."
   },
@@ -1894,8 +1897,14 @@
   "wireguard.apply": {
     "defaultMessage": "Apply"
   },
+  "wireguard.applyDeviceNumber": {
+    "defaultMessage": "Device number for apply (optional)"
+  },
   "wireguard.applyQueued": {
     "defaultMessage": "Apply queued."
+  },
+  "wireguard.applyQueuedDevice": {
+    "defaultMessage": "Apply queued for {device}."
   },
   "wireguard.assignTitle": {
     "defaultMessage": "Assign a profile"
@@ -1942,14 +1951,32 @@
   "wireguard.conflict": {
     "defaultMessage": "Stop the other active tunnel or explicitly unlock it before applying this profile."
   },
+  "wireguard.copyMikroTikCommand": {
+    "defaultMessage": "Copy MikroTik command"
+  },
   "wireguard.delete": {
     "defaultMessage": "Delete"
   },
   "wireguard.device": {
     "defaultMessage": "Device"
   },
+  "wireguard.deviceAddresses": {
+    "defaultMessage": "Device tunnel addresses (CIDR)"
+  },
   "wireguard.deviceNumber": {
     "defaultMessage": "Device number"
+  },
+  "wireguard.devicePort": {
+    "defaultMessage": "Device UDP listen port (optional)"
+  },
+  "wireguard.devicePrivateKey": {
+    "defaultMessage": "Device private key"
+  },
+  "wireguard.devicePublicKey": {
+    "defaultMessage": "Device public key"
+  },
+  "wireguard.devicePublicKeyHelp": {
+    "defaultMessage": "Add this public key to the device peer on your WireGuard server."
   },
   "wireguard.down": {
     "defaultMessage": "Down"
@@ -2044,6 +2071,9 @@
   "wireguard.error_profileUnavailable": {
     "defaultMessage": "The profile is unavailable."
   },
+  "wireguard.error_publicKeyUnavailable": {
+    "defaultMessage": "The server could not derive the device public key."
+  },
   "wireguard.error_rollback_backend_error": {
     "defaultMessage": "VPN activation failed. The agent restored the previous VPN state."
   },
@@ -2104,6 +2134,18 @@
   "wireguard.fileTooLarge": {
     "defaultMessage": "Use a .conf file up to 16 KiB."
   },
+  "wireguard.generateDeviceKeys": {
+    "defaultMessage": "Generate device keys"
+  },
+  "wireguard.generatePrivateKeyIfEmpty": {
+    "defaultMessage": "Leave the private key blank to generate one on save."
+  },
+  "wireguard.generateTemplatePrivateKey": {
+    "defaultMessage": "Generate a device private key on save"
+  },
+  "wireguard.generateTemplatePrivateKeyHelp": {
+    "defaultMessage": "The generated key replaces the PrivateKey line in the template. Clear this option to keep an existing key."
+  },
   "wireguard.group": {
     "defaultMessage": "Group"
   },
@@ -2122,6 +2164,9 @@
   "wireguard.interfaceSection": {
     "defaultMessage": "Interface"
   },
+  "wireguard.keyGenerationFailed": {
+    "defaultMessage": "Key generation requires HTTPS and a browser with X25519 support."
+  },
   "wireguard.lastReport": {
     "defaultMessage": "Reported {time}"
   },
@@ -2139,6 +2184,12 @@
   },
   "wireguard.lockedProfile": {
     "defaultMessage": "{name} (locked)"
+  },
+  "wireguard.mikroTikCommand": {
+    "defaultMessage": "MikroTik peer command"
+  },
+  "wireguard.mikroTikInterfaceHelp": {
+    "defaultMessage": "Replace {interfaceName} with the WireGuard interface name before running the command."
   },
   "wireguard.newProfile": {
     "defaultMessage": "New profile"
@@ -2191,8 +2242,14 @@
   "wireguard.rollbackTimeout": {
     "defaultMessage": "Rollback timeout (seconds)"
   },
+  "wireguard.saveAndApply": {
+    "defaultMessage": "Save and apply"
+  },
   "wireguard.saveProfile": {
     "defaultMessage": "Save profile"
+  },
+  "wireguard.savedApplyFailed": {
+    "defaultMessage": "The profile was saved. Apply failed: {error}"
   },
   "wireguard.search": {
     "defaultMessage": "Search tunnels"
@@ -2205,6 +2262,15 @@
   },
   "wireguard.selectRow": {
     "defaultMessage": "Select {name} on {device}"
+  },
+  "wireguard.serverAddress": {
+    "defaultMessage": "Server hostname or IP address"
+  },
+  "wireguard.serverPort": {
+    "defaultMessage": "Server UDP port"
+  },
+  "wireguard.serverPublicKey": {
+    "defaultMessage": "Server public key"
   },
   "wireguard.showKeys": {
     "defaultMessage": "Show keys and edit imported text"

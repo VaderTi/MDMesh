@@ -125,6 +125,7 @@ public class WireGuardService {
             WireGuardConfig config = WireGuardConfig.parse(body.path("configContent").textValue());
             profile.setEndpoints(String.join(", ", config.endpoints()));
             profile.setAddresses(String.join(", ", config.addresses()));
+            profile.setDevicePublicKey(config.devicePublicKey());
             profile.setCiphertext(secrets.encrypt(profileBinding(customer, profile.getId()), config.content()));
         } else {
             profile.setCiphertext(null);

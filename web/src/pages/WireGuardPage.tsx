@@ -6,12 +6,13 @@ import { wireGuard, wireGuardError, type TunnelAction, type WireGuardAssignment,
 import { CORE_ACTION_ACCESS } from '../ext/core/access';
 import { usePermission } from '../ext/permissions';
 import { paths } from '../routes';
-import { Button, Card, PageHeader } from '../ui';
+import { Button, Card, CopyField, PageHeader } from '../ui';
 import { WireGuardProfileEditor } from './WireGuardProfileEditor';
 import { useWireGuardText, type WireGuardTextKey } from './wireGuardText';
 import './WireGuardPage.css';
 
 const tunnelActions: TunnelAction[] = ['apply', 'lock', 'unlock', 'up', 'down', 'remove', 'status'];
+const MIKROTIK_INTERFACE_PLACEHOLDER = 'YOUR_WIREGUARD_INTERFACE';
 
 const pending = (row: WireGuardAssignment) => row.commandStatus === 'pending' || row.commandStatus === 'delivered';
 
@@ -40,6 +41,29 @@ function downloadProfile(profile: WireGuardProfile, config: string) {
   link.download = `${profile.name.replace(/[^\p{L}\p{N}_.-]+/gu, '-')}.conf`;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function mikroTikPeerCommand(publicKey: string, interfaceAddresses: string): string | undefined {
+  const hosts = interfaceAddresses.split(',').map((address) => address.trim().split('/', 1)[0]);
+  // Only accept the characters used by the server-validated public key and address literals.
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(publicKey) || hosts.some((host) => !/^[0-9a-f:.]+$/i.test(host))) return;
+  const allowed = [...new Set(hosts.map((host) => `${host}/${host.includes(':') ? 128 : 32}`))].join(',');
+  return `/interface/wireguard/peers add interface="${MIKROTIK_INTERFACE_PLACEHOLDER}" public-key="${publicKey}" allowed-address=${allowed}`;
+}
+
+function ProfilePublicKey({ publicKey, addresses }: { publicKey: string; addresses: string }) {
+  const t = useWireGuardText();
+  const command = mikroTikPeerCommand(publicKey, addresses);
+  return <>
+    <div>
+      <span>{t('devicePublicKey')}</span>
+      <CopyField value={publicKey} aria-label={t('devicePublicKey')} />
+    </div>
+    {command && <div>
+      <CopyField value={command} aria-label={t('mikroTikCommand')} copyLabel={t('copyMikroTikCommand')} />
+      <small>{t('mikroTikInterfaceHelp', { interfaceName: MIKROTIK_INTERFACE_PLACEHOLDER })}</small>
+    </div>}
+  </>;
 }
 
 function Assign({ profiles, fixedDevice, rows, onQueued }: {
@@ -313,13 +337,16 @@ export function WireGuardTunnels({ device }: { device?: string }) {
     {canProfiles && profiles.length > 0 && <Assign key={device ?? 'fleet'} profiles={profiles} fixedDevice={device} rows={rows} onQueued={queued} />}
     {!device && canProfiles && <Card className="wg-stack">
       <div className="wg-actions"><h2>{t('profiles')}</h2><Button variant="primary" onClick={() => setEditor('new')}>{t('newProfile')}</Button></div>
-      {profiles.map((profile) => <div className="wg-actions" key={profile.id}>
-        <strong>{profile.name}</strong>{profile.defaultLocked && <span>{t('lockOnApply')}</span>}
-        <Button size="sm" onClick={() => setEditor(profile)}>{t('edit')}</Button>
-        {canExport && <Button size="sm" onClick={() => { void profileAction(profile, 'export'); }}>{t('export')}</Button>}
-        {canExport && <Button size="sm" onClick={() => { void profileAction(profile, 'reveal'); }}>{t('reveal')}</Button>}
-        <Button size="sm" variant="danger" disabled={rows.some((row) => row.profileId === profile.id)}
-          onClick={() => { void profileAction(profile, 'delete'); }}>{t('delete')}</Button>
+      {profiles.map((profile) => <div className="wg-stack" key={profile.id}>
+        <div className="wg-actions">
+          <strong>{profile.name}</strong>{profile.defaultLocked && <span>{t('lockOnApply')}</span>}
+          <Button size="sm" onClick={() => setEditor(profile)}>{t('edit')}</Button>
+          {canExport && <Button size="sm" onClick={() => { void profileAction(profile, 'export'); }}>{t('export')}</Button>}
+          {canExport && <Button size="sm" onClick={() => { void profileAction(profile, 'reveal'); }}>{t('reveal')}</Button>}
+          <Button size="sm" variant="danger" disabled={rows.some((row) => row.profileId === profile.id)}
+            onClick={() => { void profileAction(profile, 'delete'); }}>{t('delete')}</Button>
+        </div>
+        {profile.devicePublicKey && <ProfilePublicKey publicKey={profile.devicePublicKey} addresses={profile.addresses} />}
       </div>)}
     </Card>}
     {revealed && canExport && <Card className="wg-stack">
@@ -327,6 +354,7 @@ export function WireGuardTunnels({ device }: { device?: string }) {
       <div><Button onClick={() => setRevealed(null)}>{t('close')}</Button></div>
     </Card>}
     {editor && <WireGuardProfileEditor key={editor === 'new' ? 'new' : editor.id} profile={editor === 'new' ? undefined : editor}
-      onCancel={() => setEditor(null)} onSaved={() => { setEditor(null); void loadProfiles(); }} />}
+      onApplied={(number) => queued(t('applyQueuedDevice', { device: number }))}
+      onCancel={() => { setEditor(null); void loadProfiles(); }} onSaved={() => { setEditor(null); void loadProfiles(); }} />}
   </div>;
 }
