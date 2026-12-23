@@ -525,6 +525,26 @@ public class DesiredConfigBuilderTest {
     }
 
     @Test
+    public void wifi_radio_keep_on_preserves_on_as_the_fallback_for_older_agents() {
+        Configuration config = policiesConfig();
+        config.setWifiRadio(true);
+        DesiredConfig on = build(config, Collections.emptyList());
+        assertFalse(on.getPolicies().containsKey("wifiRadioKeepOn"));
+
+        config.setWifiRadioKeepOn(true);
+        DesiredConfig keepOn = build(config, Collections.emptyList());
+        assertEquals(Boolean.TRUE, keepOn.getPolicies().get("wifiRadio"));
+        assertEquals(Boolean.TRUE, keepOn.getPolicies().get("wifiRadioKeepOn"));
+        assertNotEquals(on.getRevision(), keepOn.getRevision());
+
+        config.setWifiRadioKeepOn(false);
+        assertEquals(on.getRevision(), build(config, Collections.emptyList()).getRevision());
+        config.setWifiRadioKeepOn(true);
+        config.setWifiRadio(false);
+        assertFalse(build(config, Collections.emptyList()).getPolicies().containsKey("wifiRadioKeepOn"));
+    }
+
+    @Test
     public void location_services_is_its_own_tri_state_policy_not_location_reporting() {
         Configuration legacy = policiesConfig();
         legacy.setRequestUpdates(RequestUpdatesType.GPS);

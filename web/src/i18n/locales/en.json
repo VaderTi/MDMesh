@@ -32,6 +32,9 @@
   "api.error.unreadable": {
     "defaultMessage": "The server’s answer couldn’t be read."
   },
+  "api.error.wifiRadioPolicyInvalid": {
+    "defaultMessage": "Choose a valid Wi-Fi radio mode."
+  },
   "app.notFound.empty": {
     "defaultMessage": "No page here"
   },
@@ -103,6 +106,21 @@
   },
   "config.restrictAppUseToAssigned.label": {
     "defaultMessage": "Allow only assigned apps to run"
+  },
+  "config.wifiRadio.help": {
+    "defaultMessage": "Keep Wi-Fi on restores it at startup and in the background, even offline."
+  },
+  "config.wifiRadio.keepOn": {
+    "defaultMessage": "Keep Wi-Fi on"
+  },
+  "config.wifiRadio.notManaged": {
+    "defaultMessage": "Not managed"
+  },
+  "config.wifiRadio.off": {
+    "defaultMessage": "Off"
+  },
+  "config.wifiRadio.on": {
+    "defaultMessage": "On"
   },
   "configEditor.apps.actionColumn": {
     "defaultMessage": "On devices"
@@ -1438,6 +1456,27 @@
   "device.users.warning": {
     "defaultMessage": "This permanently deletes all apps and data for this Android user and any profiles inside it. This cannot be undone.",
     "description": "DESTRUCTIVE: All data for this Android user and nested profiles is lost."
+  },
+  "device.wifiRadio.apply": {
+    "defaultMessage": "Apply"
+  },
+  "device.wifiRadio.effective": {
+    "defaultMessage": "Effective mode: {mode}"
+  },
+  "device.wifiRadio.inherit": {
+    "defaultMessage": "Use configuration"
+  },
+  "device.wifiRadio.loading": {
+    "defaultMessage": "Loading Wi-Fi radio policy…"
+  },
+  "device.wifiRadio.profile": {
+    "defaultMessage": "Configuration: {mode}"
+  },
+  "device.wifiRadio.saved": {
+    "defaultMessage": "Wi-Fi radio policy saved"
+  },
+  "device.wifiRadio.title": {
+    "defaultMessage": "Wi-Fi radio"
   },
   "devices.activity.userAdded": {
     "defaultMessage": "added an Android user"

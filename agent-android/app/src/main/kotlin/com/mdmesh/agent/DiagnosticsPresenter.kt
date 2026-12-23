@@ -137,6 +137,7 @@ internal class DiagnosticsPresenter(private val context: Context) {
             "screenshots" to R.string.diagnostics_key_screenshots,
             "wifi" to R.string.diagnostics_key_wifi,
             "wifiRadio" to R.string.diagnostics_key_wifi_radio,
+            "wifiRadioKeepOn" to R.string.diagnostics_key_wifi_radio_keep_on,
             "appInstallSources" to R.string.diagnostics_key_app_install_sources,
             "kiosk" to R.string.diagnostics_key_kiosk,
             "location" to R.string.diagnostics_key_location,

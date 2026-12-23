@@ -196,6 +196,7 @@
     <string name="diagnostics_key_screenshots">Screenshots</string>
     <string name="diagnostics_key_wifi">Wi-Fi</string>
     <string name="diagnostics_key_wifi_radio">Wi-Fi radio</string>
+    <string name="diagnostics_key_wifi_radio_keep_on">Keep Wi-Fi on</string>
     <string name="diagnostics_key_app_install_sources">App install sources</string>
     <string name="diagnostics_key_kiosk">Kiosk</string>
     <string name="diagnostics_key_kiosk_guard">Kiosk guard</string>

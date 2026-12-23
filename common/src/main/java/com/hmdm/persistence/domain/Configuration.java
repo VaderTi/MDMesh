@@ -131,6 +131,8 @@ public class Configuration implements CustomerData, Serializable {
     private Boolean kioskLockVolume;
     @ApiModelProperty("Wi-Fi radio: null = not managed, true = turn on, false = turn off (sent as policies.wifiRadio)")
     private Boolean wifiRadio;
+    @ApiModelProperty("Keep Wi-Fi on locally when wifiRadio is true")
+    private Boolean wifiRadioKeepOn;
     @ApiModelProperty("Location services: null = not managed, true = turn on, false = turn off (sent as policies.locationServices)")
     private Boolean locationServices;
     @ApiModelProperty("External app installation: null = not managed, true = allow, false = block user-controlled sources")
@@ -1047,6 +1049,14 @@ public class Configuration implements CustomerData, Serializable {
         this.wifiRadio = wifiRadio;
     }
 
+    public Boolean getWifiRadioKeepOn() {
+        return wifiRadioKeepOn;
+    }
+
+    public void setWifiRadioKeepOn(Boolean wifiRadioKeepOn) {
+        this.wifiRadioKeepOn = wifiRadioKeepOn;
+    }
+
     public Boolean getLocationServices() {
         return locationServices;
     }
@@ -1191,6 +1201,7 @@ public class Configuration implements CustomerData, Serializable {
         copy.setDisableSafeBoot(getDisableSafeBoot());
         copy.setKioskLockVolume(getKioskLockVolume());
         copy.setWifiRadio(getWifiRadio());
+        copy.setWifiRadioKeepOn(getWifiRadioKeepOn());
         copy.setLocationServices(getLocationServices());
         copy.setAllowExternalAppInstalls(getAllowExternalAppInstalls());
         copy.setConnectivityMode(getConnectivityMode());

@@ -78,7 +78,7 @@ public class ConfigReconciler {
             Device current = device == null || device.getId() == null ? device : unsecureDAO.getDeviceById(device.getId());
             return snapshot(current);
         });
-        return s == null ? null : prepare(s).forDevice(s.overrides, s.location);
+        return s == null ? null : prepare(s).forDevice(s.overrides, s.location, s.wifiRadioOverride);
     }
 
     private Snapshot snapshot(Device current) {
@@ -87,7 +87,10 @@ public class ConfigReconciler {
                 : unsecureDAO.getDeviceAppPermissions(current.getId());
         DeviceLocationPolicy location = unsecureDAO.getDeviceLocationPolicy(current.getId());
         Snapshot s = read(current.getConfigurationId(), overrides, location);
-        if (s != null && current.getId() != null) s.rules = appRules(current);
+        if (s != null && current.getId() != null) {
+            s.rules = appRules(current);
+            s.wifiRadioOverride = current.getWifiRadioOverride();
+        }
         return s;
     }
 
@@ -109,7 +112,7 @@ public class ConfigReconciler {
             }
             if (current.getConfigurationId() == null) return action.apply(current, null, Collections.emptyList());
             Snapshot s = snapshot(current);
-            return s == null ? null : action.apply(current, prepare(s).forDevice(s.overrides, s.location),
+            return s == null ? null : action.apply(current, prepare(s).forDevice(s.overrides, s.location, s.wifiRadioOverride),
                     DesiredConfigBuilder.overrideApps(s.cfg, s.apps, s.rules));
         });
     }
@@ -145,6 +148,7 @@ public class ConfigReconciler {
         final List<DeviceAppPermission> overrides;
 
         final DeviceLocationPolicy location;
+        String wifiRadioOverride;
 
         Snapshot(Configuration cfg, List<Application> apps, List<DeviceAppPermission> overrides, DeviceLocationPolicy location) {
             this.location = location;

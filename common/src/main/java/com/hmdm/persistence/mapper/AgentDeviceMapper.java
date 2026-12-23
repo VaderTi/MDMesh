@@ -175,7 +175,7 @@ public interface AgentDeviceMapper {
      * revision, but it still blocks deleting its configuration (ConfigurationMapper.getUsage), so the summary counts
      * it apart.
      */
-    @Select({"SELECT d.id AS deviceId, d.number AS deviceNumber, d.configurationId AS configurationId, " +
+    @Select({"SELECT d.id AS deviceId, d.number AS deviceNumber, d.configurationId AS configurationId, d.wifiRadioOverride, " +
             "d.agentCapabilities AS capabilitiesJson, " +
             "s.appliedConfigRevision AS appliedConfigRevision, d.wipedAt IS NOT NULL AS wiped, " +
             "COALESCE((SELECT c.status = 'done' AND COALESCE(c.permissionReport, c.detail) LIKE '%\"deferred:%' " +

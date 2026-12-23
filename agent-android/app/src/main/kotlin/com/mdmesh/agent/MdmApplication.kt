@@ -7,6 +7,7 @@ import androidx.work.Configuration
 import com.mdmesh.agent.provisioning.EnrollmentHideDevice
 import com.mdmesh.agent.service.WakeKeepAlive
 import com.mdmesh.agent.service.UserAppAccess
+import com.mdmesh.core.config.ConfigApplier
 import com.mdmesh.core.di.AgentScope
 import com.mdmesh.core.kiosk.AndroidUserSetup
 import com.mdmesh.core.kiosk.KioskGuard
@@ -14,7 +15,9 @@ import com.mdmesh.core.kiosk.SetupQuiet
 import com.mdmesh.core.sync.CheckInWorker
 import com.mdmesh.core.sync.KioskGuardWorker
 import com.mdmesh.kiosk.OverlayAccess
+import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -32,6 +35,7 @@ class MdmApplication : Application(), Configuration.Provider {
     @Inject lateinit var userSetup: AndroidUserSetup
     @Inject lateinit var setupQuiet: SetupQuiet
     @Inject lateinit var kioskGuard: KioskGuard
+    @Inject lateinit var configApplier: Lazy<ConfigApplier>
     @Inject @AgentScope lateinit var scope: CoroutineScope
 
     override val workManagerConfiguration: Configuration
@@ -47,6 +51,14 @@ class MdmApplication : Application(), Configuration.Provider {
         CheckInWorker.schedule(this)   // periodic reconcile (WorkManager floor)
         CheckInWorker.scheduleOnProcessStart(this) // prompt check-in on every cold start (install, reboot, kill)
         WakeKeepAlive.schedule(this)   // doze-proof reconcile heartbeat
+        scope.launch {
+            runCatching { configApplier.get().maintainWifiRadio() }
+                .onSuccess { if (it != null) Log.w("MdmApplication", "Wi-Fi maintenance failed: $it") }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    Log.w("MdmApplication", "Wi-Fi maintenance failed", it)
+                }
+        }
         // Overlay access is read again once per process, and whenever a kiosk app's changes (KioskGuard).
         OverlayAccess(this).watch { pkg -> if (kioskGuard.overlayAccessChanged(pkg)) KioskGuardWorker.schedule(this) }
         KioskGuardWorker.schedule(this)

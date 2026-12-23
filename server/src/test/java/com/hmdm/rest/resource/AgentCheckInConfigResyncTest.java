@@ -37,8 +37,10 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 /**
  * The real check-in path ({@link AgentResource#checkin} -> {@link ConfigReconciler}) over fake DAOs that keep the
@@ -724,6 +726,25 @@ public class AgentCheckInConfigResyncTest {
         unsecureDAO.configuration.setManagedAppPermissions(Collections.emptyList());
         command = checkIn("0.5.0", base).get(0);
         assertEquals("[]", command.getPayload().path("appPermissions").toString());
+    }
+
+    @Test
+    public void device_wifi_mode_takes_precedence_until_the_device_inherits_again() throws Exception {
+        unsecureDAO.configuration.setWifiRadio(false);
+        unsecureDAO.device.setWifiRadioOverride("keepOn");
+        com.hmdm.rest.json.agent.AgentCommand command = checkIn("0.7.2", null).get(0);
+        assertTrue(command.getPayload().path("policies").path("wifiRadio").asBoolean());
+        assertTrue(command.getPayload().path("policies").path("wifiRadioKeepOn").asBoolean());
+        String applied = revisionOf(command);
+        assertEquals(applied, reconciler.statusDocument(unsecureDAO.device).getRevision());
+        assertEquals(0, checkIn("0.7.2", applied).size());
+
+        unsecureDAO.configuration.setWifiRadio(true);
+        assertEquals(0, checkIn("0.7.2", applied).size());
+        unsecureDAO.device.setWifiRadioOverride(null);
+        command = checkIn("0.7.2", applied).get(0);
+        assertTrue(command.getPayload().path("policies").path("wifiRadio").asBoolean());
+        assertFalse(command.getPayload().path("policies").has("wifiRadioKeepOn"));
     }
 
     @Test

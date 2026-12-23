@@ -29,8 +29,8 @@ import javax.inject.Inject
  * The check-in itself does not depend on the foreground service. The receiver also restarts that service if Android
  * stopped it (allowed from the background for a Device Owner; a refusal changes nothing else).
  *
- * It fires with or without a network, so it is also where a `wifiRadio` Off after which the device could not reach
- * the server is undone ([ConfigApplier.selfHealWifiRadio]). Wi-Fi still has to connect after that, so a healed
+ * It fires with or without a network, so it checks Keep Wi-Fi on locally. It also undoes a `wifiRadio` Off after
+ * which the device could not reach the server ([ConfigApplier.selfHealWifiRadio]). Wi-Fi still has to connect, so a healed
  * device usually reaches the server on a later check-in, not this one.
  *
  * It is also the clock of a kiosk waiting for the setup wizard ([AndroidUserSetup.resume]): the wait is released here
@@ -80,11 +80,12 @@ class KeepAliveReceiver : BroadcastReceiver() {
                 tidy = { installManager.sweepLeftoverDownloads(ifDue = true) },
             ) {
                 try {
+                    configApplier.maintainWifiRadio()?.let { Log.w(TAG, "Wi-Fi maintenance failed: $it") }
                     configApplier.selfHealWifiRadio { syncStatus.lastSuccessAtMs }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w(TAG, "wifi radio self-heal check failed", e)
+                    Log.w(TAG, "Wi-Fi radio check failed", e)
                 }
             }
         }

@@ -179,7 +179,11 @@ public final class DesiredConfigBuilder {
     }
 
     public DesiredConfig forDevice(List<DeviceAppPermission> overrides, DeviceLocationPolicy location) {
-        if (overrides.isEmpty() && location == null) return base;
+        return forDevice(overrides, location, null);
+    }
+
+    public DesiredConfig forDevice(List<DeviceAppPermission> overrides, DeviceLocationPolicy location, String wifiRadio) {
+        if (overrides.isEmpty() && location == null && wifiRadio == null) return base;
         DesiredConfig doc = PLAIN.convertValue(base, DesiredConfig.class);
         if (!overrides.isEmpty()) doc.setAppPermissions(overlay(base.getAppPermissions(), installed, overrides));
         if (location != null) {
@@ -188,8 +192,23 @@ public final class DesiredConfigBuilder {
             else doc.getPolicies().put("locationServices", "on".equals(services));
             doc.getLocation().setMode(resolveReporting(base.getLocation().getMode(), location));
         }
+        if (wifiRadio != null) applyWifiRadioMode(doc.getPolicies(), wifiRadio);
         doc.setRevision(revision(doc));
         return doc;
+    }
+
+    public static String profileWifiRadioMode(Configuration cfg) {
+        if (cfg == null || cfg.getWifiRadio() == null) return "notManaged";
+        if (!cfg.getWifiRadio()) return "off";
+        return Boolean.TRUE.equals(cfg.getWifiRadioKeepOn()) ? "keepOn" : "on";
+    }
+
+    private static void applyWifiRadioMode(Map<String, Boolean> policies, String mode) {
+        policies.remove("wifiRadio");
+        policies.remove("wifiRadioKeepOn");
+        if ("off".equals(mode)) policies.put("wifiRadio", false);
+        if ("on".equals(mode) || "keepOn".equals(mode)) policies.put("wifiRadio", true);
+        if ("keepOn".equals(mode)) policies.put("wifiRadioKeepOn", true);
     }
 
     public static String profileServices(Configuration cfg) {
@@ -341,7 +360,7 @@ public final class DesiredConfigBuilder {
         Map<String, Boolean> p = new TreeMap<String, Boolean>();
         // wifi = lock/allow the Wi-Fi settings only; wifiRadio (1.4) switches the radio itself.
         putIfManaged(p, "wifi", cfg.getWifi());
-        putIfManaged(p, "wifiRadio", cfg.getWifiRadio());
+        applyWifiRadioMode(p, profileWifiRadioMode(cfg));
         putIfManaged(p, "locationServices", cfg.getLocationServices());
         putIfManaged(p, "appInstallSources", cfg.getAllowExternalAppInstalls());
         putIfManaged(p, "bluetooth", cfg.getBluetooth());

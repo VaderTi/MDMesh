@@ -47,6 +47,7 @@ public class Device implements CustomerData, Serializable {
     private Long lastUpdate;
     @ApiModelProperty("An ID of configuration for device")
     private Integer configurationId;
+    private String wifiRadioOverride;
     @ApiModelProperty(hidden = true)
     @Deprecated
     private Integer oldConfigurationId;
@@ -199,6 +200,14 @@ public class Device implements CustomerData, Serializable {
 
     public Integer getConfigurationId() {
         return this.configurationId;
+    }
+
+    public String getWifiRadioOverride() {
+        return wifiRadioOverride;
+    }
+
+    public void setWifiRadioOverride(String wifiRadioOverride) {
+        this.wifiRadioOverride = wifiRadioOverride;
     }
 
     public void setConfigurationId(Integer configurationId) {

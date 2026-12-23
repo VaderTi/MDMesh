@@ -88,6 +88,12 @@ Most of these settings have three states:
 | Network | **Wi-Fi settings**, **Wi-Fi radio** (agent 0.3.4), **Location services** (agent 0.5.0, Android 11 or later), **Bluetooth**, **Location reporting**, **Connectivity** (agent 0.4.0) |
 | Security | **Camera**, **Accounts** (agent 0.7.0), **USB storage**, **Screenshots**, **Factory reset**, **Safe Mode** |
 
+**Keep Wi-Fi on** checks the radio when the Device Owner agent starts and at each background heartbeat, even offline.
+If Wi-Fi is off, the agent turns it back on. Heartbeats are scheduled about 10 minutes apart and can run later
+when Android is idle. Earlier agents apply this mode as **On** and report Wi-Fi maintenance as unsupported.
+The **Wi-Fi radio** card on a device's page can override the configuration for that device.
+Choose **Use configuration** to inherit its profile again, or **Not managed** to release Wi-Fi control on that device.
+
 **Not managed doesn't undo a block.** Switching a setting from Block to Not managed leaves the device as it is,
 blocked included. To lift a block, set the setting to **Allow**. The exceptions:
 

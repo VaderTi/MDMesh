@@ -39,6 +39,7 @@ function deviceApi(path: string, init?: RequestInit): unknown {
   if (p === `${agent}/commands`) return post ? { id: 42 } : [];
   if (p === `${agent}/locations`) return [];
   if (p === `${agent}/location-policy`) return { services: 'inherit', reporting: 'inherit', profileServices: 'on', profileReporting: 'passive', effectiveServices: 'on', effectiveReporting: 'passive', actualServices: true, actualReporting: 'passive' };
+  if (p === `${agent}/wifi-radio-policy`) return { mode: 'inherit', profileMode: 'off', effectiveMode: 'off' };
   return null;
 }
 
@@ -87,6 +88,29 @@ const railTitles = () => Array.from(rail().querySelectorAll('.v2-kvgroup')).map(
 const panel = () => screen.getByRole('tabpanel');
 const calls = (fetch: ReturnType<typeof stubApi>, suffix: string, method = 'GET') =>
   fetch.mock.calls.filter(([input, init]) => String(input).endsWith(suffix) && (init?.method ?? 'GET') === method);
+
+it('overrides the configuration Wi-Fi mode on this device and can restore inheritance', async () => {
+  const suffix = '/wifi-radio-policy';
+  const fetch = stubApi((path, init) => {
+    if (!new URL(path, 'http://console').pathname.endsWith(suffix) || init?.method !== 'PUT') return deviceApi(path, init);
+    const { mode } = JSON.parse(String(init.body));
+    return { mode, profileMode: 'off', effectiveMode: mode === 'inherit' ? 'off' : mode };
+  });
+  renderInConsole(<AppRoutes />, { path: `/devices/${DEVICE.number}`, user: ROLES.superAdmin });
+  const card = within(await screen.findByRole('region', { name: 'Wi-Fi radio' }));
+  const select = await card.findByRole('combobox', { name: 'Wi-Fi radio' });
+  for (const [label, mode, effective] of [
+    ['Keep Wi-Fi on', 'keepOn', 'Keep Wi-Fi on'],
+    ['Use configuration', 'inherit', 'Off'],
+  ]) {
+    fireEvent.click(select);
+    fireEvent.click(await screen.findByRole('option', { name: label }));
+    fireEvent.click(card.getByRole('button', { name: 'Apply' }));
+    await card.findByText(`Effective mode: ${effective}`);
+    const put = calls(fetch, suffix, 'PUT').pop();
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({ mode });
+  }
+});
 
 function ext(id: string, contributions: Contribution[]) {
   return defineExtension({ id, apiVersion: 1, title: id[0].toUpperCase() + id.slice(1), contributions });

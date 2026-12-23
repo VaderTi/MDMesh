@@ -402,6 +402,11 @@ public class UnsecureDAO {
         return id == null ? null : getDeviceLocationPolicies(new Integer[]{id}).stream().findFirst().orElse(null);
     }
 
+    /** Called with the device row locked by withLockedPolicy. */
+    public void updateWifiRadioOverride(int id, String mode) {
+        deviceMapper.updateWifiRadioOverride(id, mode);
+    }
+
     public List<DeviceAppPermission> getDeviceAppPermissions(Integer deviceId) {
         return getDeviceAppPermissionsForDevices(new Integer[]{deviceId});
     }

@@ -1,6 +1,6 @@
 // config.apply outcomes (the agent's per-key result in a command's `detail`): labels, classification and the one-line
 // summary. Shared by the device page's configuration panel and the command history wording (deviceActivity.ts).
-import { CONFIG_FIELDS, configFieldLabel } from './configFields';
+import { CONFIG_FIELDS, configFieldLabel, WIFI_RADIO_MESSAGES } from './configFields';
 import { defineMessage, type IntlShape } from 'react-intl';
 
 /** A field by the key its outcome carries. */
@@ -50,6 +50,7 @@ export function outcomeKeyLabel(key: string, intl?: IntlShape): string {
   }
   const k = key.startsWith('policies.') ? key.slice('policies.'.length) : key;
   if (k === 'kiosk.guard') return 'Kiosk protection';
+  if (k === 'wifiRadioKeepOn') return intl?.formatMessage(WIFI_RADIO_MESSAGES.keepOn) || WIFI_RADIO_MESSAGES.keepOn.defaultMessage;
   if (k === 'appAccess') return intl?.formatMessage(appAccessLabel) || appAccessLabel.defaultMessage;
   if (k === 'apps' || k === 'applications') return 'Apps';
   const plugin = key.startsWith('policies.') ? PLUGIN_KEY.exec(k) : null;

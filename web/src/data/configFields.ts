@@ -90,6 +90,16 @@ export const DEFAULT_SEGMENTS: TriSegment[] = [
 
 // Behaviour that depends on the agent version (agent 0.3.4 / protocol 1.4): `help` is one line, `more` the detail.
 const WIFI_RADIO_MORE = 'Off is skipped (shown as deferred) while Wi-Fi is the only network, so the device stays reachable, and is tried again at the next configuration change, reboot or agent update. Phones that switch mobile data off while on Wi-Fi cannot apply it. If the device cannot reach the server for about 30 minutes after Wi-Fi was turned off (SIM removed, server only reachable on the Wi-Fi network), the agent turns Wi-Fi back on and keeps it on until the configuration is changed; Off then shows as deferred. A longer server outage, or a user cutting the device off (airplane mode, pulling the SIM), does the same. Any change to the configuration applies Off again. Not managed lifts the lock and leaves the radio as it is.';
+export const WIFI_RADIO_MESSAGES = defineMessages({
+  notManaged: { id: 'config.wifiRadio.notManaged', defaultMessage: 'Not managed' },
+  on: { id: 'config.wifiRadio.on', defaultMessage: 'On' },
+  keepOn: { id: 'config.wifiRadio.keepOn', defaultMessage: 'Keep Wi-Fi on' },
+  off: { id: 'config.wifiRadio.off', defaultMessage: 'Off' },
+  help: {
+    id: 'config.wifiRadio.help',
+    defaultMessage: 'Keep Wi-Fi on restores it at startup and in the background, even offline.',
+  },
+});
 const CONNECTIVITY_MORE = 'Older agents ignore it. Battery-saver holds the live connection only while the screen is on or the device is charging, so a command sent to a locked phone on battery waits for the next heartbeat (about 10 minutes, longer in deep Doze) or for the screen to come on. Always-on keeps the connection up 24/7, so commands such as Lock, Ring or Wipe reach a locked phone without waiting for the heartbeat, at a battery cost. The mode set here is applied again when the configuration changes, the device restarts or the agent updates, so a mode set on a device page lasts only until then. To keep a lost device on Always-on, set its configuration to Always-on (or move the device to one that is). To switch devices back, choose Battery-saver; — (not managed) leaves each device as it is.';
 const NOT_MANAGED_LIFTS_MORE = 'On agent 0.7.0 or later, Not managed lifts a block this configuration set. A block an older agent left in place stays until you choose Allow.';
 const LOCATION_MORE = 'Do not track collects no location with agent 0.3.4 or later, and the server drops any location an older agent still reports. Last known (passive) reports the location the device already has at each check-in; GPS (fresh fix) asks for a new fix each time (more accurate, more battery).';
@@ -155,7 +165,7 @@ export const CONFIG_FIELDS: FieldDef[] = [
 
   // ── Network ───────────────────────────────────────────────────────────────
   { key: 'wifi', label: 'Wi-Fi settings', type: 'tri', group: 'Network', enforced: true, segments: ALLOW_BLOCK, help: 'Block locks the Wi-Fi settings so users can’t change networks.', more: `It does not turn Wi-Fi off: that is Wi-Fi radio. Allow lifts the lock. ${NOT_MANAGED_LIFTS_MORE}` },
-  { key: 'wifiRadio', label: 'Wi-Fi radio', type: 'tri', group: 'Network', enforced: true, segments: DEFAULT_SEGMENTS, help: 'Turns Wi-Fi on or off. On Android 13 or later, Off also stops users turning it on.', more: WIFI_RADIO_MORE, agent: '0.3.4' },
+  { key: 'wifiRadio', label: 'Wi-Fi radio', type: 'tri', group: 'Network', enforced: true, help: WIFI_RADIO_MESSAGES.help.defaultMessage, messages: { help: WIFI_RADIO_MESSAGES.help }, more: WIFI_RADIO_MORE, agent: '0.3.4' },
   { key: 'locationServices', label: 'Location services', type: 'tri', group: 'Network', enforced: true, segments: DEFAULT_SEGMENTS, help: 'Turns Android Location services on or off, and locks the setting.', more: LOCATION_SERVICES_MORE, agent: '0.5.0' },
   { key: 'bluetooth', label: 'Bluetooth', type: 'tri', group: 'Network', enforced: true, segments: ALLOW_BLOCK, help: 'Block turns Bluetooth off and stops users turning it on. Allow lifts the block but does not turn Bluetooth on.', more: NOT_MANAGED_LIFTS_MORE },
   { key: 'requestUpdates', wire: 'location', label: 'Location reporting', type: 'enum', group: 'Network', enforced: true, help: 'Which location the device reports at each check-in.', more: LOCATION_MORE, options: [

@@ -28,6 +28,7 @@ import {
   LEGACY_FIELDS,
   PRIMARY_FIELDS,
   APP_USE_ALLOWLIST_EMPTY_MESSAGE,
+  WIFI_RADIO_MESSAGES,
   type FieldDef,
 } from '../data/configFields';
 import {
@@ -39,6 +40,7 @@ import {
   hasNoPin,
   isLocked,
   locationServicesAction,
+  wifiRadioMode,
 } from '../data/configurationRules';
 import { configuredKiosk } from '../data/kiosk';
 import { kioskAffectingChanges } from '../data/kioskChanges';
@@ -403,6 +405,7 @@ function appPermissionsSignature(c: Configuration): string {
 function changedKeys(before: Configuration, after: Configuration): Set<string> {
   const out = new Set<string>();
   for (const f of CONFIG_FIELDS) if (norm(before[f.key]) !== norm(after[f.key])) out.add(f.key);
+  if (wifiRadioMode(before) !== wifiRadioMode(after)) out.add('wifiRadio');
   // The background image picker is a managed asset control rather than a generic CONFIG_FIELDS control.
   // Its identity must still participate in the editor's dirty state and save/apply flow.
   if (norm(before.backgroundImageFileId) !== norm(after.backgroundImageFileId)
@@ -516,6 +519,13 @@ function Editor({
   const set = useCallback((key: string, value: unknown) => setDraft((d) => {
     if (key === 'locationServices') {
       return { ...d, locationServices: value, locationServicesAction: locationServicesAction(value) };
+    }
+    if (key === 'wifiRadio') {
+      return {
+        ...d,
+        wifiRadio: value === 'notManaged' ? null : value !== 'off',
+        wifiRadioKeepOn: value === 'keepOn',
+      };
     }
     return { ...d, [key]: value };
   }), []);
@@ -808,7 +818,21 @@ function Editor({
           ) : undefined
         }
       >
-        {({ labelId, helpId }) => (
+        {({ labelId, helpId }) => key === 'wifiRadio' ? (
+          <Select
+            aria-labelledby={labelId}
+            aria-describedby={helpId}
+            className="v2-cfged-ctl"
+            value={wifiRadioMode(draft)}
+            disabled={readOnly}
+            onChange={(event) => set(key, event.target.value)}
+          >
+            <option value="notManaged">{intl.formatMessage(WIFI_RADIO_MESSAGES.notManaged)}</option>
+            <option value="on">{intl.formatMessage(WIFI_RADIO_MESSAGES.on)}</option>
+            <option value="keepOn">{intl.formatMessage(WIFI_RADIO_MESSAGES.keepOn)}</option>
+            <option value="off">{intl.formatMessage(WIFI_RADIO_MESSAGES.off)}</option>
+          </Select>
+        ) : (
           <FieldControl
             def={def}
             value={draft[key]}

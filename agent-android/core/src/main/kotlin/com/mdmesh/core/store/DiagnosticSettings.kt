@@ -4,7 +4,7 @@ import com.mdmesh.proto.ConfigApplyPayload
 import com.mdmesh.proto.DeviceAction
 
 internal val KNOWN_POLICIES = setOf("appInstallSources", "bluetooth", "camera", "factoryReset", "locationServices",
-    "modifyAccounts", "safeBoot", "screenshots", "usbStorage", "wifi", "wifiRadio")
+    "modifyAccounts", "safeBoot", "screenshots", "usbStorage", "wifi", "wifiRadio", "wifiRadioKeepOn")
 private val REVISION = Regex("[a-f0-9]{64}")
 
 internal fun String.diagnosticRevision(): String? = takeIf(REVISION::matches)

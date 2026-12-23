@@ -739,7 +739,8 @@ public class AgentAdminResource {
             DesiredConfigBuilder base = rules.containsKey(row.getDeviceId())
                     ? configReconciler.summaryBase(cfgId, rules.get(row.getDeviceId())) : baseByConfig.get(cfgId);
             DesiredConfig doc = base == null ? null : base.forDevice(
-                    overrides.getOrDefault(row.getDeviceId(), Collections.emptyList()), locations.get(row.getDeviceId()));
+                    overrides.getOrDefault(row.getDeviceId(), Collections.emptyList()), locations.get(row.getDeviceId()),
+                    row.getWifiRadioOverride());
             Set<String> tokens = AgentCapabilityTokens.flatten(row.getCapabilitiesJson());
             // Per device: an agent without app permission support is compared with what it can apply.
             String current = ConfigReconciler.statusRevision(doc, tokens);
@@ -1214,6 +1215,63 @@ public class AgentAdminResource {
             wakeHub.wake(deviceId, "commands");
         }
         return saved;
+    }
+
+    @GET
+    @Path("/devices/{deviceId}/wifi-radio-policy")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getWifiRadioPolicy(@PathParam("deviceId") String deviceId) {
+        return unsecureDAO.inOneSnapshot(() -> {
+            Device device = accessibleDevice(deviceId);
+            if (device == null) return Response.ERROR("error.agent.device.unknown");
+            Configuration cfg = unsecureDAO.getConfigurationById(device.getConfigurationId());
+            return Response.OK(wifiRadioPolicyView(cfg, device.getWifiRadioOverride()));
+        });
+    }
+
+    public static class WifiRadioPolicyRequest {
+        public String mode;
+    }
+
+    @PUT
+    @Path("/devices/{deviceId}/wifi-radio-policy")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response putWifiRadioPolicy(@PathParam("deviceId") String deviceId, WifiRadioPolicyRequest request) {
+        if (!canEditDevices("update Wi-Fi radio policy")) return Response.PERMISSION_DENIED();
+        Device device = accessibleDevice(deviceId);
+        if (device == null) return Response.ERROR("error.agent.device.unknown");
+        if (request == null || !java.util.Arrays.asList("inherit", "notManaged", "on", "off", "keepOn").contains(request.mode)) {
+            return Response.ERROR("error.wifiRadioPolicy.invalid");
+        }
+        String override = "inherit".equals(request.mode) ? null : request.mode;
+        Response saved = unsecureDAO.withLockedPolicy(deviceId, current -> {
+            if (current == null || !current.getId().equals(device.getId())
+                    || current.getCustomerId() != device.getCustomerId()) return Response.PERMISSION_DENIED();
+            if (AdminCommandPolicy.refusalFor(current) != null) return Response.ERROR(AdminCommandPolicy.WIPED);
+            Configuration cfg = unsecureDAO.getConfigurationById(current.getConfigurationId());
+            if (cfg == null) return Response.ERROR("error.notfound.object");
+            unsecureDAO.updateWifiRadioOverride(current.getId(), override);
+            return Response.OK(wifiRadioPolicyView(cfg, override));
+        });
+        if (saved.getStatus() == Response.ResponseStatus.OK) {
+            try {
+                configReconciler.retryNow(device, System.currentTimeMillis());
+                wakeHub.wake(deviceId, "commands");
+            } catch (DeviceGoneException e) {
+                return deviceGone(deviceId, "update Wi-Fi radio policy");
+            }
+        }
+        return saved;
+    }
+
+    private static Map<String, String> wifiRadioPolicyView(Configuration cfg, String override) {
+        String profile = DesiredConfigBuilder.profileWifiRadioMode(cfg);
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("mode", override == null ? "inherit" : override);
+        m.put("profileMode", profile);
+        m.put("effectiveMode", override == null ? profile : override);
+        return m;
     }
 
     private Device accessibleDevice(String number) {

@@ -91,6 +91,14 @@ class WifiRadioPolicy(
         if (enabled) turnOn() else turnOff()
     }.getOrElse { PolicyOutcome.Failed(it.message ?: "wifi radio failed") }
 
+    /** Disabling maintenance leaves the radio as it is. The Wi-Fi radio policy owns any toggle lock. */
+    fun keepOnPolicy(): TogglePolicy = object : TogglePolicy {
+        override val capabilityKey = KEEP_ON_KEY
+        override fun isSupported(): Boolean = this@WifiRadioPolicy.isSupported()
+        override fun setEnabled(enabled: Boolean): PolicyOutcome =
+            if (enabled) this@WifiRadioPolicy.setEnabled(true) else PolicyOutcome.Applied
+    }
+
     override fun release(): PolicyOutcome = runCatching {
         unlock()
         state.heldOn = false
@@ -147,8 +155,8 @@ class WifiRadioPolicy(
 
     private fun turnOn(): PolicyOutcome {
         unlock()
-        state.heldOn = false
-        state.offSinceMs = null
+        if (state.heldOn) state.heldOn = false
+        if (state.offSinceMs != null) state.offSinceMs = null
         val on = radio.isEnabled() || radio.setEnabled(true)
         return if (on) PolicyOutcome.Applied else PolicyOutcome.Failed("platform refused to turn Wi-Fi on")
     }
@@ -178,6 +186,7 @@ class WifiRadioPolicy(
 
     companion object {
         const val CAPABILITY_KEY = "wifiRadio"
+        const val KEEP_ON_KEY = "wifiRadioKeepOn"
 
         /** `UserManager.DISALLOW_CHANGE_WIFI_STATE` was added in API 33. */
         const val TOGGLE_LOCK_SDK = 33
@@ -216,7 +225,8 @@ class AndroidWifiRadio private constructor(
     override fun isEnabled(): Boolean = wifi.isWifiEnabled
 
     @Suppress("DEPRECATION") // Device Owners are exempt from the API 29 deprecation (see WifiRadioPolicy).
-    override fun setEnabled(enabled: Boolean): Boolean = wifi.setWifiEnabled(enabled)
+    override fun setEnabled(enabled: Boolean): Boolean =
+        (enabled && wifi.wifiState == WifiManager.WIFI_STATE_ENABLING) || wifi.setWifiEnabled(enabled)
 
     @Suppress("DEPRECATION") // allNetworks: the only synchronous way to list every network.
     @SuppressLint("MissingPermission") // ACCESS_NETWORK_STATE is declared in the app manifest

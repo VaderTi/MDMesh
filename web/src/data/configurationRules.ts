@@ -62,6 +62,11 @@ export function locationServicesAction(value: unknown): 'on' | 'off' | 'notManag
   return value === true ? 'on' : value === false ? 'off' : 'notManaged';
 }
 
+export function wifiRadioMode(config: Configuration): 'notManaged' | 'on' | 'keepOn' | 'off' {
+  if (config.wifiRadio === true) return config.wifiRadioKeepOn === true ? 'keepOn' : 'on';
+  return config.wifiRadio === false ? 'off' : 'notManaged';
+}
+
 // The configurations INSERT sets every column explicitly, so NOT-NULL columns
 // can't fall back to their DB defaults — a blank config must supply them or the
 // insert fails (e.g. "null value in column pushoptions"). customerId is set

@@ -63,3 +63,4 @@ version; one cut from `main` would take the open row with it, and the next featu
 | 1.28 | next | Optional permission provenance, restriction and fixation fields in both scans. Owner scans advertise `releaseVersion: 1` for installation-bound `apps.permissions` releases. |
 | 1.29 | next | Optional `device.androidUserPermissionInventory` capability and read-only inventory for one secondary user. |
 | 1.30 | next | Optional authenticated diagnostics start and redeem endpoints for short-lived local viewing approved from the console. No command or check-in format changes. |
+| 1.31 | next | Optional `policies.wifiRadioKeepOn` and policy capability. The server sends it with `wifiRadio: true`, so older agents still turn Wi-Fi on when applying the configuration. |

@@ -888,6 +888,26 @@ describe('configuration editor: the exit PIN', () => {
   });
 });
 
+describe('configuration editor: Wi-Fi radio', () => {
+  it.each([
+    { stored: false, initial: 'On', mode: 'Keep Wi-Fi on', wifiRadio: true, keepOn: true },
+    { stored: true, initial: 'Keep Wi-Fi on', mode: 'On', wifiRadio: true, keepOn: false },
+    { stored: true, initial: 'Keep Wi-Fi on', mode: 'Off', wifiRadio: false, keepOn: false },
+    { stored: true, initial: 'Keep Wi-Fi on', mode: 'Not managed', wifiRadio: null, keepOn: false },
+  ])('saves $mode from $initial', async ({ stored, initial, mode, wifiRadio, keepOn }) => {
+    const { puts } = open({ config: { wifiRadio: true, wifiRadioKeepOn: stored } });
+    const field = await screen.findByRole('combobox', { name: 'Wi-Fi radio' });
+    expect(field.textContent).toBe(initial);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('option', { name: mode }));
+    await save();
+    const review = await screen.findByRole('dialog', { name: 'Review configuration changes' });
+    fireEvent.click(within(review).getByRole('button', { name: 'Save and apply' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ wifiRadio, wifiRadioKeepOn: keepOn });
+  });
+});
+
 describe('Extra QR parameters', () => {
   const LOCALE = '"android.app.extra.PROVISIONING_LOCALE"';
   const field = async () => (await screen.findByRole('textbox', { name: 'Extra QR parameters' })) as HTMLTextAreaElement;

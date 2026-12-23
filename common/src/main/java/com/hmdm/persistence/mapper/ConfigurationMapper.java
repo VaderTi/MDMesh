@@ -146,6 +146,9 @@ public interface ConfigurationMapper {
             "disableFactoryReset=#{disableFactoryReset}, " +
             "disableSafeBoot=#{disableSafeBoot}, " +
             "wifiRadio=#{wifiRadio}, " +
+            // Older consoles omit the flag. Preserve it while the radio stays managed as On.
+            "wifiRadioKeepOn=CASE WHEN #{wifiRadio,jdbcType=BOOLEAN} IS TRUE " +
+            "THEN COALESCE(#{wifiRadioKeepOn,jdbcType=BOOLEAN}, wifiRadioKeepOn) ELSE NULL END, " +
             "locationServices=#{locationServices}, " +
             "allowExternalAppInstalls=#{allowExternalAppInstalls}, " +
             "restrictAppUseToAssigned=#{restrictAppUseToAssigned}, " +

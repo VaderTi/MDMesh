@@ -3668,4 +3668,13 @@
         </sql>
         <rollback>DELETE FROM permissions WHERE name = 'agent_diagnostics';</rollback>
     </changeSet>
+    <changeSet id="26.12.23-configurations-wifi-radio-keep-on" author="mdmesh" context="common">
+        <sql>ALTER TABLE configurations ADD COLUMN wifiRadioKeepOn BOOLEAN;</sql>
+        <rollback>ALTER TABLE configurations DROP COLUMN wifiRadioKeepOn;</rollback>
+    </changeSet>
+    <changeSet id="26.12.23-device-wifi-radio-override" author="mdmesh" context="common">
+        <sql>ALTER TABLE devices ADD COLUMN wifiRadioOverride VARCHAR(10)
+            CHECK (wifiRadioOverride IN ('notManaged', 'on', 'off', 'keepOn'));</sql>
+        <rollback>ALTER TABLE devices DROP COLUMN wifiRadioOverride;</rollback>
+    </changeSet>
 </databaseChangeLog>

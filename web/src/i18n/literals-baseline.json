@@ -6,7 +6,7 @@
   "src/api/devices.ts": 4,
   "src/api/users.ts": 17,
   "src/data/apps.ts": 2,
-  "src/data/configFields.ts": 214,
+  "src/data/configFields.ts": 213,
   "src/data/configOutcomes.ts": 7,
   "src/data/configurationRules.ts": 4,
   "src/data/deviceActivity.ts": 33,

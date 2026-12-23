@@ -934,6 +934,46 @@ class ConfigPolicyReleaseTest : ConfigApplierTestFixtures() {
         }
     }
 
+    @Test fun `Keep Wi-Fi on restores the radio locally and stops when the setting changes`() = runTest {
+        val radio = StrandableRadio().apply { on = false }
+        val store = InMemoryConfigStateStore()
+        val policy = WifiRadioPolicy(radio, { _, _ -> }, 33) { true }
+        val resolver = fixedToggles("wifiRadio" to policy, "wifiRadioKeepOn" to policy.keepOnPolicy())
+        val doc = ConfigApplyPayload(revision = "keep", policies = mapOf("wifiRadio" to true, "wifiRadioKeepOn" to true))
+        val agent = applier(resolver, kiosk(FakeController()), {}, store)
+        assertEquals(ConfigOutcome.APPLIED, agent.apply(doc).outcomes["policies.wifiRadioKeepOn"])
+        assertTrue(radio.on)
+
+        radio.on = false
+        val restarted = applier(resolver, kiosk(FakeController()), {}, store)
+        assertNull(restarted.maintainWifiRadio())
+        assertTrue(radio.on)
+        radio.on = false
+        assertNull(restarted.maintainWifiRadio())
+        assertTrue(radio.on)
+        assertEquals("keep", store.revision())
+
+        restarted.apply(doc.copy(revision = "on", policies = mapOf("wifiRadio" to true)))
+        radio.on = false
+        assertNull(restarted.maintainWifiRadio())
+        assertFalse(radio.on)
+    }
+
+    @Test fun `Wi-Fi maintenance follows a newer delivered Off even if another policy failed`() = runTest {
+        val radio = StrandableRadio()
+        val store = InMemoryConfigStateStore()
+        val policy = WifiRadioPolicy(radio, { _, _ -> }, 33) { true }
+        val bt = FakeToggle("bluetooth", PolicyOutcome.Failed("Bluetooth failed"))
+        val resolver = fixedToggles("wifiRadio" to policy, "wifiRadioKeepOn" to policy.keepOnPolicy(), "bluetooth" to bt)
+        val agent = applier(resolver, kiosk(FakeController()), {}, store)
+        agent.apply(ConfigApplyPayload(revision = "keep", policies = mapOf("wifiRadio" to true, "wifiRadioKeepOn" to true)))
+        val off = mapOf("wifiRadio" to false, "bluetooth" to true)
+        assertFalse(ConfigApplier.succeeded(agent.apply(ConfigApplyPayload(revision = "off", policies = off))))
+        assertEquals("keep", store.load()?.revision)
+        assertNull(agent.maintainWifiRadio())
+        assertFalse(radio.on)
+    }
+
     @Test fun `wifiRadio self-heal reports a stale revision until the server re-sends, across a boot`() = runTest {
         // Cellular stays up, but the server is only reachable over Wi-Fi: no check-in gets through.
         val radio = StrandableRadio(); val state = InMemoryWifiRadioOffState(); val store = InMemoryConfigStateStore()

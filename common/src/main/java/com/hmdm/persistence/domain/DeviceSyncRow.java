@@ -13,6 +13,7 @@ public class DeviceSyncRow {
     private Integer deviceId;
     private String deviceNumber;
     private Integer configurationId;
+    private String wifiRadioOverride;
     private String capabilitiesJson;
     private String appliedConfigRevision;
     /** The latest config.apply result reports a deferred outcome (e.g. Wi-Fi radio Off on the only network). */

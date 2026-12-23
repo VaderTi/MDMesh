@@ -28,7 +28,7 @@
         SELECT devices.id AS deviceId, devices.number, devices.description, devices.lastUpdate,
                devices.configurationId, devices.info, devices.imei, devices.phone, devices.customerId,
                devices.custom1, devices.custom2, devices.custom3, devices.oldNumber, devices.hardwareid,
-               devices.wipedAt,
+               devices.wipedAt, devices.wifiRadioOverride,
                groups.id AS groupId, groups.name AS groupName,
                configurations.name as configName
         FROM devices
@@ -43,6 +43,7 @@
         <result property="description" column="description"/>
         <result property="lastUpdate" column="lastUpdate"/>
         <result property="configurationId" column="configurationId"/>
+        <result property="wifiRadioOverride" column="wifiRadioOverride"/>
         <result property="info" column="info"/>
         <result property="imei" column="imei"/>
         <result property="phone" column="phone"/>

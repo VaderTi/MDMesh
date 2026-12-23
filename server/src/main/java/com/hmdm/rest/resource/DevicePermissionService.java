@@ -78,6 +78,7 @@ public class DevicePermissionService {
         List<DeviceAppPermission> rules = new ArrayList<>(data.getDeviceAppPermissions(device.getId()));
         String scan = devices.latestPermissionScan(number);
         DevicePermissionPolicy view = new DevicePermissionPolicy(device.getId(), cfg, apps, rules, scan, editable, supported);
+        if (device.getWifiRadioOverride() != null) view.wifiRadioOff = "off".equals(device.getWifiRadioOverride());
         if (change == null) return Response.OK(view);
         if (!view.version.equals(change.path("version").textValue())) return Response.ERROR(STALE);
 
@@ -86,6 +87,7 @@ public class DevicePermissionService {
         if (plan.isEmpty()) return Response.ERROR(INVALID);
         plan.forEach((app, edits) -> apply(device.getId(), app, edits, rules));
         DevicePermissionPolicy updated = new DevicePermissionPolicy(device.getId(), cfg, apps, rules, scan, editable, supported);
+        updated.wifiRadioOff = view.wifiRadioOff;
         updated.changed = !view.sameEffectivePolicy(updated);
         return Response.OK(updated);
     }

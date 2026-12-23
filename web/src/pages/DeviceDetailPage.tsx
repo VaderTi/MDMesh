@@ -76,6 +76,7 @@ import { ActivityTab, LocationTab, TelemetryTab } from './DeviceDetailTabs';
 import { activeUserCommand, DeviceUsers, userPollDelay } from './DeviceUsers';
 import { DevicePermissions } from './DevicePermissions';
 import { DeviceLocationPolicyCard } from './DeviceLocationPolicyCard';
+import { DeviceWifiRadioCard } from './DeviceWifiRadioCard';
 import { AppsTab, useAppScan } from './DeviceDetailApps';
 import { ConfiguredKioskDialog, DeviceKioskDialog } from './DeviceKioskDialog';
 import { CORE_ACTION_ACCESS } from '../ext/core/access';
@@ -1223,6 +1224,9 @@ export function DeviceDetailPage() {
               />
             ) : null}
             <DeviceLocationPolicyCard key={device.number} number={device.number} reportAt={reportAt} canEdit={canEdit && !busy && !wiped} onPolicy={setDeviceLocationPolicy} />
+            {device.configurationId != null ? (
+              <DeviceWifiRadioCard key={`${device.number}/${device.configurationId}`} number={device.number} canEdit={canEdit && !busy && !wiped} />
+            ) : null}
             {oneColumn ? null : allActivity}
           </>
         ),

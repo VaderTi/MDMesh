@@ -41,6 +41,10 @@ const common = defineMessages({
     id: 'api.error.commandInvalid',
     defaultMessage: 'The command was incomplete, so it wasn’t queued. Reload the page and try again.',
   },
+  'error.wifiRadioPolicy.invalid': {
+    id: 'api.error.wifiRadioPolicyInvalid',
+    defaultMessage: 'Choose a valid Wi-Fi radio mode.',
+  },
   // The client's own reasons (api/client.ts).
   [UNREACHABLE]: { id: 'api.error.unreachable', defaultMessage: 'The server can’t be reached.' },
   [REFUSED]: { id: 'api.error.refused', defaultMessage: 'The server turned the request down.' },

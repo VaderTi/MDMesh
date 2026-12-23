@@ -435,6 +435,16 @@ class ConfigApplier(
         }
     }
 
+    /** Restore Wi-Fi from the newest local configuration on process start and before a heartbeat check-in. */
+    suspend fun maintainWifiRadio(): String? = locked {
+        val key = WifiRadioPolicy.KEEP_ON_KEY
+        val policies = (store.delivered ?: store.load())?.policies ?: return@locked null
+        if (policies[key] != true || policies[WifiRadioPolicy.CAPABILITY_KEY] == false) return@locked null
+        val available = toggles()
+        available.errors[key]?.reason ?: section("policy $key") { toOutcome(available[key]?.setEnabled(true)) }
+            .takeIf(ConfigOutcome::isFailed)
+    }
+
     /**
      * Heartbeat: undo a `wifiRadio` Off after which the device could not reach the server ([WifiRadioPolicy.selfHeal]).
      * When Wi-Fi was turned back on, the store reports a stale revision, so the server re-sends config.apply, whose

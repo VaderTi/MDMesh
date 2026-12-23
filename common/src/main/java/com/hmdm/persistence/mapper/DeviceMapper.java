@@ -207,9 +207,12 @@ public interface DeviceMapper {
             "AND status = 'done' ORDER BY id DESC LIMIT 1")
     String latestPermissionScan(@Param("number") String number);
 
-    @Select("<script>SELECT id, number, customerId, configurationId, wipedAt FROM devices " +
+    @Select("<script>SELECT id, number, customerId, configurationId, wipedAt, wifiRadioOverride FROM devices " +
             "WHERE number = #{number} AND agentSecretHash IS NOT NULL <if test='lock'>FOR UPDATE</if></script>")
     Device permissionDevice(@Param("number") String number, @Param("lock") boolean lock);
+
+    @Update("UPDATE devices SET wifiRadioOverride = #{mode,jdbcType=VARCHAR} WHERE id = #{id}")
+    void updateWifiRadioOverride(@Param("id") int id, @Param("mode") String mode);
 
     // Hold assignment, catalog and manifest stable from the version check until the edit commits.
     @Select("SELECT id FROM configurations WHERE id = #{id} FOR SHARE")
