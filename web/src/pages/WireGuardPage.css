@@ -3,7 +3,6 @@
   gap: var(--space-3);
 }
 
-.wg-fields,
 .wg-actions {
   display: flex;
   flex-wrap: wrap;
@@ -11,29 +10,18 @@
   gap: var(--space-2);
 }
 
-.wg-stack label {
+.wg-fields {
   display: grid;
-  gap: var(--space-1);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-3);
 }
 
-.wg-stack .wg-check {
-  display: flex;
-  align-items: center;
+.wg-field-wide {
+  grid-column: 1 / -1;
 }
 
-.wg-stack input,
-.wg-stack select,
-.wg-stack textarea {
-  font: inherit;
-}
-
-.wg-stack textarea {
-  width: 100%;
-  font-family: var(--font-mono);
-}
-
-.wg-stack textarea[aria-invalid="true"] {
-  outline: var(--hairline) solid currentcolor;
+.v2 .wg-fields .wg-secret {
+  min-height: var(--control-md);
 }
 
 .wg-scroll {

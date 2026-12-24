@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { wireGuard, wireGuardError, type WireGuardProfile } from '../api/wireGuard';
-import { Button, Card, CopyField } from '../ui';
+import { Button, Callout, Card, CardHeader, Checkbox, CopyField, Field, Input, Modal, Select, Textarea } from '../ui';
 import { useWireGuardText, type WireGuardText } from './wireGuardText';
 
 const interfaceFields = ['PrivateKey', 'Address', 'DNS', 'MTU', 'ListenPort'] as const;
@@ -50,37 +50,48 @@ function writeTemplateKey(template: string, privateKey: string): string | undefi
 
 const portFields = new Set(['ListenPort', 'ServerPort']);
 
-function FieldsEditor({ fields, values, onChange, t, generating }: {
-  fields: readonly string[]; values: Fields; onChange: (values: Fields) => void; t: WireGuardText; generating?: boolean;
+function FieldsEditor({ fields, values, onChange, t, showKeys, generating }: {
+  fields: readonly string[]; values: Fields; onChange: (values: Fields) => void; t: WireGuardText;
+  showKeys: boolean; generating?: boolean;
 }) {
   const labels: Record<string, string> = {
     Address: t('deviceAddresses'), PrivateKey: t('devicePrivateKey'), ListenPort: t('devicePort'),
     ServerAddress: t('serverAddress'), ServerPort: t('serverPort'), PublicKey: t('serverPublicKey'),
     AllowedIPs: t('allowedAddresses'),
   };
-  return <div className="wg-fields">{fields.map((field) => (
-    <label key={field}>{labels[field] ?? field}
-      <input type={portFields.has(field) ? 'number' : secretFields.has(field) ? 'password' : 'text'}
-        autoComplete="off" spellCheck={false} disabled={generating && field === 'PrivateKey'}
+  return <div className="wg-fields">{fields.map((field) => {
+    const secret = secretFields.has(field);
+    const value = values[field] ?? '';
+    const change = (next: string) => onChange({ ...values, [field]: next });
+    return <Field key={field} label={labels[field] ?? field}
+      className={secret || field === 'PublicKey' || field === 'AllowedIPs' ? 'wg-field-wide' : undefined}>
+      {secret ? <Textarea className="wg-secret" mono rows={1} autoComplete="off" spellCheck={false}
+        readOnly={!showKeys} disabled={generating && field === 'PrivateKey'}
+        value={showKeys ? value : value && '••••••••'}
+        onChange={(event) => change(event.target.value)} />
+      : <Input mono type={portFields.has(field) ? 'number' : 'text'} autoComplete="off" spellCheck={false}
         min={field === 'ServerPort' ? 1 : field === 'ListenPort' ? 0 : undefined}
         max={portFields.has(field) ? 65535 : undefined}
         required={['Address', 'PublicKey'].includes(field)
           || field === 'ServerAddress' && Boolean(values.ServerPort?.trim())
           || field === 'ServerPort' && Boolean(values.ServerAddress?.trim())}
-        value={values[field] ?? ''} onChange={(event) => onChange({ ...values, [field]: event.target.value })} />
-    </label>
-  ))}</div>;
+        value={value} onChange={(event) => change(event.target.value)} />}
+    </Field>;
+  })}</div>;
 }
 
 export function WireGuardProfileEditor({ profile, onSaved, onApplied, onCancel }: {
   profile?: WireGuardProfile; onSaved: () => void; onApplied?: (device: string) => void; onCancel: () => void;
 }) {
   const t = useWireGuardText();
+  const formId = useId();
   const [name, setName] = useState(profile?.name ?? '');
   const [locked, setLocked] = useState(profile?.defaultLocked ?? false);
   const [replace, setReplace] = useState(!profile);
   const [rawMode, setRawMode] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
+  const [showKeys, setShowKeys] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [raw, setRaw] = useState('');
   const [iface, setIface] = useState<Fields>({});
   const [peers, setPeers] = useState([{ id: 1, fields: {} as Fields }]);
@@ -110,6 +121,7 @@ export function WireGuardProfileEditor({ profile, onSaved, onApplied, onCancel }
       const { publicKey, privateKey } = await newKeys();
       setIface((previous) => ({ ...previous, PrivateKey: privateKey }));
       setDevicePublicKey(publicKey);
+      setDirty(true);
     } catch {
       setError(t('keyGenerationFailed'));
     } finally {
@@ -159,42 +171,45 @@ export function WireGuardProfileEditor({ profile, onSaved, onApplied, onCancel }
     }
   }
 
-  return <Card>
-    <form className="wg-stack" onSubmit={(event) => { void submit(event); }}>
-      <h2>{profile ? t('editProfile') : t('newWgProfile')}</h2>
-      <label>{t('profileName')}<input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></label>
-      <label className="wg-check"><input type="checkbox" checked={locked} onChange={(event) => setLocked(event.target.checked)} />
-        {t('lockFirst')}</label>
-      {profile && <label className="wg-check"><input type="checkbox" checked={replace} onChange={(event) => setReplace(event.target.checked)} />
-        {t('replaceConfig')}</label>}
+  return <Modal open size="lg" title={profile ? t('editProfile') : t('newWgProfile')}
+    dirty={dirty && !busy} dismissOnBackdrop={false} onClose={() => { if (!busy) onCancel(); }}
+    footer={<>
+      <Button size="lg" variant="ghost" disabled={busy} onClick={onCancel}>{t('cancel')}</Button>
+      <Button size="lg" form={formId} type="submit" variant="primary" pending={busy} disabled={generating}>{t('saveProfile')}</Button>
+      <Button size="lg" form={formId} type="submit" value="apply" pending={busy} disabled={generating || !deviceNumber.trim()}>
+        {t('saveAndApply')}
+      </Button>
+    </>}>
+    <form id={formId} autoComplete="off" className="wg-stack" onChange={() => setDirty(true)}
+      onSubmit={(event) => { void submit(event); }}>
+      <Field label={t('profileName')}><Input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></Field>
+      <Checkbox label={t('lockFirst')} checked={locked} onChange={(event) => setLocked(event.target.checked)} />
+      {profile && <Checkbox label={t('replaceConfig')} checked={replace} onChange={(event) => setReplace(event.target.checked)} />}
       {replace && <>
-        <label>{t('configFormat')}<select value={rawMode ? 'raw' : 'fields'} onChange={(event) => setRawMode(event.target.value === 'raw')}>
+        <Field label={t('configFormat')}><Select value={rawMode ? 'raw' : 'fields'} onChange={(event) => setRawMode(event.target.value === 'raw')}>
           <option value="fields">{t('structured')}</option><option value="raw">{t('raw')}</option>
-        </select></label>
+        </Select></Field>
         {rawMode ? <>
-          <label className="wg-check">
-            <input type="checkbox" checked={useGeneratedTemplateKey}
-              onChange={(event) => setUseGeneratedTemplateKey(event.target.checked)} />
-            {t('generateTemplatePrivateKey')}
-          </label>
+          <Checkbox label={t('generateTemplatePrivateKey')} checked={useGeneratedTemplateKey}
+            onChange={(event) => setUseGeneratedTemplateKey(event.target.checked)} />
           <small>{t('generateTemplatePrivateKeyHelp')}</small>
-          <label>{t('importConfig')}<input type="file" accept=".conf,text/plain" onChange={(event) => {
+          <Field label={t('importConfig')}><Input type="file" accept=".conf,text/plain" onChange={(event) => {
             const file = event.target.files?.[0];
             if (!file) return;
             if (file.size > 16384) { setError(t('fileTooLarge')); return; }
             void file.text().then((text) => { setRaw(text); setShowRaw(false); setError(''); })
               .catch(() => setError(t('fileRead')));
-          }} /></label>
-          <label className="wg-check"><input type="checkbox" checked={showRaw} onChange={(event) => setShowRaw(event.target.checked)} />
-            {t('showKeys')}</label>
-          <label>{t('configText')}<textarea rows={10} maxLength={16384} spellCheck={false} autoComplete="off"
-            aria-invalid={Boolean(error)} aria-describedby={error ? 'wg-profile-error' : undefined}
+          }} /></Field>
+          <Checkbox label={t('showKeys')} checked={showRaw} onChange={(event) => setShowRaw(event.target.checked)} />
+          <Field label={t('configText')}><Textarea mono rows={10} maxLength={16384} spellCheck={false} autoComplete="off"
+            aria-invalid={Boolean(error)} aria-describedby={error ? `${formId}-error` : undefined}
             readOnly={!showRaw} value={showRaw ? raw : raw.replace(/^(\s*(?:PrivateKey|PresharedKey)\s*=).*$/gim, '$1 ••••••••')}
-            onChange={(event) => setRaw(event.target.value)} /></label>
+            onChange={(event) => setRaw(event.target.value)} /></Field>
         </> : <>
-          <fieldset className="wg-stack">
-            <legend>{t('interfaceSection')}</legend>
-            <FieldsEditor fields={interfaceFields} values={iface} t={t} generating={generating} onChange={(fields) => {
+          <Checkbox label={t('showStructuredKeys')} checked={showKeys} onChange={(event) => setShowKeys(event.target.checked)} />
+          <Card className="wg-stack">
+            <CardHeader title={t('interfaceSection')} />
+            <FieldsEditor fields={interfaceFields} values={iface} t={t} showKeys={showKeys} generating={generating} onChange={(fields) => {
               if (fields.PrivateKey !== iface.PrivateKey) setDevicePublicKey('');
               setIface(fields);
             }} />
@@ -207,35 +222,28 @@ export function WireGuardProfileEditor({ profile, onSaved, onApplied, onCancel }
               <CopyField value={devicePublicKey} aria-label={t('devicePublicKey')} />
               <small>{t('devicePublicKeyHelp')}</small>
             </div>}
-          </fieldset>
-          {peers.map((peer) => <fieldset key={peer.id}>
-            <legend>{t('peerSection')}</legend>
-            <FieldsEditor fields={peerInputs} values={peer.fields} t={t} onChange={(fields) => setPeers((previous) =>
+          </Card>
+          {peers.map((peer) => <Card className="wg-stack" key={peer.id}>
+            <CardHeader title={t('peerSection')} actions={peers.length > 1 && <Button size="sm"
+              onClick={() => {
+                setDirty(true);
+                setPeers((previous) => previous.filter((entry) => entry.id !== peer.id));
+              }}>{t('removePeer')}</Button>} />
+            <FieldsEditor fields={peerInputs} values={peer.fields} t={t} showKeys={showKeys} onChange={(fields) => setPeers((previous) =>
               previous.map((entry) => entry.id === peer.id ? { ...entry, fields } : entry))} />
-            <Button type="button" size="sm" disabled={peers.length === 1}
-              onClick={() => setPeers((previous) => previous.filter((entry) => entry.id !== peer.id))}>{t('removePeer')}</Button>
-          </fieldset>)}
-          <Button type="button" disabled={peers.length >= 16} onClick={() => {
+          </Card>)}
+          <div><Button type="button" disabled={peers.length >= 16} onClick={() => {
+            setDirty(true);
             setPeers([...peers, { id: nextPeer, fields: {} }]);
             setNextPeer(nextPeer + 1);
-          }}>{t('addPeer')}</Button>
+          }}>{t('addPeer')}</Button></div>
         </>}
       </>}
-      <label>{t('applyDeviceNumber')}
-        <input value={deviceNumber} onChange={(event) => setDeviceNumber(event.target.value)} />
-      </label>
-      {deviceNumber.trim() && <label className="wg-check">
-        <input type="checkbox" checked={autoStart} onChange={(event) => setAutoStart(event.target.checked)} />
-        {t('autoStart')}
-      </label>}
-      {error && <p id="wg-profile-error" role="alert">{error}</p>}
-      <div className="wg-actions">
-        <Button type="submit" variant="primary" pending={busy} disabled={generating}>{t('saveProfile')}</Button>
-        <Button type="submit" value="apply" pending={busy} disabled={generating || !deviceNumber.trim()}>
-          {t('saveAndApply')}
-        </Button>
-        <Button type="button" disabled={busy} onClick={onCancel}>{t('cancel')}</Button>
-      </div>
+      <Field label={t('applyDeviceNumber')}>
+        <Input value={deviceNumber} onChange={(event) => setDeviceNumber(event.target.value)} />
+      </Field>
+      {deviceNumber.trim() && <Checkbox label={t('autoStart')} checked={autoStart} onChange={(event) => setAutoStart(event.target.checked)} />}
+      {error && <Callout role="alert" tone="alert"><span id={`${formId}-error`}>{error}</span></Callout>}
     </form>
-  </Card>;
+  </Modal>;
 }

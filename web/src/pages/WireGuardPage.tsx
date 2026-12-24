@@ -6,7 +6,8 @@ import { wireGuard, wireGuardError, type TunnelAction, type WireGuardAssignment,
 import { CORE_ACTION_ACCESS } from '../ext/core/access';
 import { usePermission } from '../ext/permissions';
 import { paths } from '../routes';
-import { Button, Card, CopyField, PageHeader } from '../ui';
+import { Button, Card, CardHeader, Checkbox, CopyField, EmptyState, ErrorState, Field, IconPlus, Input,
+  LabelledSelect, PageHeader, SearchInput, Select, SkeletonRows, Textarea } from '../ui';
 import { WireGuardProfileEditor } from './WireGuardProfileEditor';
 import { useWireGuardText, type WireGuardTextKey } from './wireGuardText';
 import './WireGuardPage.css';
@@ -104,12 +105,12 @@ function Assign({ profiles, fixedDevice, rows, onQueued }: {
   const options = (target: string) => profiles.filter((item) =>
     !rows.some((row) => row.profileId === item.id && row.deviceNumber !== target));
   const chooseProfile = (value: string, target: string, change: (value: string) => void) => (
-    <select required value={value} onChange={(event) => change(event.target.value)}>
+    <Select required value={value} onChange={(event) => change(event.target.value)}>
       <option value="">{t('selectProfile')}</option>
       {options(target).map((item) => <option key={item.id} value={item.id}>
         {item.defaultLocked ? t('lockedProfile', { name: item.name }) : item.name}
       </option>)}
-    </select>
+    </Select>
   );
 
   const conflict = (target: string, chosen: string) =>
@@ -141,35 +142,34 @@ function Assign({ profiles, fixedDevice, rows, onQueued }: {
   }
 
   return <Card>
-    <form className="wg-stack" onSubmit={(event) => { void submit(event); }}>
-      <h2>{t('assignTitle')}</h2>
-      {!fixedDevice && <label>{t('target')}
-        <select value={mode} onChange={(event) => { setMode(event.target.value); setError(''); }}>
+    <form autoComplete="off" className="wg-stack" onSubmit={(event) => { void submit(event); }}>
+      <CardHeader title={t('assignTitle')} />
+      {!fixedDevice && <Field label={t('target')}>
+        <Select value={mode} onChange={(event) => { setMode(event.target.value); setError(''); }}>
           <option value="device">{t('device')}</option><option value="group">{t('groupTarget')}</option>
-        </select>
-      </label>}
+        </Select>
+      </Field>}
       {mode === 'device' ? <>
-        {!fixedDevice && <label>{t('deviceNumber')}
-          <input required list="wg-fleet-devices" value={number} onChange={(event) => { setNumber(event.target.value); setProfile(''); }} />
+        {!fixedDevice && <Field label={t('deviceNumber')}>
+          <Input required list="wg-fleet-devices" value={number} onChange={(event) => { setNumber(event.target.value); setProfile(''); }} />
           <datalist id="wg-fleet-devices">{devices.map((item) => <option value={item.number} key={item.id}>{item.description}</option>)}</datalist>
-        </label>}
-        <label>{t('tunnelProfile')}{chooseProfile(profile, device, setProfile)}</label>
+        </Field>}
+        <Field label={t('tunnelProfile')}>{chooseProfile(profile, device, setProfile)}</Field>
       </> : <>
-        <label>{t('group')}<select required value={group || ''} onChange={(event) => {
+        <Field label={t('group')}><Select required value={group || ''} onChange={(event) => {
           setGroup(Number(event.target.value)); setGroupDevices([]); setGroupProfiles({}); setError('');
         }}>
           <option value="">{t('chooseGroup')}</option>
           {groups.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
-        </select></label>
-        {groupDevices.map((target) => <label key={target}>{target}
+        </Select></Field>
+        {groupDevices.map((target) => <Field label={target} key={target}>
           {chooseProfile(groupProfiles[target] ?? '', target, (value) => setGroupProfiles((previous) => ({ ...previous, [target]: value })))}
-        </label>)}
+        </Field>)}
       </>}
-      <label className="wg-check"><input type="checkbox" checked={autoStart} onChange={(event) => setAutoStart(event.target.checked)} />
-        {t('autoStart')}</label>
-      <label>{t('rollbackTimeout')}
-        <input required type="number" min={5} max={120} value={timeout} onChange={(event) => setTimeout(Number(event.target.value))} />
-      </label>
+      <Checkbox label={t('autoStart')} checked={autoStart} onChange={(event) => setAutoStart(event.target.checked)} />
+      <Field label={t('rollbackTimeout')}>
+        <Input required type="number" min={5} max={120} value={timeout} onChange={(event) => setTimeout(Number(event.target.value))} />
+      </Field>
       {error && <p role="alert">{error}</p>}
       {hasConflict && <p role="alert">{t('conflict')}</p>}
       <div><Button variant="primary" type="submit" pending={busy} disabled={hasConflict || mode === 'group' && !groupDevices.length}>{t('apply')}</Button></div>
@@ -178,17 +178,20 @@ function Assign({ profiles, fixedDevice, rows, onQueued }: {
 }
 
 export function WireGuardPage() {
-  const t = useWireGuardText();
-  return <><PageHeader title={t('title')} /><WireGuardTunnels /></>;
+  return <WireGuardTunnels showHeader />;
 }
 
-export function WireGuardTunnels({ device }: { device?: string }) {
+export function WireGuardTunnels({ device, showHeader }: { device?: string; showHeader?: boolean }) {
   const t = useWireGuardText();
   const canEdit = usePermission(CORE_ACTION_ACCESS.editDevices);
   const canProfiles = usePermission({ ...CORE_ACTION_ACCESS.editDevices, when: ({ user }) => user.allDevices });
   const canExport = usePermission({ permission: 'settings' });
-  const [rows, setRows] = useState<WireGuardAssignment[]>([]);
-  const [profiles, setProfiles] = useState<WireGuardProfile[]>([]);
+  const [tunnels, setTunnels] = useState<WireGuardAssignment[]>();
+  const [loadedProfiles, setLoadedProfiles] = useState<WireGuardProfile[]>();
+  const [tunnelError, setTunnelError] = useState('');
+  const [profileError, setProfileError] = useState('');
+  const rows = tunnels ?? [];
+  const profiles = loadedProfiles ?? [];
   const [editor, setEditor] = useState<WireGuardProfile | 'new' | null>(null);
   const [revealed, setRevealed] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -203,9 +206,12 @@ export function WireGuardTunnels({ device }: { device?: string }) {
   const reload = useCallback(async (signal?: AbortSignal) => {
     try {
       const current = await wireGuard.tunnels(device, signal);
-      if (!signal?.aborted) setRows(current);
+      if (!signal?.aborted) {
+        setTunnels(current);
+        setTunnelError('');
+      }
     } catch (reason) {
-      if (!signal?.aborted) setError(wireGuardError(reason, t));
+      if (!signal?.aborted) setTunnelError(wireGuardError(reason, t));
     }
   }, [device, t]);
 
@@ -213,9 +219,12 @@ export function WireGuardTunnels({ device }: { device?: string }) {
     if (!canProfiles) return;
     try {
       const current = await wireGuard.profiles(signal);
-      if (!signal?.aborted) setProfiles(current);
+      if (!signal?.aborted) {
+        setLoadedProfiles(current);
+        setProfileError('');
+      }
     } catch (reason) {
-      if (!signal?.aborted) setError(wireGuardError(reason, t));
+      if (!signal?.aborted) setProfileError(wireGuardError(reason, t));
     }
   }, [canProfiles, t]);
 
@@ -283,27 +292,31 @@ export function WireGuardTunnels({ device }: { device?: string }) {
   const selectedRows = filtered.filter((row) => selected.has(row.id));
   const actions = tunnelActions.filter((action) => action !== 'apply' || canProfiles);
 
-  return <div className="wg-stack">
+  const createProfile = canProfiles && <Button variant="primary" icon={<IconPlus />} onClick={() => setEditor('new')}>{t('newProfile')}</Button>;
+
+  return <>{showHeader && <PageHeader title={t('title')} actions={createProfile || undefined} />}
+  <div className="wg-stack">
     <Card className="wg-stack">
       <div className="wg-actions">
-        <label>{t('search')}<input type="search" value={q} onChange={(event) => setQ(event.target.value)} /></label>
-        {!device && <label>{t('device')}<select value={filterDevice} onChange={(event) => setFilterDevice(event.target.value)}>
+        <SearchInput aria-label={t('search')} placeholder={t('search')} value={q} onChange={setQ} />
+        {!device && <LabelledSelect label={t('device')} value={filterDevice} onChange={(event) => setFilterDevice(event.target.value)}>
           <option value="">{t('allDevices')}</option>
           {[...new Set(rows.map((row) => row.deviceNumber))].map((number) => <option key={number}>{number}</option>)}
-        </select></label>}
-        <label>{t('statusLabel')}<select value={filterState} onChange={(event) => setFilterState(event.target.value)}>
+        </LabelledSelect>}
+        <LabelledSelect label={t('statusLabel')} value={filterState} onChange={(event) => setFilterState(event.target.value)}>
           <option value="">{t('anyStatus')}</option>{(['up', 'down', 'pendingState', 'unconfirmedState', 'unappliedState'] as const).map((state) => <option key={state} value={state}>{t(state)}</option>)}
-        </select></label>
-        <label>{t('lock')}<select value={filterLock} onChange={(event) => setFilterLock(event.target.value)}>
+        </LabelledSelect>
+        <LabelledSelect label={t('lock')} value={filterLock} onChange={(event) => setFilterLock(event.target.value)}>
           <option value="">{t('anyLock')}</option><option value="locked">{t('locked')}</option><option value="unlocked">{t('unlocked')}</option>
-        </select></label>
-        <Button onClick={() => { setError(''); void reload(); }}>{t('reload')}</Button>
+        </LabelledSelect>
+        {!tunnelError && <Button onClick={() => { void reload(); }}>{t('reload')}</Button>}
         {device && canEdit && <Button disabled={busy || rows.some(pending)} onClick={() => {
           void wireGuard.status(device).then(() => queued(t('refreshQueued')), (reason) => setError(wireGuardError(reason, t)));
         }}>{t('refreshDevice')}</Button>}
       </div>
       {error && <p role="alert">{error}</p>}
       {feedback && <p role="status">{feedback}</p>}
+      {tunnelError && <ErrorState thing={t('tunnelsSubject')} detail={tunnelError} onRetry={() => { void reload(); }} />}
       {canEdit && selectedRows.length > 0 && <div className="wg-actions">
         {actions.map((action) => <Button key={action} size="sm" disabled={busy || selectedRows.every((row) => actionDisabled(row, action, rows))}
           onClick={() => { void perform(action, selectedRows); }}>{t('bulkAction', { action: t(action) })}</Button>)}
@@ -313,7 +326,7 @@ export function WireGuardTunnels({ device }: { device?: string }) {
           <thead><tr>{canEdit && <th scope="col">{t('selectColumn')}</th>}<th scope="col">{t('tunnel')}</th>{!device && <th scope="col">{t('device')}</th>}
             <th scope="col">{t('state')}</th><th scope="col">{t('handshake')}</th>{canEdit && <th scope="col">{t('actions')}</th>}</tr></thead>
           <tbody>{filtered.map((row) => <tr key={row.id}>
-            {canEdit && <td><input aria-label={t('selectRow', { name: row.name, device: row.deviceNumber })} type="checkbox" checked={selected.has(row.id)}
+            {canEdit && <td><Checkbox aria-label={t('selectRow', { name: row.name, device: row.deviceNumber })} checked={selected.has(row.id)}
               onChange={(event) => {
                 const next = new Set(selected);
                 if (event.target.checked) next.add(row.id); else next.delete(row.id);
@@ -332,11 +345,15 @@ export function WireGuardTunnels({ device }: { device?: string }) {
             })}</div></td>}
           </tr>)}</tbody>
         </table>
-      </div> : <p>{t('empty')}</p>}
+      </div> : !tunnelError && (tunnels ? <EmptyState bare title={t('empty')} /> : <SkeletonRows />)}
     </Card>
     {canProfiles && profiles.length > 0 && <Assign key={device ?? 'fleet'} profiles={profiles} fixedDevice={device} rows={rows} onQueued={queued} />}
+    {device && canProfiles && profileError && <ErrorState thing={t('profilesSubject')} detail={profileError}
+      onRetry={() => { void loadProfiles(); }} />}
     {!device && canProfiles && <Card className="wg-stack">
-      <div className="wg-actions"><h2>{t('profiles')}</h2><Button variant="primary" onClick={() => setEditor('new')}>{t('newProfile')}</Button></div>
+      <CardHeader title={t('profiles')} actions={!showHeader && createProfile} />
+      {profileError && <ErrorState thing={t('profilesSubject')} detail={profileError} onRetry={() => { void loadProfiles(); }} />}
+      {!profileError && (loadedProfiles ? !profiles.length && <EmptyState bare title={t('noProfiles')} /> : <SkeletonRows />)}
       {profiles.map((profile) => <div className="wg-stack" key={profile.id}>
         <div className="wg-actions">
           <strong>{profile.name}</strong>{profile.defaultLocked && <span>{t('lockOnApply')}</span>}
@@ -350,11 +367,11 @@ export function WireGuardTunnels({ device }: { device?: string }) {
       </div>)}
     </Card>}
     {revealed && canExport && <Card className="wg-stack">
-      <label>{t('configText')}<textarea readOnly rows={12} value={revealed} spellCheck={false} /></label>
+      <Field label={t('configText')}><Textarea mono readOnly rows={12} value={revealed} spellCheck={false} /></Field>
       <div><Button onClick={() => setRevealed(null)}>{t('close')}</Button></div>
     </Card>}
     {editor && <WireGuardProfileEditor key={editor === 'new' ? 'new' : editor.id} profile={editor === 'new' ? undefined : editor}
       onApplied={(number) => queued(t('applyQueuedDevice', { device: number }))}
       onCancel={() => { setEditor(null); void loadProfiles(); }} onSaved={() => { setEditor(null); void loadProfiles(); }} />}
-  </div>;
+  </div></>;
 }

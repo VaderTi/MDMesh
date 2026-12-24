@@ -25,15 +25,16 @@ separate records.
 
 1. Configure a peer for each device on the WireGuard server. Give each device its own key and
    tunnel address.
-2. Create a profile using the structured editor or import a WireGuard `.conf`. Android support
+2. Choose **New profile** at the top of the WireGuard page. Use the structured editor or import a WireGuard `.conf`. Android support
    covers one interface, up to 16 peers, addresses, DNS, MTU, listen port, peer endpoints,
    AllowedIPs, preshared keys and persistent keepalive.
    In the structured editor, enter the server hostname or IP address, its UDP port and public
    key, and the addresses or CIDR ranges to route through that peer. The optional device UDP
    listen port applies to the device interface. AllowedIPs matches IP addresses and CIDR ranges.
    **Generate device keys** uses the browser's X25519 support over HTTPS. Copy the device public
-   key into that device's peer on your WireGuard server. The private key is masked in the editor
-   and sent with the configuration when you save. The device public key is also available on
+   key into that device's peer on your WireGuard server. Use **Show and edit private and preshared keys**
+   to enter an existing key. The editor masks these keys by default and sends them with the
+   configuration when you save. The device public key is also available on
    saved profiles. For a profile saved before this update, re-import or replace its configuration
    to show its device public key.
    To use a `.conf` as a template, paste it or import the file and leave **Generate a device

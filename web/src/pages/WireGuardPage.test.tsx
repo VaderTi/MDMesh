@@ -2,8 +2,44 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { renderInConsole, ROLES, settled, stubApi } from '../test/console';
-import { WireGuardTunnels } from './WireGuardPage';
+import { chooseOption } from '../test/select';
+import { WireGuardPage, WireGuardTunnels } from './WireGuardPage';
 import { WireGuardProfileEditor } from './WireGuardProfileEditor';
+
+it('opens a clean profile dialog from the page header without sign-in fields', async () => {
+  stubApi(() => []);
+  renderInConsole(<WireGuardPage />, { user: ROLES.admin });
+  const header = screen.getByRole('heading', { name: 'WireGuard tunnels' }).closest('header')!;
+  fireEvent.click(within(header).getByRole('button', { name: 'New profile' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'New WireGuard profile' }));
+  const address = dialog.getByLabelText<HTMLInputElement>('Device tunnel addresses (CIDR)');
+  const privateKey = dialog.getByLabelText<HTMLTextAreaElement>('Device private key');
+  expect(address.value).toBe('');
+  expect(address.autocomplete).toBe('off');
+  expect(privateKey.value).toBe('');
+  expect(privateKey.readOnly).toBe(true);
+  expect(dialog.getByRole('button', { name: 'Save profile' }).closest('[role="dialog"]')?.querySelector('input[type="password"]')).toBeNull();
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+  await settled();
+});
+
+it('shows a tunnel load error separately from profiles and clears it on a successful retry', async () => {
+  const fetch = stubApi(() => []);
+  const next = fetch.getMockImplementation()!;
+  let fail = true;
+  fetch.mockImplementation((input, init) => fail && String(input).includes('/wireguard/tunnels')
+    ? Promise.resolve(new Response('Server error', { status: 500 }))
+    : next(input, init));
+  renderInConsole(<WireGuardPage />, { user: ROLES.admin });
+  const error = await screen.findByRole('alert');
+  expect(error.textContent).toContain('Couldn’t load WireGuard tunnels.');
+  expect(screen.queryByText('No matching tunnels.')).toBeNull();
+  expect(await screen.findByText('No WireGuard profiles yet.')).toBeTruthy();
+  fail = false;
+  fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('No matching tunnels.')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
 
 it('keeps Down and Remove disabled until a locked tunnel is unlocked', async () => {
   stubApi((url) => {
@@ -75,10 +111,12 @@ it('generates device keys, saves the server peer configuration and applies it to
     const enter = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
     fireEvent.click(screen.getByRole('button', { name: 'Generate device keys' }));
     const publicKey = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Device public key' });
-    const privateKey = screen.getByLabelText<HTMLInputElement>('Device private key');
+    const privateKey = screen.getByLabelText<HTMLTextAreaElement>('Device private key');
     expect(publicKey.value).toMatch(/^[A-Za-z0-9+/]{43}=$/);
-    expect(privateKey.value).toMatch(/^[A-Za-z0-9+/]{43}=$/);
-    expect(privateKey.type).toBe('password');
+    expect(privateKey.value).toBe('••••••••');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show and edit private and preshared keys' }));
+    const revealedKey = privateKey.value;
+    expect(revealedKey).toMatch(/^[A-Za-z0-9+/]{43}=$/);
     enter('Profile name', 'Office');
     enter('Device tunnel addresses (CIDR)', '10.77.0.2/32');
     enter('Device UDP listen port (optional)', '50123');
@@ -94,7 +132,7 @@ it('generates device keys, saves the server peer configuration and applies it to
     expect(configuration).toContain('ListenPort = 50123');
     expect(configuration).toContain('AllowedIPs = 10.77.0.0/24');
     expect(configuration).toContain('PublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=');
-    expect(configuration).toContain(`PrivateKey = ${privateKey.value}`);
+    expect(configuration).toContain(`PrivateKey = ${revealedKey}`);
     expect(configuration).not.toContain(publicKey.value);
   } finally {
     vi.unstubAllGlobals();
@@ -115,7 +153,7 @@ it.each(['', 'PrivateKey = placeholder\r\n'])('inserts a generated private key i
     const saved = vi.fn();
     renderInConsole(<WireGuardProfileEditor onSaved={saved} onCancel={() => {}} />, { user: ROLES.admin });
     fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: 'Template' } });
-    fireEvent.change(screen.getByLabelText('Configuration format'), { target: { value: 'raw' } });
+    chooseOption(screen.getByRole('combobox', { name: 'Configuration format' }), 'WireGuard .conf');
     const template = [
       '[Interface]', 'ListenPort = 51820', 'Address = 10.77.0.2/32', 'DNS = 9.9.9.9', 'MTU = 1420', '',
       '[Peer]', 'PublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=',

@@ -7,7 +7,6 @@ package com.hmdm.rest.resource;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.google.inject.Inject;
 import com.hmdm.notification.AgentWakeHub;
 import com.hmdm.rest.json.Response;
 import com.hmdm.rest.resource.support.WireGuardProblem;
@@ -16,6 +15,7 @@ import com.hmdm.rest.resource.support.WireGuardTransport;
 import com.hmdm.security.Actor;
 import com.hmdm.security.SecurityContext;
 
+import javax.inject.Inject;
 import javax.servlet.ServletContext;
 import javax.servlet.http.HttpServletRequest;
 import javax.ws.rs.Consumes;
@@ -39,11 +39,18 @@ import java.util.function.IntFunction;
 @Consumes(MediaType.APPLICATION_JSON)
 @com.hmdm.rest.filter.AgentBodyLimit
 public class WireGuardResource {
-    @Inject private WireGuardService wireGuard;
-    @Inject private WireGuardTransport transport;
-    @Inject private AgentWakeHub wake;
+    private final WireGuardService wireGuard;
+    private final WireGuardTransport transport;
+    private final AgentWakeHub wake;
     @Context private HttpServletRequest request;
     @Context private ServletContext servletContext;
+
+    @Inject
+    public WireGuardResource(WireGuardService wireGuard, WireGuardTransport transport, AgentWakeHub wake) {
+        this.wireGuard = wireGuard;
+        this.transport = transport;
+        this.wake = wake;
+    }
 
     @GET
     @Path("/profiles")

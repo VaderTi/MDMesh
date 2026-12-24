@@ -2200,6 +2200,9 @@
   "wireguard.newWgProfile": {
     "defaultMessage": "New WireGuard profile"
   },
+  "wireguard.noProfiles": {
+    "defaultMessage": "No WireGuard profiles yet."
+  },
   "wireguard.onePerDevice": {
     "defaultMessage": "{name} already has a command for this device."
   },
@@ -2214,6 +2217,9 @@
   },
   "wireguard.profiles": {
     "defaultMessage": "Profiles"
+  },
+  "wireguard.profilesSubject": {
+    "defaultMessage": "WireGuard profiles"
   },
   "wireguard.queued": {
     "defaultMessage": "{action} queued for {count, plural, one {# device} other {# devices}}."
@@ -2278,6 +2284,9 @@
   "wireguard.showKeys": {
     "defaultMessage": "Show keys and edit imported text"
   },
+  "wireguard.showStructuredKeys": {
+    "defaultMessage": "Show and edit private and preshared keys"
+  },
   "wireguard.state": {
     "defaultMessage": "State"
   },
@@ -2304,6 +2313,9 @@
   },
   "wireguard.tunnelProfile": {
     "defaultMessage": "Tunnel profile"
+  },
+  "wireguard.tunnelsSubject": {
+    "defaultMessage": "WireGuard tunnels"
   },
   "wireguard.unappliedState": {
     "defaultMessage": "Not applied"
