@@ -235,7 +235,7 @@ describe('Device permissions', () => {
     const body = JSON.parse(request.payload);
     expect(body).toEqual({ release: expect.arrayContaining(releaseExample.release) });
     expect(body.release).toHaveLength(releaseExample.release.length);
-    expect(screen.getByRole('status').textContent).toBe('Queued');
+    expect((await screen.findByRole('status')).textContent).toBe('Queued');
   });
 
   it('requires a current successful scan to preview a release', async () => {

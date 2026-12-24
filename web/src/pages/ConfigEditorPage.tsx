@@ -240,9 +240,9 @@ function EditorLoader({ id, from }: { id: string; from: string | null }) {
   );
 
   if (state.kind !== 'ready') {
-    // The name comes with the configuration: until then a placeholder, and after a failure the id from the URL.
-    const num = isNew ? null : parseId(id);
-    const title = isNew ? NEW_TITLE : num != null ? `Configuration ${num}` : 'Configuration';
+    // The name comes with the configuration: until then a placeholder, and after a failure just "Configuration" (an id
+    // from the URL reads like a name it doesn't have).
+    const title = isNew ? NEW_TITLE : 'Configuration';
     return (
       <>
         <PageHeader
@@ -262,7 +262,7 @@ function EditorLoader({ id, from }: { id: string; from: string | null }) {
         />
         {state.kind === 'loading' ? (
           <Card aria-busy="true">
-            <SkeletonFacts count={6} label="Loading configuration…" />
+            <SkeletonFacts count={6} label="Loading configuration" />
           </Card>
         ) : state.kind === 'error' ? (
           <ErrorState thing="this configuration" detail={state.reason || undefined} onRetry={() => setAttempt((n) => n + 1)} />
@@ -1071,7 +1071,7 @@ function Editor({
       disabled={!appsReady || backgroundUploading || invalidAppUseAllowlist}
       disabledReason={saveBlocked}
       pending={busy}
-      pendingLabel="Creating…"
+      pendingLabel="Creating"
     >
       Create configuration
     </Button>
@@ -1093,7 +1093,7 @@ function Editor({
   // ---- save bar sentence ----
   let message: ReactNode;
   if (appsError && !appsReady) message = 'Saving is off until the assigned apps load.';
-  else if (!appsReady) message = 'Loading the assigned apps…';
+  else if (!appsReady) message = 'Loading the assigned apps';
   else if (kioskKeys.length > 0 && deviceCount != null && deviceCount > 0)
     message = `Kiosk settings change on ${plural(deviceCount, 'device')}. ${deviceCount === 1 ? 'It re-applies' : 'They re-apply'} kiosk at the next check-in.`;
   else if (kioskKeys.length > 0 && deviceCount == null)
@@ -1351,7 +1351,7 @@ function Editor({
             onSave={requestSave}
             saveLabel={isNew ? 'Create configuration' : 'Save and apply'}
             busy={busy}
-            busyLabel={isNew ? 'Creating…' : 'Saving…'}
+            busyLabel={isNew ? 'Creating' : 'Saving'}
             saveDisabled={!appsReady || backgroundUploading || invalidAppUseAllowlist}
             saveDisabledReason={saveBlocked}
           />

@@ -237,6 +237,7 @@ export declare const ORDER: Readonly<{
         overview: 100;
         devices: 200;
         configurations: 300;
+        wireguard: 350;
         apps: 400;
         enroll: 500;
         settings: 600;
@@ -247,6 +248,7 @@ export declare const ORDER: Readonly<{
         apps: 300;
         permissions: 350;
         users: 375;
+        wireguard: 390;
         activity: 400;
         location: 500;
     }>;
@@ -487,6 +489,7 @@ export declare const paths: {
     readonly devices: '/devices';
     readonly device: (id: string | number) => string;
     readonly configurations: '/configurations';
+    readonly wireGuard: '/wireguard';
     readonly configuration: (id: string | number) => string;
     readonly apps: '/apps';
     readonly enroll: '/enroll';
@@ -521,8 +524,9 @@ export interface StackedBarProps {
     variant?: StackedBarVariant;
     track?: boolean;
     className?: string;
+    grow?: boolean;
 }
-export declare function StackedBar({ segments, label, variant, track, className }: StackedBarProps): import("react").JSX.Element;
+export declare function StackedBar({ segments, label, variant, track, className, grow }: StackedBarProps): import("react").JSX.Element;
 export interface ProgressBarProps {
     value: number;
     tone?: BarTone;

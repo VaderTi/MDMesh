@@ -140,7 +140,7 @@ export function configResult(s: ConfigStatus | null): ConfigOutcomes | null {
   return values.length && values.every(v => typeof v === 'string') ? result : null;
 }
 
-export const APPLYING_LABEL = 'Applying…';
+export const APPLYING_LABEL = 'Applying';
 
 /** One-line verdict for badges. Pure, so it can be unit-tested. */
 export function summarizeStatus(s: ConfigStatus | null): { tone: 'ok' | 'warn' | 'alert' | 'idle'; label: string } {

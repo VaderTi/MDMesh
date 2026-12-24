@@ -41,7 +41,15 @@ try {
     } catch { throw "Another release build may be using this checkout: $($_.Exception.Message)" }
     try {
 $versionArguments = @{ ApkNames = @(Get-ChildItem -LiteralPath $outputPath -File -Name -Filter '*.apk') }
-if ($PSBoundParameters.ContainsKey('BaseVersion')) { $versionArguments.BaseVersion = $BaseVersion }
+if ($PSBoundParameters.ContainsKey('BaseVersion')) {
+    $versionArguments.BaseVersion = $BaseVersion
+} else {
+    $checkoutVersion = (Get-Content -LiteralPath (Join-Path $repo 'VERSION') -Raw).Trim()
+    if ($checkoutVersion -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$') {
+        throw 'VERSION must contain MAJOR.MINOR.PATCH with MINOR and PATCH at most 99.'
+    }
+    $versionArguments.CheckoutBaseVersion = [version]$checkoutVersion
+}
 if ($PSBoundParameters.ContainsKey('BuildNumber')) { $versionArguments.BuildNumber = $BuildNumber }
 $releaseVersion = Get-NextAgentReleaseVersion @versionArguments
 $versionCode = $releaseVersion.VersionCode

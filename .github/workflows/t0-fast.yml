@@ -446,8 +446,8 @@ jobs:
         run: |
           releases=$(git tag --list 'v[0-9]*')
           if [ "$GITHUB_REPOSITORY" != "MDMesh-app/MDMesh" ] && [ -z "$releases" ]; then
-            # Before the fork's first release, check upstream v0.6.4 without creating a release tag.
-            release/liquibase-unchanged.py 9eab02979ce66011c2d253da392332d360a9324e
+            # Before the fork's first release, check upstream v0.6.5 without creating a release tag.
+            release/liquibase-unchanged.py 0b83145431c721aad8540a8c401c3737514ef1d2
           else
             release/liquibase-unchanged.py
           fi

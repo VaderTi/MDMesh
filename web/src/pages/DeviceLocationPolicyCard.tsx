@@ -37,7 +37,7 @@ const messages = defineMessages<{
   saved: { id: 'device.locationPolicy.saved', defaultMessage: 'Location policy saved' },
   refresh: { id: 'device.locationPolicy.refresh', defaultMessage: 'Refresh actual state' },
   doNotTrackEffective: { id: 'device.locationPolicy.doNotTrackEffective', defaultMessage: 'Do not track is effective. The server discards location reports from older agents.' },
-  loading: { id: 'device.locationPolicy.loading', defaultMessage: 'Loading location policy…' },
+  loading: { id: 'device.locationPolicy.loading', defaultMessage: 'Loading location policy' },
   reset: { id: 'device.locationPolicy.reset', defaultMessage: 'Reset' },
   apply: { id: 'device.locationPolicy.apply', defaultMessage: 'Apply' },
   intervalSummary: { id: 'device.locationPolicy.intervalSummary', defaultMessage: 'Location interval · Configuration: {profile} · Effective: {effective}' },

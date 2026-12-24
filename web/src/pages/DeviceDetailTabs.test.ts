@@ -21,7 +21,7 @@ describe('historical Wi-Fi telemetry', () => {
 
     const rows = network(vector.history);
     expect(rows.find((row) => row.label === 'Wi-Fi network')?.value).toBe('—');
-    expect(rows.find((row) => row.label === 'Last observed Wi-Fi')?.value)
+    expect(rows.find((row) => row.key === 'dynamic.wifiLastObserved')?.value)
       .toBe(`Office · ${fmtDateTime(vector.observedAt)}`);
   });
 
@@ -37,7 +37,7 @@ describe('historical Wi-Fi telemetry', () => {
       'Office',
       ['Office', now],
     ]) {
-      expect(network(value).find((row) => row.label === 'Last observed Wi-Fi')?.value).toBe('—');
+      expect(network(value).find((row) => row.key === 'dynamic.wifiLastObserved')?.value).toBe('—');
     }
   });
 });

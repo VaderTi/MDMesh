@@ -15,7 +15,7 @@ const messages = defineMessages({
   partial: { id: 'device.users.inventory.partial', defaultMessage: 'Partial' },
   stale: { id: 'device.users.inventory.stale', defaultMessage: 'Report may be outdated; scan again' },
   pending: { id: 'device.users.inventory.pending', defaultMessage: 'Waiting for the user permission scan.' },
-  loading: { id: 'device.users.inventory.loading', defaultMessage: 'Loading permission report…' },
+  loading: { id: 'device.users.inventory.loading', defaultMessage: 'Loading permission report' },
   empty: { id: 'device.users.inventory.empty', defaultMessage: 'No whole-user permission report yet.' },
   search: { id: 'device.users.inventory.search', defaultMessage: 'Search apps or permissions' },
   historical: { id: 'device.users.inventory.historical', defaultMessage: 'Historical permission report. This app was removed or reinstalled after the scan.' },

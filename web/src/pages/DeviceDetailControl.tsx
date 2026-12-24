@@ -7,7 +7,7 @@ import {
   type CommandHistoryItem,
   type CommandTemplateExt,
 } from '../api/commands';
-import { DEVICE_RESET_LABEL, SOME_DEFERRED_LABEL, staleCause, summarizeStatus, type ConfigStatus } from '../api/configSync';
+import { APPLYING_LABEL, DEVICE_RESET_LABEL, SOME_DEFERRED_LABEL, staleCause, summarizeStatus, type ConfigStatus } from '../api/configSync';
 import type { DeviceEvent } from '../api/events';
 import { paths } from '../routes';
 import {
@@ -288,7 +288,7 @@ export function ConfigPanel({
         enforcement.
       </>
     );
-  } else if (progress || verdict.label === 'Applying…') {
+  } else if (progress || verdict.label === APPLYING_LABEL) {
     tone = 'idle';
     title = 'Applying configuration';
     text = progress ? <span role="status">{strongName} · {outcomeSummary(outcomes)}</span> : <>{strongName} is on its way to the device.</>;

@@ -74,7 +74,7 @@ describe('configuration progress', () => {
   });
 
   it.each([true, false])('keeps partial failures in progress when inSync is %s', inSync => {
-    expect(show('delivered', 'current', inSync)).toBe('Applying…');
+    expect(show('delivered', 'current', inSync)).toBe('Applying');
     expect(screen.getByText('Applying configuration')).toBeTruthy();
     expect(screen.getByText('Applied')).toBeTruthy();
     expect(screen.getByText(/Blocked/)).toBeTruthy();

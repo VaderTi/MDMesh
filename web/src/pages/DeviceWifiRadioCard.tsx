@@ -16,7 +16,7 @@ const messages = defineMessages<{
   profile: { id: 'device.wifiRadio.profile', defaultMessage: 'Configuration: {mode}' },
   apply: { id: 'device.wifiRadio.apply', defaultMessage: 'Apply' },
   saved: { id: 'device.wifiRadio.saved', defaultMessage: 'Wi-Fi radio policy saved' },
-  loading: { id: 'device.wifiRadio.loading', defaultMessage: 'Loading Wi-Fi radio policy…' },
+  loading: { id: 'device.wifiRadio.loading', defaultMessage: 'Loading Wi-Fi radio policy' },
 });
 const choices = ['inherit', 'notManaged', 'on', 'keepOn', 'off'] as const;
 type Choice = typeof choices[number];

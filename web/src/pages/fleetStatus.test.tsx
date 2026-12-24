@@ -62,7 +62,7 @@ describe('fleet status', () => {
   ])('shows when an offline apply is waiting in %s', async (path, confirmedAt) => {
     open(path, [OFFLINE, ONLINE_PENDING], confirmedAt);
     expect(await screen.findByText('Waiting for next check-in')).toBeTruthy();
-    expect(screen.getByText('Applying…')).toBeTruthy();
+    expect(screen.getByText('Applying')).toBeTruthy();
     if (confirmedAt == null) {
       expect(screen.getByText('No configuration confirmation yet')).toBeTruthy();
     } else {

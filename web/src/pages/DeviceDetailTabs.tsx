@@ -72,7 +72,7 @@ type Section = 'hardware' | 'dynamic' | 'security' | 'identity' | 'top';
 type Snap = Record<Section, Record<string, unknown>> & { waitsForSetup?: boolean }; // the page's, as for its rail
 
 interface RowSpec {
-  label: string;
+  label: ReactNode;
   /** Keys this row reads (consumed, so they don't reappear under Other). */
   keys: Array<[Section, string]>;
   render: (s: Snap) => ReactNode | undefined;
@@ -169,7 +169,7 @@ const GROUPS: Array<{ title: string; rows: RowSpec[] }> = [
     rows: [
       { label: 'Connection', keys: [['dynamic', 'networkType']], render: (s) => networkLabel(str(s.dynamic.networkType)) },
       { label: 'Wi-Fi network', keys: [['dynamic', 'wifiSsid'], ['dynamic', 'networkType']], render: (s) => str(s.dynamic.wifiSsid) },
-      { label: 'Last observed Wi-Fi', keys: [['dynamic', 'wifiLastObserved']], render: (s) => wifiLastObserved(s.dynamic.wifiLastObserved) },
+      { label: <FormattedMessage id="device.telemetry.lastObservedWifi" defaultMessage="Last observed Wi-Fi" />, keys: [['dynamic', 'wifiLastObserved']], render: (s) => wifiLastObserved(s.dynamic.wifiLastObserved) },
       { label: 'Access point', keys: [['dynamic', 'wifiBssid']], render: (s) => str(s.dynamic.wifiBssid), mono: true },
       { label: 'Wi-Fi signal', keys: [['dynamic', 'wifiRssi']], render: (s) => (teleNum(s.dynamic.wifiRssi) != null ? `${s.dynamic.wifiRssi} dBm` : undefined) },
       { label: 'Link speed', keys: [['dynamic', 'wifiLinkSpeedMbps']], render: (s) => (teleNum(s.dynamic.wifiLinkSpeedMbps) != null ? `${s.dynamic.wifiLinkSpeedMbps} Mbps` : undefined) },
@@ -263,7 +263,7 @@ export function telemetryGroups(t: TelemetrySnapshot, waitsForSetup?: boolean): 
       r.keys.forEach(([sec, k]) => used.add(`${sec}.${k}`));
       if (!present) continue;
       const v = r.render(s);
-      items.push({ key: r.label, label: r.label, value: v ?? DASH, mono: r.mono && v != null });
+      items.push({ key: r.keys[0].join('.'), label: r.label, value: v ?? DASH, mono: r.mono && v != null });
     }
     if (items.length) out.push({ title: g.title, items });
   }
@@ -315,7 +315,7 @@ export function TelemetryTab({ telemetry, loaded, reportedAt, waitsForSetup }: {
           {[6, 6, 6, 6].map((span, i) => (
             <GridCell key={i} span={span as 6}>
               <Card>
-                <SkeletonFacts count={i === 0 ? 8 : 4} label={i === 0 ? 'Loading telemetry…' : undefined} />
+                <SkeletonFacts count={i === 0 ? 8 : 4} label={i === 0 ? 'Loading telemetry' : undefined} />
               </Card>
             </GridCell>
           ))}

@@ -100,6 +100,7 @@ services:
       # verifies the latest release APK and persists these in .env; empty values fall back to the
       # SPA's debug defaults, matching what release CI bakes into published images.
       args:
+        VITE_APP_VERSION: ${CURRENT_VERSION:-}
         VITE_AGENT_PACKAGE: ${VITE_AGENT_PACKAGE:-}
         VITE_AGENT_CHECKSUM: ${VITE_AGENT_CHECKSUM:-}
         VITE_AGENT_APK_URL: ${VITE_AGENT_APK_URL:-}

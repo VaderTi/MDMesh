@@ -412,7 +412,7 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
               ? intl.formatMessage({ id: 'device.permissions.inSync', defaultMessage: 'Configuration in sync. Scan again to check actual access.' })
               : intl.formatMessage({ id: 'device.permissions.synced', defaultMessage: 'Configuration in sync.' }) :
             statusCurrent?.lastCommand?.status === 'delivered' ?
-              intl.formatMessage({ id: 'device.permissions.applying', defaultMessage: 'Applying configuration…' }) :
+              intl.formatMessage({ id: 'device.permissions.applying', defaultMessage: 'Applying configuration' }) :
               intl.formatMessage({ id: 'device.permissions.waiting', defaultMessage: 'Waiting for configuration sync.' })}</div>}
         {canEdit && policy.canEdit && (policy.kiosk || policy.wifiRadioOff) && <Callout tone="warn">
           {intl.formatMessage({ id: 'device.permissions.reapply', defaultMessage: 'Changing the effective policy reapplies the entire configuration.' })}
@@ -420,7 +420,7 @@ export function DevicePermissions({ number, history, canEdit, queue, status, ref
           {policy.wifiRadioOff && ' ' + intl.formatMessage({ id: 'device.permissions.wifi', defaultMessage: 'Wi-Fi may turn off.' })}
         </Callout>}
       </>}
-      {pending && <p role="status">{pendingLabel ?? intl.formatMessage({ id: 'device.permissions.wait', defaultMessage: 'Waiting for the device…' })}</p>}
+      {pending && <p role="status">{pendingLabel ?? intl.formatMessage({ id: 'device.permissions.wait', defaultMessage: 'Waiting for the device' })}</p>}
       {failed && <p role="alert">{latest.status === 'unsupported' ? intl.formatMessage({ id: 'device.permissions.update', defaultMessage: 'Update the Android agent to scan permissions.' }) :
         latest.detail || latest.status}</p>}
       {!data && !pending && <p>{scan ? intl.formatMessage({ id: 'device.permissions.invalid', defaultMessage: 'Invalid permission report. Scan again.' }) : intl.formatMessage({ id: 'device.permissions.empty', defaultMessage: 'No permission scan yet.' })}</p>}

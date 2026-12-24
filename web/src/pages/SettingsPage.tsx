@@ -47,7 +47,7 @@ const messages = defineMessages({
   },
 });
 
-/** Build-time console version (Docker images set it; source and dev builds don't). */
+/** Build-time console version from the release or source installer. */
 const CONSOLE_VERSION = (import.meta.env.VITE_APP_VERSION as string | undefined) || null;
 
 const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string }> = [
@@ -91,7 +91,7 @@ function ConnectionValue({ conn, onRetry }: { conn: Connection; onRetry: () => v
     return (
       <span className="v2-settings-conn">
         <span className="v2-settings-conn__dot is-idle" aria-hidden="true" />
-        Checking…
+        Checking
       </span>
     );
   }

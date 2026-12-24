@@ -3,6 +3,7 @@ function Get-NextAgentReleaseVersion {
     param(
         [string[]]$ApkNames = @(),
         [string]$BaseVersion,
+        [version]$CheckoutBaseVersion,
         [ValidateRange(1, 99)][int]$BuildNumber
     )
 
@@ -24,6 +25,8 @@ function Get-NextAgentReleaseVersion {
             -not [version]::TryParse($BaseVersion, [ref]$base)) {
             throw 'BaseVersion must be MAJOR.MINOR.PATCH with MINOR and PATCH at most 99.'
         }
+    } elseif ($null -ne $CheckoutBaseVersion -and ($null -eq $latest -or $CheckoutBaseVersion -gt [version]$latest.ToString(3))) {
+        $base = $CheckoutBaseVersion
     } elseif ($null -ne $latest) {
         $base = [version]$latest.ToString(3)
     } else {

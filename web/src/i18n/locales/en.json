@@ -73,7 +73,7 @@
     "defaultMessage": "Pick at least one device."
   },
   "apps.deploy.pending": {
-    "defaultMessage": "Deploying…"
+    "defaultMessage": "Deploying"
   },
   "apps.library.remove.usedIn": {
     "defaultMessage": "Used in {names}: remove it there first",
@@ -247,7 +247,7 @@
     "defaultMessage": "Stop these codes"
   },
   "configurations.delete.deleting": {
-    "defaultMessage": "Deleting…"
+    "defaultMessage": "Deleting"
   },
   "configurations.delete.devices.link": {
     "defaultMessage": "Show them on Devices"
@@ -532,7 +532,7 @@
     "defaultMessage": "The current agent must be updated to apply this interval."
   },
   "device.locationPolicy.loading": {
-    "defaultMessage": "Loading location policy…"
+    "defaultMessage": "Loading location policy"
   },
   "device.locationPolicy.off": {
     "defaultMessage": "Off"
@@ -589,7 +589,7 @@
     "defaultMessage": "Apply"
   },
   "device.permissions.applying": {
-    "defaultMessage": "Applying configuration…"
+    "defaultMessage": "Applying configuration"
   },
   "device.permissions.background": {
     "defaultMessage": "Background location"
@@ -871,7 +871,7 @@
     "defaultMessage": "Assigned version code {assigned} · Scanned version code {scanned}"
   },
   "device.permissions.wait": {
-    "defaultMessage": "Waiting for the device…"
+    "defaultMessage": "Waiting for the device"
   },
   "device.permissions.waiting": {
     "defaultMessage": "Waiting for configuration sync."
@@ -894,6 +894,9 @@
   },
   "device.retryApply.notSent": {
     "defaultMessage": "Not sent"
+  },
+  "device.telemetry.lastObservedWifi": {
+    "defaultMessage": "Last observed Wi-Fi"
   },
   "device.users.actions": {
     "defaultMessage": "Actions"
@@ -1134,7 +1137,7 @@
     "defaultMessage": "Historical permission report. This app was removed or reinstalled after the scan."
   },
   "device.users.inventory.loading": {
-    "defaultMessage": "Loading permission report…"
+    "defaultMessage": "Loading permission report"
   },
   "device.users.inventory.missing": {
     "defaultMessage": "Permissions not covered; open app to scan"
@@ -1494,7 +1497,7 @@
     "defaultMessage": "Use configuration"
   },
   "device.wifiRadio.loading": {
-    "defaultMessage": "Loading Wi-Fi radio policy…"
+    "defaultMessage": "Loading Wi-Fi radio policy"
   },
   "device.wifiRadio.profile": {
     "defaultMessage": "Configuration: {mode}"
@@ -1634,7 +1637,7 @@
     "defaultMessage": "Setup"
   },
   "enroll.setup.loading": {
-    "defaultMessage": "Loading the configurations…"
+    "defaultMessage": "Loading the configurations"
   },
   "enroll.setup.mobileData": {
     "defaultMessage": "mobile data"

@@ -8,13 +8,19 @@
 # shows a false banner, and setup.sh tags the images it builds with it. Only release-shaped tags count:
 # X.Y.Z with an optional -prerelease (0.4.0-rc.1), never +build metadata (Docker image tags cannot hold
 # a '+'). Other tags (wip, agent-v1) are skipped in favour of the release tag behind them. Prints
-# nothing when it cannot tell (no git, no .git dir, no release tag, or the nearest one is not
-# release-shaped, such as v0.3.1+build.5); callers treat that as an untagged checkout.
+# nothing when neither a tag nor the fork's VERSION file identifies the checkout. VERSION also gives
+# source builds their base when the local release tag is older or the fork has no published tags.
 mdm_repo_version() {
-  local v
-  v=$(git -C "${1:-.}" describe --tags --abbrev=0 --match 'v[0-9]*' --match '[0-9]*' 2>/dev/null | sed 's/^v//' || true)
-  [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || return 0
-  printf '%s\n' "$v"
+  local dir=${1:-.} v base
+  v=$(git -C "$dir" describe --tags --abbrev=0 --match 'v[0-9]*' --match '[0-9]*' 2>/dev/null | sed 's/^v//' || true)
+  [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || v=
+  if [ -f "$dir/VERSION" ]; then
+    base=$(tr -d '\r' < "$dir/VERSION")
+    if [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && { [ -z "$v" ] || mdm_version_gt "$base" "$v"; }; then
+      v=$base
+    fi
+  fi
+  [ -z "$v" ] || printf '%s\n' "$v"
 }
 
 # The major.minor.patch core of a version as "X Y Z" (leading "v" and any suffix such as -rc1 ignored); nothing when it
