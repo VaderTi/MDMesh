@@ -86,9 +86,10 @@ on the device and stops automatic restoration. Connecting uses the saved profile
 that the management server is reachable through the tunnel before keeping it. A locked profile
 shows its status and can only be unlocked by an administrator.
 
-Local actions report the resulting tunnel state at check-in. If the console previously requested
-that a locally disconnected tunnel stay up, use **Stop tunnel** in the console before starting a
-different profile from there.
+After a local disconnect, the console shows the tunnel as **Down** on the next accepted WireGuard
+report and lets an administrator start a different profile for the device. This requires a
+server and agent that support WireGuard activation intent. A temporary connection loss keeps
+the current profile selected while the agent reconnects.
 
 A device can use one VPN service per Android user. MDMesh refuses to replace another visible VPN
 or another managed active tunnel. Detection of third-party VPNs depends on what Android exposes to

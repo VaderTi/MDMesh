@@ -35,6 +35,7 @@ data class WireGuardTunnelStatus(
     val rxBytes: Long? = null,
     val txBytes: Long? = null,
     val lastError: String? = null,
+    val wantedUp: Boolean? = null,
 )
 
 @Serializable

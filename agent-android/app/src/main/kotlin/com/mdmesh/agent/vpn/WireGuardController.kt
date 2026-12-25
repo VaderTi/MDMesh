@@ -430,6 +430,7 @@ internal class WireGuardController @Inject constructor(
                 rxBytes = stats?.totalRx(),
                 txBytes = stats?.totalTx(),
                 lastError = errors[tunnel.id],
+                wantedUp = state.active == tunnel.id,
             )
         }
     private companion object {

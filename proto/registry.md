@@ -192,4 +192,8 @@ Each item has `tunnelId`, `name`, `state`, `locked`, and may have `endpoint`, `l
 (Unix seconds), `rxBytes`, `txBytes` and `lastError`. Failures add an `error` key, including
 `tunnel_locked`, `tunnel_conflict`, `management_route_overlap` and `rollback_checkin_timeout`.
 The optional `telemetry.wireGuard` on check-in uses the same array of status items and carries no
-configuration.
+configuration. From 1.34, a status item may include Boolean `wantedUp`. It is true when the
+agent has saved the tunnel as active, including while its backend is reconnecting. It is false
+for a stopped profile. The server reconciles this field from ordinary check-ins for unlocked
+profiles with no WireGuard command in flight. If the field is absent, the server keeps its
+previous desired state. Command results continue to acknowledge the requested operation.

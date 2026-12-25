@@ -14,6 +14,17 @@
       "rollbackTimeoutSec": 45
     }
   },
+  "telemetry": {
+    "wireGuard": [
+      {
+        "tunnelId": "98765432-89ab-4cde-8fed-0123456789ab",
+        "name": "Office",
+        "state": "down",
+        "locked": false,
+        "wantedUp": false
+      }
+    ]
+  },
   "result": {
     "tunnels": [
       {

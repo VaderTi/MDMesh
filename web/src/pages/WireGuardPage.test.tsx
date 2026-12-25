@@ -133,6 +133,41 @@ it('keeps the observed tunnel state visible while a separate command is in fligh
   expect(table.getByRole<HTMLButtonElement>('button', { name: 'Stop tunnel' }).disabled).toBe(true);
 });
 
+it('allows another tunnel to start after the agent reports a local disconnect', async () => {
+  const device = 'Phone-01';
+  const common = { deviceNumber: device, locked: false, reportedAt: Date.now() };
+  let localStopReported = false;
+  const commands: string[] = [];
+  stubApi((url, init) => {
+    if (url.includes('/wireguard/tunnels')) return [
+      { ...common, id: 'office', profileId: 'p-office', name: 'Office', active: false, wantedUp: !localStopReported },
+      { ...common, id: 'lab', profileId: 'p-lab', name: 'Lab', active: false, wantedUp: false },
+    ];
+    if (init?.method === 'POST' && url.includes('/wireguard/devices/')) {
+      commands.push(url);
+      return { commandId: 7 };
+    }
+    return [];
+  });
+  renderInConsole(<WireGuardTunnels device={device} />, { user: ROLES.admin });
+  const table = within(await screen.findByRole('table', { name: 'WireGuard tunnels' }));
+  const office = within(table.getByRole('row', { name: /Office/ }));
+  const lab = within(table.getByRole('row', { name: /Lab/ }));
+  const start = () => lab.getByRole<HTMLButtonElement>('button', { name: 'Start tunnel' });
+  expect(start().disabled).toBe(true);
+  expect(office.getByRole('button', { name: 'Stop tunnel' })).toBeTruthy();
+
+  localStopReported = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
+  await waitFor(() => expect(start().disabled).toBe(false));
+  expect(office.getByText('Down', { exact: true })).toBeTruthy();
+  expect(office.queryByRole('button', { name: 'Stop tunnel' })).toBeNull();
+  fireEvent.click(start());
+  await waitFor(() => expect(commands).toHaveLength(1));
+  expect(commands[0]).toMatch(/\/wireguard\/devices\/Phone-01\/tunnels\/lab\/up$/);
+  await settled();
+});
+
 it('looks up a device by name and sends the chosen profile to its exact number', async () => {
   let deviceQuery = '';
   let applied: unknown;

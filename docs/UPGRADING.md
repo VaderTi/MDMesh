@@ -662,6 +662,9 @@ Update the server, console and Android agent to use managed WireGuard. Configure
 deployment keeps its Compose file, add the key to `server.environment` and recreate the server.
 Liquibase creates the WireGuard tables on startup. See [Managed WireGuard](WIREGUARD.md).
 
+Update both the server and Android agent to synchronize local WireGuard connect and disconnect
+actions with the console (protocol 1.34).
+
 Update the server, console and Android agent to use local diagnostics. The server migration adds a
 diagnostics approval permission. Review role assignments before granting access to other operators.
 The agent starts collecting the local history after the update. See [Local agent diagnostics](OPERATIONS.md#local-agent-diagnostics).

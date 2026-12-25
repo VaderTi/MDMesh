@@ -354,7 +354,16 @@ public class WireGuardService {
         if (snapshots == null || !snapshots.isArray() || snapshots.isEmpty() || snapshots.size() > MAX_ASSIGNMENTS
                 || db.lockDevice(number) == null || db.busy(number)) return;
         for (WireGuardAssignment assignment : db.assignments(number)) {
-            if (snapshot(assignment, reported(snapshots, assignment.getId()), receivedAt)) db.report(assignment);
+            JsonNode report = reported(snapshots, assignment.getId());
+            if (!snapshot(assignment, report, receivedAt)) continue;
+            // A stopped backend may still be restoring. Only an explicit intent from an unlocked
+            // agent profile can change the desired state, and only outside a console command.
+            JsonNode wantedUp = report.path("wantedUp");
+            if (!assignment.isLocked() && validLock(report, false) && wantedUp.isBoolean()
+                    && (wantedUp.booleanValue() || !assignment.isActive())) {
+                assignment.setWantedUp(wantedUp.booleanValue());
+            }
+            db.report(assignment);
         }
     }
 
