@@ -24,28 +24,85 @@
   min-height: var(--control-md);
 }
 
-.wg-scroll {
-  overflow: auto;
+.wg-cell {
+  display: grid;
+  gap: var(--space-1);
 }
 
-.wg-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: start;
+.wg-cell small,
+.wg-help,
+.wg-profile-facts dt {
+  color: var(--text-2);
 }
 
-.wg-table th,
-.wg-table td {
-  padding: var(--space-2);
-  border-bottom: var(--hairline) solid var(--line-soft);
-  vertical-align: top;
+.wg-cell .wg-error-text {
+  color: var(--alert-ink);
 }
 
-.wg-table td:last-child {
-  min-width: 16rem;
+.wg-badges,
+.wg-row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
-.wg-table small {
-  display: block;
+.wg-badges {
+  flex-wrap: wrap;
+}
+
+.wg-row-actions {
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.wg-technical {
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+.wg-device-link {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.wg-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: var(--space-3);
+}
+
+.wg-profile-facts {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.wg-profile-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.wg-profile-actions {
+  margin-block-start: auto;
+  padding-top: var(--space-2);
+  border-top: var(--hairline) solid var(--line-soft);
+}
+
+.wg-disclosure {
+  padding-top: var(--space-2);
+  border-top: var(--hairline) solid var(--line-soft);
+}
+
+.wg-disclosure > summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: var(--weight-medium);
+}
+
+.wg-disclosure[open] > summary {
+  margin-bottom: var(--space-3);
+}
+
+.wg-lines {
+  white-space: pre-line;
 }

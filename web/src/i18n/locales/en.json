@@ -1882,11 +1882,17 @@
   "wireguard.addPeer": {
     "defaultMessage": "Add peer"
   },
+  "wireguard.agentProcessing": {
+    "defaultMessage": "Agent is processing"
+  },
   "wireguard.allDevices": {
     "defaultMessage": "All devices"
   },
   "wireguard.allowedAddresses": {
     "defaultMessage": "Allowed IP addresses and CIDR ranges"
+  },
+  "wireguard.allowedAddressesHelp": {
+    "defaultMessage": "Only traffic for these addresses goes through this peer. Separate ranges with commas."
   },
   "wireguard.alreadyUnlocked": {
     "defaultMessage": "The tunnel is already unlocked."
@@ -1904,10 +1910,16 @@
     "defaultMessage": "Device number for apply (optional)"
   },
   "wireguard.applyQueued": {
-    "defaultMessage": "Apply queued."
+    "defaultMessage": "Profile queued. Watch the tunnel for the agent’s report."
   },
   "wireguard.applyQueuedDevice": {
     "defaultMessage": "Apply queued for {device}."
+  },
+  "wireguard.assign": {
+    "defaultMessage": "Assign"
+  },
+  "wireguard.assignDescription": {
+    "defaultMessage": "Choose a saved profile to send to an agent."
   },
   "wireguard.assignTitle": {
     "defaultMessage": "Assign a profile"
@@ -1918,17 +1930,35 @@
   "wireguard.bulkAction": {
     "defaultMessage": "{action} selected"
   },
+  "wireguard.bulkOnePerDevice": {
+    "defaultMessage": "Select one tunnel per device for this action."
+  },
   "wireguard.cancel": {
     "defaultMessage": "Cancel"
+  },
+  "wireguard.chooseDevice": {
+    "defaultMessage": "Select a device"
   },
   "wireguard.chooseGroup": {
     "defaultMessage": "Select a group"
   },
+  "wireguard.clearFilters": {
+    "defaultMessage": "Clear filters"
+  },
   "wireguard.close": {
     "defaultMessage": "Close"
   },
+  "wireguard.commandExpired": {
+    "defaultMessage": "Last command expired"
+  },
+  "wireguard.commandFailed": {
+    "defaultMessage": "Last command failed"
+  },
   "wireguard.commandPending": {
     "defaultMessage": "A command is pending."
+  },
+  "wireguard.commandUnsupported": {
+    "defaultMessage": "Command unsupported"
   },
   "wireguard.configFormat": {
     "defaultMessage": "Configuration format"
@@ -1966,8 +1996,20 @@
   "wireguard.deviceAddresses": {
     "defaultMessage": "Device tunnel addresses (CIDR)"
   },
+  "wireguard.deviceAddressesHelp": {
+    "defaultMessage": "Use an address reserved for this device, including its CIDR prefix."
+  },
+  "wireguard.deviceInterface": {
+    "defaultMessage": "Device interface"
+  },
   "wireguard.deviceNumber": {
     "defaultMessage": "Device number"
+  },
+  "wireguard.deviceOption": {
+    "defaultMessage": "{name} · {number}"
+  },
+  "wireguard.deviceOptions": {
+    "defaultMessage": "Device options"
   },
   "wireguard.devicePort": {
     "defaultMessage": "Device UDP listen port (optional)"
@@ -1981,6 +2023,9 @@
   "wireguard.devicePublicKeyHelp": {
     "defaultMessage": "Add this public key to the device peer on your WireGuard server."
   },
+  "wireguard.deviceSearchFailed": {
+    "defaultMessage": "Couldn’t load devices."
+  },
   "wireguard.down": {
     "defaultMessage": "Down"
   },
@@ -1992,6 +2037,12 @@
   },
   "wireguard.empty": {
     "defaultMessage": "No matching tunnels."
+  },
+  "wireguard.endpoint": {
+    "defaultMessage": "Endpoint"
+  },
+  "wireguard.enterDeviceNumber": {
+    "defaultMessage": "Enter device number manually"
   },
   "wireguard.error_commandPending": {
     "defaultMessage": "Wait for the current WireGuard command on this device to finish."
@@ -2137,6 +2188,9 @@
   "wireguard.fileTooLarge": {
     "defaultMessage": "Use a .conf file up to 16 KiB."
   },
+  "wireguard.findByName": {
+    "defaultMessage": "Search for a device"
+  },
   "wireguard.generateDeviceKeys": {
     "defaultMessage": "Generate device keys"
   },
@@ -2159,7 +2213,7 @@
     "defaultMessage": "Device group"
   },
   "wireguard.handshake": {
-    "defaultMessage": "Handshake and traffic"
+    "defaultMessage": "Last handshake"
   },
   "wireguard.importConfig": {
     "defaultMessage": "Import .conf"
@@ -2167,11 +2221,23 @@
   "wireguard.interfaceSection": {
     "defaultMessage": "Interface"
   },
+  "wireguard.keepalive": {
+    "defaultMessage": "Persistent keepalive (seconds)"
+  },
   "wireguard.keyGenerationFailed": {
     "defaultMessage": "Key generation requires HTTPS and a browser with X25519 support."
   },
   "wireguard.lastReport": {
     "defaultMessage": "Reported {time}"
+  },
+  "wireguard.loadingDevices": {
+    "defaultMessage": "Looking up devices"
+  },
+  "wireguard.loadingGroup": {
+    "defaultMessage": "Loading group members"
+  },
+  "wireguard.loadingProfiles": {
+    "defaultMessage": "Checking which profiles are available"
   },
   "wireguard.lock": {
     "defaultMessage": "Lock"
@@ -2194,23 +2260,59 @@
   "wireguard.mikroTikInterfaceHelp": {
     "defaultMessage": "Replace {interfaceName} with the WireGuard interface name before running the command."
   },
+  "wireguard.mikroTikSetup": {
+    "defaultMessage": "MikroTik setup"
+  },
+  "wireguard.moreFor": {
+    "defaultMessage": "More actions for {name}"
+  },
+  "wireguard.neverReported": {
+    "defaultMessage": "No tunnel report yet"
+  },
   "wireguard.newProfile": {
     "defaultMessage": "New profile"
   },
   "wireguard.newWgProfile": {
     "defaultMessage": "New WireGuard profile"
   },
+  "wireguard.noDevices": {
+    "defaultMessage": "No devices match this search."
+  },
+  "wireguard.noHandshake": {
+    "defaultMessage": "No handshake reported"
+  },
   "wireguard.noProfiles": {
     "defaultMessage": "No WireGuard profiles yet."
   },
+  "wireguard.noProfilesHelp": {
+    "defaultMessage": "Create a profile before assigning a tunnel to a device."
+  },
+  "wireguard.noTunnels": {
+    "defaultMessage": "No tunnels assigned yet."
+  },
+  "wireguard.numberedPeer": {
+    "defaultMessage": "Peer {number}"
+  },
   "wireguard.onePerDevice": {
     "defaultMessage": "{name} already has a command for this device."
+  },
+  "wireguard.partialGroupHelp": {
+    "defaultMessage": "Commands were queued for the other devices. Retry the failed assignments individually."
+  },
+  "wireguard.peerBeforeApply": {
+    "defaultMessage": "Add the device peer to the WireGuard server before starting the tunnel."
+  },
+  "wireguard.peerOptions": {
+    "defaultMessage": "Peer options"
   },
   "wireguard.peerSection": {
     "defaultMessage": "Peer"
   },
   "wireguard.pendingState": {
     "defaultMessage": "Pending"
+  },
+  "wireguard.presharedKey": {
+    "defaultMessage": "Preshared key"
   },
   "wireguard.profileName": {
     "defaultMessage": "Profile name"
@@ -2226,6 +2328,9 @@
   },
   "wireguard.raw": {
     "defaultMessage": "WireGuard .conf"
+  },
+  "wireguard.reapply": {
+    "defaultMessage": "Reapply"
   },
   "wireguard.refreshDevice": {
     "defaultMessage": "Refresh device"
@@ -2245,8 +2350,17 @@
   "wireguard.replaceConfig": {
     "defaultMessage": "Replace configuration"
   },
+  "wireguard.reportedPrefix": {
+    "defaultMessage": "Reported"
+  },
+  "wireguard.retry": {
+    "defaultMessage": "Retry"
+  },
   "wireguard.reveal": {
     "defaultMessage": "Reveal configuration"
+  },
+  "wireguard.rollbackHelp": {
+    "defaultMessage": "Time for the device to check in after activation before it restores its previous state."
   },
   "wireguard.rollbackTimeout": {
     "defaultMessage": "Rollback timeout (seconds)"
@@ -2263,6 +2377,9 @@
   "wireguard.search": {
     "defaultMessage": "Search tunnels"
   },
+  "wireguard.searchDevices": {
+    "defaultMessage": "Search by device name or number"
+  },
   "wireguard.selectColumn": {
     "defaultMessage": "Select"
   },
@@ -2272,8 +2389,14 @@
   "wireguard.selectRow": {
     "defaultMessage": "Select {name} on {device}"
   },
+  "wireguard.sendFromEditor": {
+    "defaultMessage": "Send to a device after saving"
+  },
   "wireguard.serverAddress": {
     "defaultMessage": "Server hostname or IP address"
+  },
+  "wireguard.serverPeer": {
+    "defaultMessage": "Server peer"
   },
   "wireguard.serverPort": {
     "defaultMessage": "Server UDP port"
@@ -2284,8 +2407,14 @@
   "wireguard.showKeys": {
     "defaultMessage": "Show keys and edit imported text"
   },
+  "wireguard.showPresharedKey": {
+    "defaultMessage": "Show and edit preshared key"
+  },
   "wireguard.showStructuredKeys": {
-    "defaultMessage": "Show and edit private and preshared keys"
+    "defaultMessage": "Show and edit the device private key"
+  },
+  "wireguard.startTunnel": {
+    "defaultMessage": "Start tunnel"
   },
   "wireguard.state": {
     "defaultMessage": "State"
@@ -2295,6 +2424,9 @@
   },
   "wireguard.statusLabel": {
     "defaultMessage": "Status"
+  },
+  "wireguard.stopTunnel": {
+    "defaultMessage": "Stop tunnel"
   },
   "wireguard.structured": {
     "defaultMessage": "Structured fields"
@@ -2320,6 +2452,9 @@
   "wireguard.unappliedState": {
     "defaultMessage": "Not applied"
   },
+  "wireguard.unassigned": {
+    "defaultMessage": "Unassigned"
+  },
   "wireguard.unconfirmedState": {
     "defaultMessage": "Not confirmed"
   },
@@ -2340,5 +2475,8 @@
   },
   "wireguard.upAndUnlocked": {
     "defaultMessage": "The tunnel must be up and unlocked."
+  },
+  "wireguard.waitingForAgent": {
+    "defaultMessage": "Waiting for agent"
   }
 }

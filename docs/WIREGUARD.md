@@ -23,36 +23,33 @@ separate records.
 
 ## Deploy profiles
 
-1. Configure a peer for each device on the WireGuard server. Give each device its own key and
-   tunnel address.
-2. Choose **New profile** at the top of the WireGuard page. Use the structured editor or import a WireGuard `.conf`. Android support
-   covers one interface, up to 16 peers, addresses, DNS, MTU, listen port, peer endpoints,
-   AllowedIPs, preshared keys and persistent keepalive.
+1. Choose **New profile** on the WireGuard page. Give each device its own profile, key and tunnel address.
+   Use the structured editor or import a WireGuard `.conf`.
    In the structured editor, enter the server hostname or IP address, its UDP port and public
    key, and the addresses or CIDR ranges to route through that peer. The optional device UDP
-   listen port applies to the device interface. AllowedIPs matches IP addresses and CIDR ranges.
+   listen port, DNS and MTU are under **Device options**. **Peer options** has persistent keepalive
+   and the preshared key. Android supports up to 16 peers per interface.
    **Generate device keys** uses the browser's X25519 support over HTTPS. Copy the device public
-   key into that device's peer on your WireGuard server. Use **Show and edit private and preshared keys**
-   to enter an existing key. The editor masks these keys by default and sends them with the
-   configuration when you save. The device public key is also available on
-   saved profiles. For a profile saved before this update, re-import or replace its configuration
-   to show its device public key.
+   key into that device's peer on your WireGuard server. Use the show-key checkboxes under
+   **Device options** or **Peer options** to enter existing keys. The editor masks them by default.
    To use a `.conf` as a template, paste it or import the file and leave **Generate a device
    private key on save** selected. The console inserts or replaces the interface's `PrivateKey`
    and keeps the supplied peer settings. Clear the option to import a configuration with an
    existing device key. The structured editor also generates a key when the private key is blank.
-   For MikroTik, use **Copy MikroTik command** on the saved profile and replace
+2. Add the peer on the WireGuard server. For MikroTik, open **MikroTik setup** on the saved profile,
+   choose **Copy MikroTik command**, and replace
    `YOUR_WIREGUARD_INTERFACE` before running it in RouterOS. The command uses the device public
    key and its host addresses (`/32` for IPv4, `/128` for IPv6).
-   When the server peer is ready, you can enter the device number in the editor and use
-   **Save and apply** to queue the agent command from the same form.
-3. Assign it to a device. For a group, choose one profile per current accessible member.
+3. Use **Assign a profile** to choose a device by name or enter its number manually.
+   When the server peer is ready, you can also select **Send to a device after saving** in the editor
+   and use **Save and apply**. For a group, choose one profile per current accessible member.
    A profile belongs to one device at a time. Group apply queues an independent command for
    each current member and returns an outcome for each device.
 4. Choose **Bring up after apply** or apply the profile down for later activation.
    An active assignment stays active on a subsequent Apply. **Lock on first apply** also starts it.
-5. Check the recorded state, last handshake, RX/TX counters and recent errors. **Refresh**
-   requests an immediate report. The regular check-in also updates observed state and counters.
+5. Check the recorded tunnel state, last handshake, RX/TX counters and time of the agent's last report.
+   The command status shows separately whether the agent received a queued action or reported a failure.
+   **Refresh device** requests an immediate report. Regular check-ins also update the state and counters.
 
 A device stores up to 24 profiles and keeps one active WireGuard tunnel. Stop the active tunnel
 before bringing up another one. Use **Unlock** before stopping or removing a locked tunnel.

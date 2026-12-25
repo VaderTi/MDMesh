@@ -13,6 +13,7 @@ it('opens a clean profile dialog from the page header without sign-in fields', a
   fireEvent.click(within(header).getByRole('button', { name: 'New profile' }));
   const dialog = within(screen.getByRole('dialog', { name: 'New WireGuard profile' }));
   const address = dialog.getByLabelText<HTMLInputElement>('Device tunnel addresses (CIDR)');
+  fireEvent.click(dialog.getByText('Device options'));
   const privateKey = dialog.getByLabelText<HTMLTextAreaElement>('Device private key');
   expect(address.value).toBe('');
   expect(address.autocomplete).toBe('off');
@@ -33,11 +34,11 @@ it('shows a tunnel load error separately from profiles and clears it on a succes
   renderInConsole(<WireGuardPage />, { user: ROLES.admin });
   const error = await screen.findByRole('alert');
   expect(error.textContent).toContain('Couldn’t load WireGuard tunnels.');
-  expect(screen.queryByText('No matching tunnels.')).toBeNull();
+  expect(screen.queryByText('No tunnels assigned yet.')).toBeNull();
   expect(await screen.findByText('No WireGuard profiles yet.')).toBeTruthy();
   fail = false;
   fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByText('No matching tunnels.')).toBeTruthy();
+  expect(await screen.findByText('No tunnels assigned yet.')).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
@@ -54,9 +55,65 @@ it('keeps Down and Remove disabled until a locked tunnel is unlocked', async () 
   renderInConsole(<WireGuardTunnels device="Phone-01" />, { user: ROLES.admin });
   const table = within(await screen.findByRole('table', { name: 'WireGuard tunnels' }));
   expect(table.getByText('Locked')).toBeTruthy();
-  expect((table.getByRole('button', { name: 'Down' }) as HTMLButtonElement).disabled).toBe(true);
-  expect((table.getByRole('button', { name: 'Remove' }) as HTMLButtonElement).disabled).toBe(true);
-  expect((table.getByRole('button', { name: 'Unlock' }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(table.getByRole('button', { name: 'More actions for Office' }));
+  const menu = within(screen.getByRole('menu'));
+  expect(menu.getByRole('menuitem', { name: /^Stop tunnel/ }).getAttribute('aria-disabled')).toBe('true');
+  expect(menu.getByRole('menuitem', { name: /^Remove/ }).getAttribute('aria-disabled')).toBe('true');
+  expect(menu.getByRole('menuitem', { name: 'Unlock' }).getAttribute('aria-disabled')).toBeNull();
+});
+
+it('keeps the observed tunnel state visible while a separate command is in flight', async () => {
+  const now = Date.now();
+  stubApi((url) => url.includes('/wireguard/tunnels') ? [{
+    id: 'one', profileId: 'profile', deviceNumber: 'Phone-01', name: 'Office',
+    addresses: '10.77.0.2/32', endpoints: 'vpn.example.test:51820',
+    locked: false, active: true, wantedUp: true, reportedAt: now,
+    lastHandshakeSec: Math.floor(now / 1000), commandStatus: 'delivered',
+  }] : []);
+  renderInConsole(<WireGuardTunnels device="Phone-01" />, { user: ROLES.admin });
+  const table = within(await screen.findByRole('table', { name: 'WireGuard tunnels' }));
+  expect(table.getByText('Up', { exact: true })).toBeTruthy();
+  expect(table.getByText('Agent is processing')).toBeTruthy();
+  expect(table.getByText(/^Reported /)).toBeTruthy();
+  expect(table.queryByText('No handshake reported')).toBeNull();
+  expect(table.getByRole<HTMLButtonElement>('button', { name: 'Stop tunnel' }).disabled).toBe(true);
+});
+
+it('looks up a device by name and sends the chosen profile to its exact number', async () => {
+  let deviceQuery = '';
+  let applied: unknown;
+  stubApi((url, init) => {
+    if (url.endsWith('/wireguard/devices/Phone-01/apply')) {
+      applied = JSON.parse(String(init?.body));
+      return { commandId: 7 };
+    }
+    if (url.includes('/wireguard/profiles')) return [{
+      id: 'office', name: 'Office', addresses: '10.77.0.2/32',
+      endpoints: 'vpn.example.test:51820', defaultLocked: false,
+    }];
+    if (url.endsWith('/devices/search')) {
+      deviceQuery = JSON.parse(String(init?.body)).value;
+      return { devices: { items: deviceQuery ? [{ id: 1, number: 'Phone-01', description: 'Test' }] : [] } };
+    }
+    return [];
+  });
+  renderInConsole(<WireGuardPage />, { user: ROLES.admin });
+  await screen.findByRole('heading', { name: 'Office' });
+  const header = screen.getByRole('heading', { name: 'WireGuard tunnels' }).closest('header')!;
+  fireEvent.click(within(header).getByRole('button', { name: 'Assign a profile' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Assign a profile' }));
+  const apply = dialog.getByRole<HTMLButtonElement>('button', { name: 'Apply' });
+  expect(apply.disabled).toBe(true);
+  fireEvent.change(dialog.getByRole('searchbox'), { target: { value: 'Test' } });
+  const device = dialog.getByRole<HTMLButtonElement>('combobox', { name: /^Device$/ });
+  await waitFor(() => expect(device.disabled).toBe(false));
+  expect(deviceQuery).toBe('Test');
+  chooseOption(device, 'Test · Phone-01');
+  chooseOption(dialog.getByRole('combobox', { name: 'Tunnel profile' }), 'Office');
+  fireEvent.click(apply);
+  await screen.findByText('Profile queued. Watch the tunnel for the agent’s report.');
+  expect(applied).toEqual({ profileId: 'office', autoStart: true, rollbackTimeoutSec: 30 });
+  await settled();
 });
 
 it('copies a MikroTik peer command with the device public key and host routes', async () => {
@@ -78,7 +135,9 @@ it('copies a MikroTik peer command with the device public key and host routes', 
     renderInConsole(<WireGuardTunnels />, { user: ROLES.admin });
     const expected = '/interface/wireguard/peers add interface="YOUR_WIREGUARD_INTERFACE" '
       + `public-key="${publicKey}" allowed-address=10.77.0.2/32,fd66::2/128`;
-    const button = await screen.findByRole('button', { name: 'Copy MikroTik command' });
+    expect(screen.queryByRole('button', { name: 'Copy MikroTik command' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'MikroTik setup' }));
+    const button = screen.getByRole('button', { name: 'Copy MikroTik command' });
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'MikroTik peer command' }).value).toBe(expected);
     fireEvent.click(button);
     expect(clipboard).toHaveBeenCalledWith(expected);
@@ -114,7 +173,8 @@ it('generates device keys, saves the server peer configuration and applies it to
     const privateKey = screen.getByLabelText<HTMLTextAreaElement>('Device private key');
     expect(publicKey.value).toMatch(/^[A-Za-z0-9+/]{43}=$/);
     expect(privateKey.value).toBe('••••••••');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show and edit private and preshared keys' }));
+    fireEvent.click(screen.getByText('Device options'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show and edit the device private key' }));
     const revealedKey = privateKey.value;
     expect(revealedKey).toMatch(/^[A-Za-z0-9+/]{43}=$/);
     enter('Profile name', 'Office');
@@ -124,7 +184,9 @@ it('generates device keys, saves the server peer configuration and applies it to
     enter('Server UDP port', '51820');
     enter('Server public key', 'AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=');
     enter('Allowed IP addresses and CIDR ranges', '10.77.0.0/24');
-    enter('Device number for apply (optional)', 'Phone-01');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Send to a device after saving' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enter device number manually' }));
+    enter('Device number', 'Phone-01');
     fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
     await waitFor(() => expect(saved).toHaveBeenCalledOnce());
     expect(applyRequest).toEqual({ profileId: 'profile', autoStart: true, rollbackTimeoutSec: 30 });
