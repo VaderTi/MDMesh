@@ -1892,7 +1892,7 @@
     "defaultMessage": "Allowed IP addresses and CIDR ranges"
   },
   "wireguard.allowedAddressesHelp": {
-    "defaultMessage": "Only traffic for these addresses goes through this peer. Separate ranges with commas."
+    "defaultMessage": "Separate routes with commas. Use 0.0.0.0/0 for all IPv4 traffic or ::/0 for all IPv6 traffic."
   },
   "wireguard.alreadyUnlocked": {
     "defaultMessage": "The tunnel is already unlocked."

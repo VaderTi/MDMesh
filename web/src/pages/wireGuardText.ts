@@ -134,7 +134,7 @@ const messages = defineMessages({
   serverPort: { id: 'wireguard.serverPort', defaultMessage: 'Server UDP port' },
   serverPublicKey: { id: 'wireguard.serverPublicKey', defaultMessage: 'Server public key' },
   allowedAddresses: { id: 'wireguard.allowedAddresses', defaultMessage: 'Allowed IP addresses and CIDR ranges' },
-  allowedAddressesHelp: { id: 'wireguard.allowedAddressesHelp', defaultMessage: 'Only traffic for these addresses goes through this peer. Separate ranges with commas.' },
+  allowedAddressesHelp: { id: 'wireguard.allowedAddressesHelp', defaultMessage: 'Separate routes with commas. Use 0.0.0.0/0 for all IPv4 traffic or ::/0 for all IPv6 traffic.' },
   generateDeviceKeys: { id: 'wireguard.generateDeviceKeys', defaultMessage: 'Generate device keys' },
   generateTemplatePrivateKey: { id: 'wireguard.generateTemplatePrivateKey', defaultMessage: 'Generate a device private key on save' },
   generateTemplatePrivateKeyHelp: { id: 'wireguard.generateTemplatePrivateKeyHelp', defaultMessage: 'The generated key replaces the PrivateKey line in the template. Clear this option to keep an existing key.' },

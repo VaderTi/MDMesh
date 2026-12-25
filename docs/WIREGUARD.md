@@ -87,14 +87,19 @@ service recreation and connectivity changes. Unlock and remove managed profiles 
 a device to a different enrollment. The Keystore state is bound to the enrollment's device ID
 and credential.
 
-Use split tunneling. The agent rejects any AllowedIPs prefix that contains a resolved address
-of the MDMesh server, including full-tunnel default routes. Before bringing the profile up,
-the agent parses it and resolves the management host and peer endpoints. After activation it makes
-a fresh, authenticated HTTPS check-in without claiming commands. If no check-in succeeds within
-the configured 5–120-second window, it stops the candidate and restores the previous confirmed
-configuration and lock. The route check uses the current DNS answers. The management check can
-succeed even when the WireGuard peer has yet to complete a handshake, so check the handshake
-and tunnel traffic separately.
+To route all IPv4 traffic through WireGuard, set AllowedIPs to `0.0.0.0/0`. Add `::/0` to route all
+IPv6 traffic when the tunnel has an IPv6 address and the hub routes IPv6. The hub needs to
+forward traffic for the chosen families, including to the MDMesh server. Configure a DNS resolver
+reachable over the tunnel if DNS from the underlying network is unavailable through it.
+
+The agent permits a management address to be routed over WireGuard when its address family has
+an explicit default route. A split route covering a management address still fails when that family
+has no default route. Before activation the agent parses the profile and resolves peer endpoints.
+It resolves the management host before activation only if there are split routes to check.
+After activation it makes a fresh, authenticated HTTPS check-in without claiming
+commands. If no check-in succeeds within the configured 5–120-second window, it stops the candidate
+and restores the previous confirmed configuration and lock. Check the handshake and tunnel traffic
+separately, especially when the management server is outside the tunnel's address family.
 
 ## API examples
 
@@ -131,9 +136,10 @@ It omits private and preshared key values. With `preserveKeys`, the server ignor
 - Lock an active tunnel. Try **Down**, **Remove** and the Android VPN settings. Reboot and
   unlock the device, then switch between Wi-Fi and mobile data. Verify recovery and **Unlock**,
   followed by **Down** and **Remove**.
-- Apply a profile whose AllowedIPs contain the management address. Verify the agent keeps the
-  previous tunnel. In a separate test, temporarily block the validation HTTPS request during an
-  Apply without blocking subsequent check-ins. Verify rollback and its audit event.
+- Apply a profile with a split route covering the management address and verify the agent keeps the
+  previous tunnel. Then test a full-tunnel default route on the test device. Verify internet traffic
+  exits through the hub and MDMesh check-ins continue. In a separate test, temporarily block the
+  validation HTTPS request during an Apply and verify rollback and its audit event.
 - Verify that an older agent remains online and that its WireGuard action is refused. Confirm
   that an observer can read scoped assignments and an authorized operator can export only after
   the reveal request is audited.

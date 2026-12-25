@@ -55,12 +55,14 @@ internal class WireGuardConnectivity @Inject constructor(
     }
 
     fun validateRoutes(url: HttpUrl, config: Config) {
+        val splitRoutes = splitRoutesForManagementCheck(config.peers.flatMap { it.allowedIps })
+        if (splitRoutes.isEmpty()) return
         val addresses = try {
             InetAddress.getAllByName(url.host)
         } catch (_: IOException) {
             throw VpnFailure("management_dns_unavailable")
         }
-        if (config.peers.any { peer -> peer.allowedIps.any { route -> addresses.any { contains(route, it) } } }) {
+        if (splitRoutes.any { route -> addresses.any { contains(route, it) } }) {
             throw VpnFailure("management_route_overlap")
         }
     }
@@ -115,6 +117,12 @@ internal class WireGuardConnectivity @Inject constructor(
         const val PROBE_CALL_TIMEOUT_SECONDS = 4L
         const val PROBE_RETRY_MS = 1000L
     }
+}
+
+// A default route deliberately carries management traffic in its family. Activation still requires an HTTPS check-in.
+internal fun splitRoutesForManagementCheck(routes: Collection<InetNetwork>): List<InetNetwork> {
+    val defaultFamilies = routes.filter { it.mask == 0 }.map { it.address.address.size }.toSet()
+    return routes.filterNot { it.address.address.size in defaultFamilies }
 }
 
 internal fun contains(network: InetNetwork, address: InetAddress): Boolean {

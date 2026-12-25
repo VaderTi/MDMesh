@@ -76,4 +76,21 @@ class WireGuardPolicyTest {
         assertTrue(contains(InetNetwork.parse("2001:db8::/32"), InetAddress.getByName("2001:db8:1::1")))
         assertFalse(contains(InetNetwork.parse("2001:db8::/32"), InetAddress.getByName("192.0.2.1")))
     }
+
+    @Test
+    fun `permits management traffic through an explicitly configured default route`() {
+        val v4Default = InetNetwork.parse("0.0.0.0/0")
+        val v6Default = InetNetwork.parse("::/0")
+        val v4Split = InetNetwork.parse("192.0.2.0/24")
+        val v6Split = InetNetwork.parse("2001:db8::/32")
+        assertEquals(listOf(v4Split, v6Split), splitRoutesForManagementCheck(listOf(v4Split, v6Split)))
+        assertEquals(listOf(v6Split), splitRoutesForManagementCheck(listOf(v4Default, v6Split)))
+        assertEquals(listOf(v4Split), splitRoutesForManagementCheck(listOf(v6Default, v4Split)))
+        assertTrue(splitRoutesForManagementCheck(listOf(v4Default, v4Split)).isEmpty())
+        assertTrue(splitRoutesForManagementCheck(listOf(v6Default, v6Split)).isEmpty())
+        assertTrue(splitRoutesForManagementCheck(listOf(v4Default, v6Default)).isEmpty())
+
+        val twoHalves = listOf(InetNetwork.parse("0.0.0.0/1"), InetNetwork.parse("128.0.0.0/1"))
+        assertEquals(twoHalves, splitRoutesForManagementCheck(twoHalves))
+    }
 }
