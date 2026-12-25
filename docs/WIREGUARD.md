@@ -53,8 +53,12 @@ separate records.
 
 A device stores up to 24 profiles and keeps one active WireGuard tunnel. Stop the active tunnel
 before bringing up another one. Use **Unlock** before stopping or removing a locked tunnel.
-Changes to a profile's default lock only affect its first assignment. Edits to the profile
-configuration reach a device on **Apply**.
+Open **Edit** in a profile's menu to change its saved settings. The editor loads the current fields and
+the server reuses the saved device private key, including when you import a `.conf` while editing.
+For a peer with the same public key, a blank preshared-key field keeps the saved key. A changed peer
+public key uses its own preshared key, if supplied.
+After saving, use **Reapply** to send the changes to the device. Changes to a profile's default lock
+only affect its first assignment.
 
 Use **Reveal configuration** or **Export .conf** to read the full configuration. These actions
 require fleet-wide device edit access plus the `settings` permission. The server records each
@@ -100,7 +104,9 @@ Use your admin session and the prefix `/rest/private/wireguard`.
 | --- | --- |
 | `POST /profiles` | `{"name":"Office","locked":false,"configContent":"[Interface]…"}` |
 | `GET /profiles/{profileId}` | |
+| `GET /profiles/{profileId}/settings` | |
 | `PUT /profiles/{profileId}` | `{"name":"Office","locked":true}` |
+| `PUT /profiles/{profileId}` | `{"name":"Office","configContent":"[Interface]…","preserveKeys":true}` |
 | `POST /devices/{device}/apply` | `{"profileId":"…","autoStart":true,"rollbackTimeoutSec":30}` |
 | `POST /groups/{groupId}/apply` | `{"profiles":{"Phone-01":"…","Phone-02":"…"},"autoStart":true}` |
 | `POST /devices/{device}/tunnels/{tunnelId}/lock` | `{}` |
@@ -112,6 +118,9 @@ Use your admin session and the prefix `/rest/private/wireguard`.
 
 Device actions return a queued command ID. The registry reports progress after the device checks
 in. The generic agent command endpoint refuses `vpn.wg.*`.
+
+The settings endpoint returns `interfaceFields`, `peers` and `devicePublicKey` for the editor.
+It omits private and preshared key values. With `preserveKeys`, the server ignores any supplied device private key.
 
 ## Manual verification
 

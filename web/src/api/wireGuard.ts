@@ -14,6 +14,12 @@ export interface WireGuardProfile {
   defaultLocked: boolean;
 }
 
+export interface WireGuardProfileSettings {
+  interfaceFields: Record<string, string>;
+  peers: { fields: Record<string, string>; hasPresharedKey: boolean }[];
+  devicePublicKey: string;
+}
+
 export interface WireGuardAssignment {
   id: string;
   profileId: string;
@@ -33,11 +39,13 @@ export interface WireGuardAssignment {
 }
 
 export type TunnelAction = 'apply' | 'lock' | 'unlock' | 'up' | 'down' | 'remove' | 'status';
-export interface WireGuardSave { name: string; locked: boolean; configContent?: string }
+export interface WireGuardSave { name: string; locked: boolean; configContent?: string; preserveKeys?: boolean }
 interface GroupResult { deviceNumber: string; commandId?: number; error?: string }
 
 export const wireGuard = {
   profiles: (signal?: AbortSignal) => apiClient.get<WireGuardProfile[]>(`${base}/profiles`, signal),
+  profileSettings: (id: string, signal?: AbortSignal) =>
+    apiClient.get<WireGuardProfileSettings>(`${base}/profiles/${segment(id)}/settings`, signal),
   save: (id: string | undefined, body: WireGuardSave) => id
     ? apiClient.put<WireGuardProfile>(`${base}/profiles/${segment(id)}`, body)
     : apiClient.post<WireGuardProfile>(`${base}/profiles`, body),

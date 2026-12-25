@@ -38,9 +38,10 @@ import static org.junit.Assert.assertEquals;
 
 public class WireGuardResourceInjectionTest {
     @Test
-    public void jerseyInjectsTheServiceForBothListRoutes() throws Exception {
+    public void jerseyInjectsTheServiceForListsAndProfileSettings() throws Exception {
         List<Integer> tunnelCustomers = new ArrayList<>();
         List<Integer> profileCustomers = new ArrayList<>();
+        List<Integer> settingsCustomers = new ArrayList<>();
         WireGuardService service = new WireGuardService(null, null, null, null, null) {
             @Override
             public List<WireGuardAssignment> assignments(int customer, String device) {
@@ -52,6 +53,13 @@ public class WireGuardResourceInjectionTest {
             public List<WireGuardProfile> profiles(int customer) {
                 profileCustomers.add(customer);
                 return List.of();
+            }
+
+            @Override
+            public Map<String, Object> profileSettings(int customer, String id) {
+                assertEquals("office", id);
+                settingsCustomers.add(customer);
+                return Map.of("interfaceFields", Map.of("MTU", "1420"));
             }
         };
         AgentWakeHub previous = AgentWakeHub.INSTANCE;
@@ -66,8 +74,9 @@ public class WireGuardResourceInjectionTest {
                     .register(new AbstractBinder() {
                         @Override
                         protected void configure() {
-                            bind(Fakes.servletContext(Map.of())).to(ServletContext.class);
-                            bind(new Fakes.FakeMapper<>(HttpServletRequest.class).mapper).to(HttpServletRequest.class);
+                            bind(Fakes.servletContext(Map.of("base.url", "https://mdm.example.test"))).to(ServletContext.class);
+                            bind(new Fakes.FakeMapper<>(HttpServletRequest.class).answer("isSecure", args -> true).mapper)
+                                    .to(HttpServletRequest.class);
                         }
                     }));
             ServiceLocator locator = app.getServiceLocator();
@@ -83,8 +92,13 @@ public class WireGuardResourceInjectionTest {
             SecurityContext.init(admin);
             assertList(app, "tunnels");
             assertList(app, "profiles");
+            ContainerResponse settings = get(app, "profiles/office/settings");
+            assertEquals(200, settings.getStatus());
+            assertEquals("no-store", settings.getHeaders().getFirst("Cache-Control"));
+            assertEquals(Map.of("interfaceFields", Map.of("MTU", "1420")), ((Response) settings.getEntity()).getData());
             assertEquals(List.of(7), tunnelCustomers);
             assertEquals(List.of(7), profileCustomers);
+            assertEquals(List.of(7), settingsCustomers);
         } finally {
             SecurityContext.release();
             AgentWakeHub.INSTANCE = previous;
@@ -92,11 +106,15 @@ public class WireGuardResourceInjectionTest {
     }
 
     private static void assertList(ApplicationHandler app, String list) throws Exception {
-        ContainerResponse response = app.apply(new ContainerRequest(URI.create("http://h/rest/"),
-                URI.create("http://h/rest/private/wireguard/" + list), "GET", null, new MapPropertiesDelegate())).get();
+        ContainerResponse response = get(app, list);
         assertEquals(200, response.getStatus());
         Response result = (Response) response.getEntity();
         assertEquals(Response.ResponseStatus.OK, result.getStatus());
         assertEquals(List.of(), result.getData());
+    }
+
+    private static ContainerResponse get(ApplicationHandler app, String path) throws Exception {
+        return app.apply(new ContainerRequest(URI.create("https://h/rest/"),
+                URI.create("https://h/rest/private/wireguard/" + path), "GET", null, new MapPropertiesDelegate())).get();
     }
 }

@@ -24,6 +24,60 @@ it('opens a clean profile dialog from the page header without sign-in fields', a
   await settled();
 });
 
+it('prefills an existing profile and saves edits without sending or regenerating the private key', async () => {
+  const profile = {
+    id: 'office', name: 'Office', addresses: '10.77.0.2/32',
+    endpoints: '[2001:db8::1]:51820', defaultLocked: false,
+  };
+  let update: { preserveKeys?: boolean; configContent?: string } | undefined;
+  stubApi((url, init) => {
+    if (url.endsWith('/profiles/office/settings')) return {
+      interfaceFields: { Address: profile.addresses, DNS: '9.9.9.9', MTU: '1420', ListenPort: '50123' },
+      peers: [
+        { fields: { ServerAddress: '2001:db8::1', ServerPort: '51820', PublicKey: 'peer-a', AllowedIPs: 'fd66::/64' }, hasPresharedKey: true },
+        { fields: { PublicKey: 'peer-b', PersistentKeepalive: '25' }, hasPresharedKey: false },
+      ],
+      devicePublicKey: 'device-public-key',
+    };
+    if (url.endsWith('/profiles/office') && init?.method === 'PUT') {
+      update = JSON.parse(String(init.body));
+      return profile;
+    }
+    return null;
+  });
+  const onSaved = vi.fn();
+  renderInConsole(<WireGuardProfileEditor profile={profile} onSaved={onSaved} onCancel={() => {}} />, { user: ROLES.admin });
+  const address = await screen.findByLabelText<HTMLInputElement>('Device tunnel addresses (CIDR)');
+  expect(address.value).toBe(profile.addresses);
+  expect(screen.getByLabelText<HTMLInputElement>('Device public key').value).toBe('device-public-key');
+  fireEvent.click(screen.getByText('Device options'));
+  expect(screen.getByLabelText<HTMLInputElement>('DNS').value).toBe('9.9.9.9');
+  expect(screen.queryByLabelText('Device private key')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Generate device keys' })).toBeNull();
+  const [server, otherServer] = screen.getAllByLabelText<HTMLInputElement>('Server hostname or IP address');
+  expect(server.value).toBe('2001:db8::1');
+  expect(otherServer.value).toBe('');
+  fireEvent.change(server, { target: { value: '2001:db8::2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+  expect(update?.preserveKeys).toBe(true);
+  expect(update?.configContent).toContain('Endpoint = [2001:db8::2]:51820');
+  expect(update?.configContent).toContain('PersistentKeepalive = 25');
+  expect(update?.configContent).not.toMatch(/PrivateKey|PresharedKey/);
+});
+
+it('keeps save unavailable if the current settings cannot be loaded', async () => {
+  const api = stubApi();
+  api.mockResolvedValue(new Response('Server error', { status: 500 }));
+  renderInConsole(<WireGuardProfileEditor profile={{
+    id: 'office', name: 'Office', addresses: '10.77.0.2/32', endpoints: '', defaultLocked: false,
+  }} onSaved={() => {}} onCancel={() => {}} />, { user: ROLES.admin });
+  expect((await screen.findByRole('alert')).textContent).toContain('Couldn’t load WireGuard profile settings.');
+  expect(screen.queryByRole('button', { name: 'Save profile' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  await settled();
+});
+
 it('shows a tunnel load error separately from profiles and clears it on a successful retry', async () => {
   const fetch = stubApi(() => []);
   const next = fetch.getMockImplementation()!;

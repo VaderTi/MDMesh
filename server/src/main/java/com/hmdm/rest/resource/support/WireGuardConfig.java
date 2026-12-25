@@ -22,7 +22,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -49,6 +51,44 @@ public final class WireGuardConfig {
     public String devicePublicKey() { return devicePublicKey; }
 
     public static WireGuardConfig parse(String text) {
+        return parse(load(text), null);
+    }
+
+    static WireGuardConfig parseKeepingKeys(String text, String saved) {
+        return parse(load(text), load(saved));
+    }
+
+    /** Only the allowlisted editor fields cross the API boundary. */
+    static Map<String, Object> editableSettings(String saved) {
+        Ini ini = load(saved);
+        Profile.Section iface = ini.get("interface");
+        Map<String, String> interfaceFields = new LinkedHashMap<>();
+        copy(interfaceFields, "Address", list(iface, "address"));
+        copy(interfaceFields, "DNS", list(iface, "dns"));
+        copy(interfaceFields, "MTU", iface.get("mtu"));
+        copy(interfaceFields, "ListenPort", iface.get("listenport"));
+        List<Map<String, Object>> peers = new ArrayList<>();
+        for (Profile.Section peer : ini.getAll("peer")) {
+            Map<String, String> fields = new LinkedHashMap<>();
+            copy(fields, "PublicKey", peer.get("publickey"));
+            copy(fields, "AllowedIPs", list(peer, "allowedips"));
+            copy(fields, "PersistentKeepalive", peer.get("persistentkeepalive"));
+            if (peer.containsKey("endpoint")) {
+                HostAndPort endpoint = validateEndpoint(peer.get("endpoint"));
+                fields.put("ServerAddress", endpoint.getHost());
+                fields.put("ServerPort", String.valueOf(endpoint.getPort()));
+            }
+            peers.add(Map.of("fields", fields, "hasPresharedKey", peer.containsKey("presharedkey")));
+        }
+        return Map.of("interfaceFields", interfaceFields, "peers", peers,
+                "devicePublicKey", publicKey(key(iface, "privatekey", true)));
+    }
+
+    private static void copy(Map<String, String> fields, String name, String value) {
+        if (value != null) fields.put(name, value);
+    }
+
+    private static Ini load(String text) {
         require(text != null && !text.isBlank() && text.length() <= 16_384, "invalidConfig");
         Ini ini = new Ini();
         ini.getConfig().setInclude(false);
@@ -68,10 +108,13 @@ public final class WireGuardConfig {
         }
         require(ini.keySet().equals(Set.of("interface", "peer")) && ini.length("interface") == 1
                 && ini.length("peer") >= 1 && ini.length("peer") <= 16, "invalidSections");
+        return ini;
+    }
 
+    private static WireGuardConfig parse(Ini ini, Ini saved) {
         Profile.Section iface = ini.get("interface");
         fields(iface, INTERFACE_KEYS);
-        String privateKey = key(iface, "privatekey", true);
+        String privateKey = key(saved == null ? iface : saved.get("interface"), "privatekey", true);
         StringBuilder config = new StringBuilder("[Interface]\nPrivateKey = ").append(privateKey);
         List<String> addresses = networks(list(iface, "address"), true);
         append(config, "Address", String.join(", ", addresses));
@@ -87,13 +130,22 @@ public final class WireGuardConfig {
 
         List<String> endpoints = new ArrayList<>();
         Set<String> peers = new HashSet<>();
+        Map<String, String> presharedKeys = new LinkedHashMap<>();
+        if (saved != null) {
+            for (Profile.Section peer : saved.getAll("peer")) {
+                if (peer.containsKey("presharedkey")) {
+                    presharedKeys.put(peer.get("publickey"), key(peer, "presharedkey", true));
+                }
+            }
+        }
         for (Profile.Section peer : ini.getAll("peer")) {
             fields(peer, PEER_KEYS);
             String publicKey = key(peer, "publickey", true);
             require(peers.add(publicKey), "duplicatePeer");
             config.append("\n\n[Peer]");
             append(config, "PublicKey", publicKey);
-            append(config, "PresharedKey", key(peer, "presharedkey", false));
+            String preshared = key(peer, "presharedkey", false);
+            append(config, "PresharedKey", preshared == null ? presharedKeys.get(publicKey) : preshared);
             List<String> allowed = networks(list(peer, "allowedips"), false);
             if (!allowed.isEmpty()) append(config, "AllowedIPs", String.join(", ", allowed));
             if (peer.containsKey("endpoint")) {
@@ -163,7 +215,7 @@ public final class WireGuardConfig {
         return networks;
     }
 
-    private static void validateEndpoint(String endpoint) {
+    private static HostAndPort validateEndpoint(String endpoint) {
         HostAndPort address;
         try {
             address = HostAndPort.fromString(endpoint).requireBracketsForIPv6();
@@ -172,6 +224,7 @@ public final class WireGuardConfig {
         }
         require(address.hasPort() && address.getPort() > 0
                 && (InetAddresses.isInetAddress(address.getHost()) || dnsName(address.getHost())), "invalidEndpoint");
+        return address;
     }
 
     private static boolean dnsName(String value) {

@@ -2044,6 +2044,9 @@
   "wireguard.enterDeviceNumber": {
     "defaultMessage": "Enter device number manually"
   },
+  "wireguard.enterPresharedKey": {
+    "defaultMessage": "Enter a new preshared key"
+  },
   "wireguard.error_commandPending": {
     "defaultMessage": "Wait for the current WireGuard command on this device to finish."
   },
@@ -2221,6 +2224,15 @@
   "wireguard.interfaceSection": {
     "defaultMessage": "Interface"
   },
+  "wireguard.keepPresharedKey": {
+    "defaultMessage": "Leave blank to keep the preshared key for this peer."
+  },
+  "wireguard.keepPrivateKey": {
+    "defaultMessage": "The server keeps the saved device private key."
+  },
+  "wireguard.keepPrivateKeyOnImport": {
+    "defaultMessage": "Import uses the saved device private key. The file’s PrivateKey line is ignored."
+  },
   "wireguard.keepalive": {
     "defaultMessage": "Persistent keepalive (seconds)"
   },
@@ -2316,6 +2328,9 @@
   },
   "wireguard.profileName": {
     "defaultMessage": "Profile name"
+  },
+  "wireguard.profileSettingsSubject": {
+    "defaultMessage": "WireGuard profile settings"
   },
   "wireguard.profiles": {
     "defaultMessage": "Profiles"

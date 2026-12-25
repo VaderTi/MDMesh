@@ -22,6 +22,7 @@ import com.hmdm.util.AgentCapabilityTokens;
 import org.mybatis.guice.transactional.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -70,6 +71,12 @@ public class WireGuardService {
         return profile;
     }
 
+    public Map<String, Object> profileSettings(int customer, String id) {
+        WireGuardProfile profile = db.profile(customer, id);
+        require(profile != null, "profileUnavailable");
+        return WireGuardConfig.editableSettings(secrets.decrypt(profileBinding(customer, id), profile.getCiphertext()));
+    }
+
     public List<WireGuardAssignment> assignments(int customer, String device) {
         if (device != null) {
             require(devices.getAccessibleDeviceByNumber(device) != null, "deviceUnavailable");
@@ -109,6 +116,8 @@ public class WireGuardService {
         require(body != null && body.isObject(), "invalidRequest");
         WireGuardProfile profile;
         boolean creating = id == null;
+        boolean keepKeys = flag(body, "preserveKeys", false);
+        require(!keepKeys || !creating && body.has("configContent"), "invalidRequest");
         if (creating) {
             profile = new WireGuardProfile();
             profile.setId(UUID.randomUUID().toString());
@@ -122,7 +131,11 @@ public class WireGuardService {
         profile.setName(name);
         profile.setDefaultLocked(flag(body, "locked", profile.isDefaultLocked()));
         if (creating || body.has("configContent")) {
-            WireGuardConfig config = WireGuardConfig.parse(body.path("configContent").textValue());
+            String text = body.path("configContent").textValue();
+            WireGuardConfig config = keepKeys
+                    ? WireGuardConfig.parseKeepingKeys(text,
+                            secrets.decrypt(profileBinding(customer, id), profile.getCiphertext()))
+                    : WireGuardConfig.parse(text);
             profile.setEndpoints(String.join(", ", config.endpoints()));
             profile.setAddresses(String.join(", ", config.addresses()));
             profile.setDevicePublicKey(config.devicePublicKey());

@@ -64,6 +64,15 @@ public class WireGuardResource {
         return run(true, false, customer -> Response.OK(wireGuard.profile(customer, id)));
     }
 
+    @GET
+    @Path("/profiles/{id}/settings")
+    public javax.ws.rs.core.Response profileSettings(@PathParam("id") String id) {
+        Response result = run(true, false, customer -> transport.secure(request, servletContext)
+                ? Response.OK(wireGuard.profileSettings(customer, id))
+                : Response.ERROR("error.wireguard.httpsRequired"));
+        return javax.ws.rs.core.Response.ok(result).header("Cache-Control", "no-store").build();
+    }
+
     @POST
     @Path("/profiles")
     public Response create(JsonNode body) {

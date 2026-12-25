@@ -6,17 +6,22 @@ package com.hmdm.rest.resource.support;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hmdm.persistence.domain.WireGuardProfile;
+import com.hmdm.persistence.mapper.WireGuardMapper;
 import com.hmdm.rest.json.agent.AgentCommand;
+import com.hmdm.testsupport.Fakes;
 import org.junit.Test;
 
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -71,6 +76,51 @@ public class WireGuardConfigTest {
         assertEquals(CONFIG_SECRET, secrets.decrypt("profile-a", ciphertext));
         assertThrows(WireGuardProblem.class, () -> secrets.decrypt("profile-b", ciphertext));
         assertThrows(WireGuardProblem.class, () -> new WireGuardSecrets("bad").encrypt("profile-a", CONFIG_SECRET));
+    }
+
+    @Test
+    public void editPrefillsPublicSettingsAndKeepsTheEncryptedDeviceIdentity() throws Exception {
+        String psKey = Base64.getEncoder().encodeToString(new byte[32]);
+        String existing = JSON.readTree(Path.of("../proto/vectors/wireguard.json").toFile())
+                .at("/command/payload/configContent").asText()
+                .replace("AllowedIPs = 10.77.0.0/24", "PresharedKey = " + psKey + "\nAllowedIPs = 10.77.0.0/24");
+        WireGuardConfig original = WireGuardConfig.parse(existing);
+        WireGuardSecrets secrets = new WireGuardSecrets(CONFIG_SECRET);
+        WireGuardProfile profile = new WireGuardProfile();
+        profile.setId("office");
+        profile.setCustomerId(7);
+        profile.setCiphertext(secrets.encrypt("7:profile:office", original.content()));
+        AtomicReference<String> updatedCiphertext = new AtomicReference<>();
+        Fakes.FakeMapper<WireGuardMapper> mapper = new Fakes.FakeMapper<>(WireGuardMapper.class)
+                .answer("profile", args -> profile)
+                .answer("lockProfile", args -> profile)
+                .answer("updateProfile", args -> {
+                    updatedCiphertext.set(((WireGuardProfile) args[0]).getCiphertext());
+                    return 1;
+                });
+        WireGuardService service = new WireGuardService(mapper.mapper, null, null, null, secrets);
+        JsonNode settings = JSON.valueToTree(service.profileSettings(7, "office"));
+        assertEquals("10.77.0.2/32, fd66::2/128", settings.at("/interfaceFields/Address").asText());
+        assertEquals("2001:db8::1", settings.at("/peers/1/fields/ServerAddress").asText());
+        assertEquals("51820", settings.at("/peers/1/fields/ServerPort").asText());
+        assertTrue(settings.at("/peers/0/hasPresharedKey").asBoolean());
+        assertFalse(settings.toString().contains(CONFIG_SECRET));
+        assertFalse(settings.toString().contains(psKey));
+
+        String edited = original.content().replace("PrivateKey = " + CONFIG_SECRET, "PrivateKey = " + psKey)
+                .replace("PresharedKey = " + psKey + "\n", "")
+                .replace("vpn.example.test:51820", "new.example.test:12500");
+        WireGuardProfile updated = service.save(7, "office", JSON.createObjectNode().put("name", "Office")
+                .put("preserveKeys", true).put("configContent", edited));
+        String stored = secrets.decrypt("7:profile:office", updatedCiphertext.get());
+        assertTrue(stored.contains("PrivateKey = " + CONFIG_SECRET));
+        assertTrue(stored.contains("PresharedKey = " + psKey));
+        assertTrue(stored.contains("Endpoint = new.example.test:12500"));
+        assertEquals(original.devicePublicKey(), updated.getDevicePublicKey());
+        assertNull(updated.getCiphertext());
+
+        String newPeer = edited.replace("AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=", psKey);
+        assertFalse(WireGuardConfig.parseKeepingKeys(newPeer, stored).content().contains("PresharedKey"));
     }
 
     private static void assertProblem(String code, String config) {
