@@ -7,6 +7,10 @@ import com.mdmesh.proto.AgentEnrollResponse
 import retrofit2.http.Body
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.Tag
+
+/** Transport choice for the check-in after Android's default network path changes. */
+enum class CheckInConnection { POOLED, FRESH }
 
 /**
  * Retrofit contract for the device <-> server agent v1 protocol.
@@ -56,5 +60,6 @@ interface MdmApi {
     suspend fun checkIn(
         @Header("Authorization") authorization: String,
         @Body request: AgentCheckInRequest,
+        @Tag connection: CheckInConnection = CheckInConnection.POOLED,
     ): ResponseEnvelope<AgentCheckInResponse>
 }

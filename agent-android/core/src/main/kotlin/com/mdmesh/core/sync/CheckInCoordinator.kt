@@ -7,6 +7,7 @@ import com.mdmesh.core.config.ConfigApplier
 import com.mdmesh.core.di.IoDispatcher
 import com.mdmesh.core.install.InstallIntegrityPolicy
 import com.mdmesh.core.install.PendingInstalls
+import com.mdmesh.core.net.CheckInConnection
 import com.mdmesh.core.net.MdmApi
 import com.mdmesh.core.state.DeviceStateSource
 import com.mdmesh.core.store.AgentDiagnostics
@@ -96,6 +97,8 @@ class CheckInCoordinator @Inject constructor(
 
     /** Events the next check-in may send. Only the cycle (under [mutex]) reads and writes it. */
     private var eventBatch = EventLog.OLD_SERVER_EVENTS
+    // Guarded by mutex. Keep this through failure so the worker retry also takes the new path.
+    private var freshConnectionNeeded = false
 
     // Hand-offs, all guarded by handOffLock. While a holder is open, a runOrHandOff() that finds the lock busy leaves
     // a request instead of waiting for the lock. Before the running cycle has sent its check-in, the request joins
@@ -108,8 +111,11 @@ class CheckInCoordinator @Inject constructor(
     private val current = mutableListOf<CompletableDeferred<Boolean>>()
     private val handOff = mutableListOf<CompletableDeferred<Boolean>>()
 
-    suspend fun runOnce(): Unit = withContext(ioDispatcher) {
-        mutex.withLock { holderCycles() }
+    suspend fun runOnce(afterNetworkChange: Boolean = false): Unit = withContext(ioDispatcher) {
+        mutex.withLock {
+            if (afterNetworkChange) freshConnectionNeeded = true
+            holderCycles()
+        }
     }
 
     /**
@@ -294,6 +300,7 @@ class CheckInCoordinator @Inject constructor(
                     events = bufferedEvents,
                     hardwareId = hardwareId,
                 ),
+                connection = if (freshConnectionNeeded) CheckInConnection.FRESH else CheckInConnection.POOLED,
             )
             timing("checkIn", http)
             response.data?.takeIf { response.isOk }
@@ -303,6 +310,7 @@ class CheckInCoordinator @Inject constructor(
             bufferedEvents?.let(eventSink::restore)
             throw t
         }
+        freshConnectionNeeded = false
         pending.delivered(acks, data.resultsAccepted)
         diagnostics?.serverReceived(acks, data.resultsAccepted)
         telemetry?.let { runCatching { telemetrySource.delivered(it) } }

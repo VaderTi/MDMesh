@@ -1,6 +1,7 @@
 package com.mdmesh.core.sync
 
 import com.mdmesh.core.capability.CapabilitySource
+import com.mdmesh.core.net.CheckInConnection
 import com.mdmesh.core.net.MdmApi
 import com.mdmesh.core.net.DiagnosticsRedeemRequest
 import com.mdmesh.core.net.DiagnosticsRedeemResponse
@@ -121,6 +122,7 @@ class FakeMdmApi : MdmApi {
     var enrollThrows: Throwable? = null
     val checkInRequests = mutableListOf<AgentCheckInRequest>()
     val checkInAuth = mutableListOf<String>()
+    val checkInConnections = mutableListOf<CheckInConnection>()
     val progressRequests = mutableListOf<AgentCheckInRequest>()
     var onProgress: suspend (String, AgentCheckInRequest) -> Unit = { _, _ -> }
 
@@ -155,8 +157,10 @@ class FakeMdmApi : MdmApi {
     override suspend fun checkIn(
         authorization: String,
         request: AgentCheckInRequest,
+        connection: CheckInConnection,
     ): ResponseEnvelope<AgentCheckInResponse> {
         checkInAuth += authorization
+        checkInConnections += connection
         checkInRequests += request
         checkInGate?.await()
         checkInThrows?.let { throw it }

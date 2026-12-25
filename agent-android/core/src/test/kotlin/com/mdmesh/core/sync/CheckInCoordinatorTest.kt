@@ -36,6 +36,7 @@ import com.mdmesh.core.config.AppPermissionsSection
 import com.mdmesh.core.install.InstallIntegrityPolicy
 import com.mdmesh.core.install.PendingInstalls
 import com.mdmesh.core.telemetry.TelemetrySource
+import com.mdmesh.core.net.CheckInConnection
 import com.mdmesh.proto.AgentCheckInResponse
 import com.mdmesh.proto.AgentDeviceStateDto
 import com.mdmesh.proto.AndroidUsersSnapshot
@@ -836,6 +837,38 @@ class CheckInCoordinatorTest {
         )
         assertEquals(statuses, api.checkInRequests[1].results.map { it.status })
         assertEquals("5", api.checkInRequests[2].results.single().commandId)
+    }
+
+    @Test
+    fun `a failed check-in after a network change keeps the fresh connection for retry`() = runTest {
+        val api = FakeMdmApi()
+        val sync = coordinator(api, PendingResults())
+        val gate = CompletableDeferred<Unit>()
+        api.checkInGate = gate
+        val inFlight = launch { sync.runOnce() }
+        testScheduler.advanceUntilIdle()
+
+        val afterChange = async { runCatching { sync.runOnce(afterNetworkChange = true) } }
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(CheckInConnection.POOLED), api.checkInConnections)
+
+        // Let the pending ordinary request complete before the network-change report takes the lock.
+        gate.complete(Unit)
+        testScheduler.runCurrent()
+        inFlight.join()
+        assertTrue(afterChange.await().isSuccess)
+        assertEquals(listOf(CheckInConnection.POOLED, CheckInConnection.FRESH), api.checkInConnections)
+
+        api.checkInThrows = IOException("network unavailable")
+        assertTrue(runCatching { sync.runOnce(afterNetworkChange = true) }.isFailure)
+        api.checkInThrows = null
+        sync.runOnce()
+        sync.runOnce()
+        assertEquals(
+            listOf(CheckInConnection.POOLED, CheckInConnection.FRESH, CheckInConnection.FRESH,
+                CheckInConnection.FRESH, CheckInConnection.POOLED),
+            api.checkInConnections,
+        )
     }
 
     @Test

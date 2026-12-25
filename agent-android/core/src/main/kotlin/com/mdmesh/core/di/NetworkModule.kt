@@ -4,6 +4,7 @@ import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFact
 import com.mdmesh.core.BuildConfig
 import com.mdmesh.core.config.ServerConfigStore
 import com.mdmesh.core.net.BaseUrlInterceptor
+import com.mdmesh.core.net.CheckInConnection
 import com.mdmesh.core.net.MdmApi
 import com.mdmesh.proto.ProtocolJson
 import dagger.Module
@@ -11,6 +12,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
@@ -85,11 +87,20 @@ object NetworkModule {
     @Singleton
     fun provideRetrofit(
         @ApiHttpClient client: OkHttpClient
-    ): Retrofit = Retrofit.Builder()
-        .baseUrl(BuildConfig.MDM_BASE_URL)
-        .client(client)
-        .addConverterFactory(ProtocolJson.json.asConverterFactory(jsonMediaType))
-        .build()
+    ): Retrofit {
+        // A pooled socket can remain on the pre-VPN path and stall until its read timeout.
+        val fresh = client.newBuilder()
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+            .build()
+        return Retrofit.Builder()
+            .baseUrl(BuildConfig.MDM_BASE_URL)
+            .callFactory { request ->
+                val transport = if (request.tag(CheckInConnection::class.java) == CheckInConnection.FRESH) fresh else client
+                transport.newCall(request)
+            }
+            .addConverterFactory(ProtocolJson.json.asConverterFactory(jsonMediaType))
+            .build()
+    }
 
     @Provides
     @Singleton

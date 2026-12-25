@@ -4,17 +4,30 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import com.mdmesh.core.config.ServerConfigStore
 import com.mdmesh.core.net.BaseUrlInterceptor
+import com.mdmesh.core.net.CheckInConnection
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import retrofit2.Call
+import retrofit2.http.Body
+import retrofit2.http.Header
+import retrofit2.http.POST
+import retrofit2.http.Tag
 import java.lang.reflect.Proxy
+import java.util.concurrent.TimeUnit
 
 /**
  * The agent has two OkHttp clients, and they must stay different. The API client rewrites every
@@ -25,6 +38,15 @@ import java.lang.reflect.Proxy
 class NetworkModuleTest {
 
     private val provisioned = "https://mdm.provisioned.test"
+
+    interface CheckInTransport {
+        @POST("rest/public/agent/v1/checkin")
+        fun report(
+            @Header("Authorization") authorization: String,
+            @Body body: RequestBody,
+            @Tag connection: CheckInConnection,
+        ): Call<ResponseBody>
+    }
 
     /** A ServerConfigStore whose files hold [url] as the saved address, with no Android runtime behind it. */
     private fun serverConfig(url: String): ServerConfigStore {
@@ -95,5 +117,30 @@ class NetworkModuleTest {
         val sent = sentUrl(client, "https://mdm.example.com/agent/v1/checkin?x=1")
 
         assertEquals("$provisioned/agent/v1/checkin?x=1", sent.toString())
+    }
+
+    @Test
+    fun `a check-in after switching networks opens a fresh socket without changing the request`() {
+        MockWebServer().use { server ->
+            repeat(5) {
+                server.enqueue(MockResponse().setBody("""{"status":"OK","data":{}}"""))
+            }
+            val client = NetworkModule.provideApiOkHttp(serverConfig(server.url("/").toString()))
+            val api = NetworkModule.provideRetrofit(client).create(CheckInTransport::class.java)
+            val request = """{"deviceId":"test"}""".toRequestBody()
+            val connectionOrder = listOf(
+                CheckInConnection.POOLED, CheckInConnection.POOLED, CheckInConnection.FRESH,
+                CheckInConnection.FRESH, CheckInConnection.POOLED,
+            )
+            for (connection in connectionOrder) {
+                val response = api.report("Bearer test", request, connection).execute()
+                assertTrue(response.isSuccessful)
+                checkNotNull(response.body()).close()
+            }
+            val sent = List(connectionOrder.size) { checkNotNull(server.takeRequest(1, TimeUnit.SECONDS)) }
+            assertEquals(listOf(0, 1, 0, 0, 2), sent.map { it.sequenceNumber })
+            assertTrue(sent.all { it.path == "/rest/public/agent/v1/checkin" && it.getHeader("Authorization") == "Bearer test" })
+            assertEquals(1, sent.map { it.body.readUtf8() }.distinct().size)
+        }
     }
 }

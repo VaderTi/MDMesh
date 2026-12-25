@@ -42,7 +42,7 @@ internal class LocalWireGuardViewModel @Inject constructor(
     private fun publishStatus() {
         agentScope.launch {
             // The controller has committed the new state. Wait behind any check-in carrying the old snapshot.
-            runCatching { coordinator.runOnce() }.onFailure { failure ->
+            runCatching { coordinator.runOnce(afterNetworkChange = true) }.onFailure { failure ->
                 if (failure is CancellationException) throw failure
                 CheckInWorker.scheduleAfterCurrent(app)
             }

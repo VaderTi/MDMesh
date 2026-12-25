@@ -86,8 +86,9 @@ on the device and stops automatic restoration. Connecting uses the saved profile
 that the management server is reachable through the tunnel before keeping it. A locked profile
 shows its status and can only be unlocked by an administrator.
 
-The agent requests a check-in after a local change and reports console commands at the end of
-their batch. The console updates the tunnel on its next refresh. It shows a locally stopped
+After a local change the agent opens a fresh connection for its check-in. This avoids reusing
+a connection from before the VPN changed the network path. The agent reports console commands
+at the end of their batch. The console updates the tunnel on its next refresh. It shows a locally stopped
 tunnel as **Down** and lets an administrator start a different profile. A tunnel that is still
 selected but whose VPN backend is down shows **Reconnecting**. These states depend on the
 server and agent supporting WireGuard activation intent.
