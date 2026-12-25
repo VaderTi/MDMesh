@@ -18,13 +18,14 @@ const MIKROTIK_INTERFACE_PLACEHOLDER = 'YOUR_WIREGUARD_INTERFACE';
 
 const pending = (row: WireGuardAssignment) => row.commandStatus === 'pending' || row.commandStatus === 'delivered';
 
-function observedStatus(row: WireGuardAssignment): 'unconfirmedState' | 'unappliedState' | 'up' | 'down' {
+function observedStatus(row: WireGuardAssignment): 'unconfirmedState' | 'unappliedState' | 'up' | 'down' | 'reconnecting' {
   if (!row.reportedAt) return row.commandStatus ? 'unconfirmedState' : 'unappliedState';
-  return row.active ? 'up' : 'down';
+  if (row.active) return 'up';
+  return row.wantedUp ? 'reconnecting' : 'down';
 }
 
 const observedTone: Record<ReturnType<typeof observedStatus>, StatusKind> = {
-  up: 'online', down: 'offline', unconfirmedState: 'notReported', unappliedState: 'notReported',
+  up: 'online', down: 'offline', reconnecting: 'pending', unconfirmedState: 'notReported', unappliedState: 'notReported',
 };
 
 function commandState(row: WireGuardAssignment, t: WireGuardText): { status: StatusKind; label: string } | undefined {
@@ -486,7 +487,7 @@ export function WireGuardTunnels({ device, showHeader }: { device?: string; show
         </LabelledSelect>}
         <LabelledSelect label={t('statusLabel')} value={filterState}
           onChange={(event) => { setFilterState(event.target.value); setSelected(new Set()); }}>
-          <option value="">{t('anyStatus')}</option>{(['up', 'down', 'pendingState', 'unconfirmedState', 'unappliedState'] as const).map((state) => <option key={state} value={state}>{t(state)}</option>)}
+          <option value="">{t('anyStatus')}</option>{(['up', 'down', 'reconnecting', 'pendingState', 'unconfirmedState', 'unappliedState'] as const).map((state) => <option key={state} value={state}>{t(state)}</option>)}
         </LabelledSelect>
         <LabelledSelect label={t('lock')} value={filterLock}
           onChange={(event) => { setFilterLock(event.target.value); setSelected(new Set()); }}>

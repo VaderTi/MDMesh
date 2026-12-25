@@ -155,6 +155,7 @@ it('allows another tunnel to start after the agent reports a local disconnect', 
   const lab = within(table.getByRole('row', { name: /Lab/ }));
   const start = () => lab.getByRole<HTMLButtonElement>('button', { name: 'Start tunnel' });
   expect(start().disabled).toBe(true);
+  expect(office.getByText('Reconnecting', { exact: true })).toBeTruthy();
   expect(office.getByRole('button', { name: 'Stop tunnel' })).toBeTruthy();
 
   localStopReported = true;

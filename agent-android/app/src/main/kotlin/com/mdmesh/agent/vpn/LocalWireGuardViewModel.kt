@@ -3,10 +3,13 @@ package com.mdmesh.agent.vpn
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mdmesh.core.di.AgentScope
+import com.mdmesh.core.sync.CheckInCoordinator
 import com.mdmesh.core.sync.CheckInWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -18,6 +21,8 @@ import javax.inject.Inject
 internal class LocalWireGuardViewModel @Inject constructor(
     @ApplicationContext private val app: Context,
     private val controller: WireGuardController,
+    private val coordinator: CheckInCoordinator,
+    @AgentScope private val agentScope: CoroutineScope,
 ) : ViewModel() {
     private val operation = MutableStateFlow(Operation())
     val state = combine(controller.localProfiles, operation, ::UiState)
@@ -30,7 +35,17 @@ internal class LocalWireGuardViewModel @Inject constructor(
             val error = runCatching { controller.setLocalState(id, action) }.exceptionOrNull()
             if (error is CancellationException) throw error
             operation.value = Operation(error = if (error == null) null else (error as? VpnFailure)?.code ?: "vpn_unavailable")
-            if (error == null) CheckInWorker.scheduleAfterCurrent(app)
+            if (error == null) publishStatus()
+        }
+    }
+
+    private fun publishStatus() {
+        agentScope.launch {
+            // The controller has committed the new state. Wait behind any check-in carrying the old snapshot.
+            runCatching { coordinator.runOnce() }.onFailure { failure ->
+                if (failure is CancellationException) throw failure
+                CheckInWorker.scheduleAfterCurrent(app)
+            }
         }
     }
 

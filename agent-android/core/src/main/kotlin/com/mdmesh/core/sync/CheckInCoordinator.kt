@@ -24,6 +24,7 @@ import com.mdmesh.proto.EventType
 import com.mdmesh.proto.PermissionOutcomes
 import com.mdmesh.proto.TelemetryEventDto
 import com.mdmesh.proto.TelemetrySnapshot
+import com.mdmesh.proto.WireGuardCommand
 import androidx.annotation.VisibleForTesting
 import com.mdmesh.policy.factoryreset.FactoryResetWipeHold
 import kotlinx.coroutines.CancellationException
@@ -47,7 +48,7 @@ import javax.inject.Singleton
  *  2. drain the next batch of pending command acks and of buffered events, and POST them with the fresh capabilities
  *     (results and events beyond one batch, or that the server did not take, wait for the next check-in);
  *  3. dispatch each returned (capability-gated) command;
- *  4. buffer the new results. A Users command starts the next cycle immediately after the batch.
+ *  4. buffer the new results. A Users or WireGuard command starts the next cycle immediately after the batch.
  *
  * [runOnce] is single-flight process-wide (singleton + mutex): the periodic worker, the one-shot
  * worker, the foreground service, the doze heartbeat and WebSocket wakes all race into it, and a
@@ -150,7 +151,7 @@ class CheckInCoordinator @Inject constructor(
     }
 
     /**
-     * Caller holds the lock. Users results and waiting hand-offs share the same trailing check-in. Finish the
+     * Caller holds the lock. Users and WireGuard results and waiting hand-offs share the same trailing check-in. Finish the
      * whole batch first: a check-in can claim new work and would interrupt an outstanding config.apply.
      * Bound both triggers together, even if every response delivers more commands.
      */
@@ -392,11 +393,12 @@ internal fun installPackages(commands: List<CommandEnvelope>): List<String> = co
     .mapNotNull { (it.payload?.get("packageName") as? JsonPrimitive)?.contentOrNull }
 
 private val USER_COMMANDS = UserAppCommands.TYPES + setOf(DeviceAction.USERS_CREATE, DeviceAction.USERS_REMOVE)
+private val IMMEDIATE_RESULT_COMMANDS = USER_COMMANDS + WireGuardCommand.types
 
 private fun immediateResults(commands: List<CommandEnvelope>): Set<String> {
-    if (commands.none { it.type in USER_COMMANDS }) return emptySet()
+    if (commands.none { it.type in IMMEDIATE_RESULT_COMMANDS }) return emptySet()
     // Never displace this batch's config.apply behind a backlog: the server could mark it interrupted.
-    return commands.filter { it.type in USER_COMMANDS || it.type == DeviceAction.CONFIG_APPLY }
+    return commands.filter { it.type in IMMEDIATE_RESULT_COMMANDS || it.type == DeviceAction.CONFIG_APPLY }
         .mapTo(mutableSetOf()) { it.commandId }
 }
 

@@ -2347,6 +2347,9 @@
   "wireguard.reapply": {
     "defaultMessage": "Reapply"
   },
+  "wireguard.reconnecting": {
+    "defaultMessage": "Reconnecting"
+  },
   "wireguard.refreshDevice": {
     "defaultMessage": "Refresh device"
   },

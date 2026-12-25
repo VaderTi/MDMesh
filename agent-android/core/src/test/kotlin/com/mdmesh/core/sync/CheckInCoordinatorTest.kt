@@ -45,6 +45,8 @@ import com.mdmesh.proto.CommandStatus
 import com.mdmesh.proto.DeviceAction
 import com.mdmesh.proto.DynamicState
 import com.mdmesh.proto.TelemetrySnapshot
+import com.mdmesh.proto.WireGuardCommand
+import com.mdmesh.proto.WireGuardTunnelStatus
 import com.mdmesh.core.net.ResponseEnvelope
 import com.mdmesh.policy.factoryreset.FactoryResetWipeHold
 import kotlinx.coroutines.CompletableDeferred
@@ -834,6 +836,45 @@ class CheckInCoordinatorTest {
         )
         assertEquals(statuses, api.checkInRequests[1].results.map { it.status })
         assertEquals("5", api.checkInRequests[2].results.single().commandId)
+    }
+
+    @Test
+    fun `WireGuard reports its command and current state immediately after the whole batch`() = runTest {
+        val gate = GateHandler()
+        val pending = PendingResults()
+        val commands = listOf(cmd("wireguard", WireGuardCommand.SET_STATE), cmd("next", gate.type))
+        val api = FakeMdmApi().apply {
+            checkInReplies += AgentCheckInResponse(commands = commands)
+        }
+        var active = false
+        val handler = object : CommandHandler {
+            override val type = WireGuardCommand.SET_STATE
+            override suspend fun handle(command: CommandEnvelope): CommandResult {
+                active = true
+                return CommandResults.done(command)
+            }
+        }
+        val telemetry = TelemetrySource {
+            val state = if (active) "up" else "down"
+            TelemetrySnapshot(
+                DynamicState(50, "good", 25.0, 4000, "none", 1, 1, "wifi",
+                    screenOn = true, locked = false, kioskActive = false, uptimeMs = 1, lastBootAt = 1),
+                wireGuard = listOf(WireGuardTunnelStatus("tunnel", "Office", state, locked = false, wantedUp = active)),
+            )
+        }
+        val sync = coordinator(api, pending, gate = gate, telemetry = telemetry, extraHandlers = listOf(handler))
+
+        val run = launch { sync.runOnce() }
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, api.checkInRequests.size)
+        gate.gate.complete(Unit)
+        run.join()
+
+        assertEquals(2, api.checkInRequests.size)
+        assertEquals("down", api.checkInRequests.first().telemetry?.wireGuard?.single()?.state)
+        val report = api.checkInRequests.last()
+        assertEquals("up", report.telemetry?.wireGuard?.single()?.state)
+        assertEquals(listOf("wireguard", "next"), report.results.map { it.commandId })
     }
 
     @Test

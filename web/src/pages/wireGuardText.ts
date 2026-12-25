@@ -7,6 +7,7 @@ const messages = defineMessages({
   unlock: { id: 'wireguard.unlock', defaultMessage: "Unlock" },
   up: { id: 'wireguard.up', defaultMessage: "Up" },
   down: { id: 'wireguard.down', defaultMessage: "Down" },
+  reconnecting: { id: 'wireguard.reconnecting', defaultMessage: 'Reconnecting' },
   remove: { id: 'wireguard.remove', defaultMessage: "Remove" },
   status: { id: 'wireguard.status', defaultMessage: "Refresh" },
   pendingState: { id: 'wireguard.pendingState', defaultMessage: "Pending" },
