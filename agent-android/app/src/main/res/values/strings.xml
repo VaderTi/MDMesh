@@ -224,4 +224,20 @@
     <string name="diagnostics_status_waiting">Waiting for install</string>
     <string name="diagnostics_revision">Revision: %1$s</string>
     <string name="diagnostics_command_id_inline">Command ID: %1$s</string>
+    <string name="wireguard_title">WireGuard</string>
+    <string name="wireguard_on">Connected</string>
+    <string name="wireguard_off">Disconnected</string>
+    <string name="wireguard_restoring">Reconnecting…</string>
+    <string name="wireguard_locked">%1$s · Locked by your administrator</string>
+    <string name="wireguard_other_profile">%1$s · Another profile is active or locked</string>
+    <string name="wireguard_connect">Connect</string>
+    <string name="wireguard_disconnect">Disconnect</string>
+    <string name="wireguard_profile_action">%1$s · %2$s</string>
+    <string name="wireguard_connecting">Connecting and checking the management server…</string>
+    <string name="wireguard_disconnecting">Disconnecting…</string>
+    <string name="wireguard_error_locked">Your administrator locked this profile.</string>
+    <string name="wireguard_error_missing">This profile was removed.</string>
+    <string name="wireguard_error_conflict">Another VPN or managed profile prevents this change.</string>
+    <string name="wireguard_error_checkin">The management server was unreachable through the tunnel. The previous VPN state was restored.</string>
+    <string name="wireguard_error">Could not change the WireGuard connection.</string>
 </resources>

@@ -80,6 +80,16 @@ authorization. Lock Task can hide Settings, while lock protection also applies t
 management can recover if the tunnel fails. Networking can continue outside the tunnel during a
 restart, an outage or on split routes.
 
+On the Android agent's status screen, the **WireGuard** card shows saved profiles. Use
+**Disconnect** or **Connect** on an unlocked profile. Disconnecting keeps the profile and keys
+on the device and stops automatic restoration. Connecting uses the saved profile and still verifies
+that the management server is reachable through the tunnel before keeping it. A locked profile
+shows its status and can only be unlocked by an administrator.
+
+Local actions report the resulting tunnel state at check-in. If the console previously requested
+that a locally disconnected tunnel stay up, use **Stop tunnel** in the console before starting a
+different profile from there.
+
 A device can use one VPN service per Android user. MDMesh refuses to replace another visible VPN
 or another managed active tunnel. Detection of third-party VPNs depends on what Android exposes to
 the agent. The last confirmed profile is restored after the first unlock following reboot, VPN

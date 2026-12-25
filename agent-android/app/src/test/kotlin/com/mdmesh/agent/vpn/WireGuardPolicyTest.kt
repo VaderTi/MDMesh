@@ -35,6 +35,24 @@ class WireGuardPolicyTest {
     }
 
     @Test
+    fun `disconnect stays available during restoration only for unlocked profiles`() {
+        val unlocked = locked.withLock(false)
+        val other = SavedTunnel("other", "Other", "", locked = false)
+        val state = previous.copy(tunnels = mapOf(unlocked.id to unlocked, other.id to other))
+
+        assertEquals(LocalWireGuardAction.DISCONNECT, state.localProfiles { true }.first().action)
+        val restoring = state.localProfiles { false }.associateBy { it.id }
+        assertEquals(LocalWireGuardState.RESTORING, restoring.getValue(unlocked.id).state)
+        assertEquals(LocalWireGuardAction.DISCONNECT, restoring.getValue(unlocked.id).action)
+        assertEquals(null, restoring.getValue(other.id).action)
+
+        val disconnected = state.copy(active = null).localProfiles { false }
+        assertTrue(disconnected.all { it.state == LocalWireGuardState.OFF && it.action == LocalWireGuardAction.CONNECT })
+        assertEquals(null, previous.localProfiles { true }.single().action)
+        assertEquals(null, previous.localProfiles { false }.single().action)
+    }
+
+    @Test
     fun `check-in timeout restores the old locked configuration`() = runTest {
         var current = previous
         val error = runCatching {

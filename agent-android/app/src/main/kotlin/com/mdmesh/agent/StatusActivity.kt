@@ -14,8 +14,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.mdmesh.agent.service.CheckInService
 import com.mdmesh.agent.ui.DialogSlot
+import com.mdmesh.agent.ui.LocalWireGuardCard
 import com.mdmesh.agent.ui.MdmDialog
 import com.mdmesh.agent.ui.StatusScreen
+import com.mdmesh.agent.vpn.LocalWireGuardViewModel
 import com.mdmesh.core.action.NotificationPermissionAccess
 import com.mdmesh.kiosk.LockTask
 import dagger.hilt.android.AndroidEntryPoint
@@ -36,6 +38,7 @@ class StatusActivity : ComponentActivity() {
     @Inject lateinit var notificationPermission: NotificationPermissionAccess
 
     private val model: StatusViewModel by viewModels()
+    private val wireGuard: LocalWireGuardViewModel by viewModels()
     /** The Return to kiosk confirmation; reopened after a rotation. */
     private val dialogs = DialogSlot("dialog")
 
@@ -58,9 +61,13 @@ class StatusActivity : ComponentActivity() {
             onConnectAvailable = { !BootstrapActivity.isConfigurationLocked(this) },
         )
         screen.render(model.state.value)
+        val wireGuardCard = LocalWireGuardCard(findViewById(R.id.status_wireguard)) { id, action ->
+            if (!closedOverKiosk()) wireGuard.change(id, action)
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                model.state.collect(screen::render)
+                launch { model.state.collect(screen::render) }
+                launch { wireGuard.state.collect(wireGuardCard::render) }
             }
         }
         // Grant our own POST_NOTIFICATIONS as Device Owner BEFORE starting the foreground

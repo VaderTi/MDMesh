@@ -131,4 +131,20 @@
     <string name="bootstrap_wifi_existing">Збережена мережа з такою назвою вже існує. Підключіться до неї в налаштуваннях Android або використайте поточне з’єднання. Налаштування мережі не зміняться.</string>
     <string name="bootstrap_wifi_use_current">Використати поточне з’єднання</string>
     <string name="users_setup_token_rejected">Реєстрацію не завершено. Для повторного підключення відскануйте новий QR-код MDMesh.</string>
+    <string name="wireguard_title">WireGuard</string>
+    <string name="wireguard_on">Підключено</string>
+    <string name="wireguard_off">Відключено</string>
+    <string name="wireguard_restoring">Повторне підключення…</string>
+    <string name="wireguard_locked">%1$s · Заблоковано адміністратором</string>
+    <string name="wireguard_other_profile">%1$s · Інший профіль активний або заблокований</string>
+    <string name="wireguard_connect">Підключити</string>
+    <string name="wireguard_disconnect">Відключити</string>
+    <string name="wireguard_profile_action">%1$s · %2$s</string>
+    <string name="wireguard_connecting">Підключення та перевірка зв’язку із сервером керування…</string>
+    <string name="wireguard_disconnecting">Відключення…</string>
+    <string name="wireguard_error_locked">Адміністратор заблокував цей профіль.</string>
+    <string name="wireguard_error_missing">Цей профіль видалено.</string>
+    <string name="wireguard_error_conflict">Зміні заважає інший VPN або керований профіль.</string>
+    <string name="wireguard_error_checkin">Сервер керування недоступний через тунель. Попередній стан VPN відновлено.</string>
+    <string name="wireguard_error">Не вдалося змінити підключення WireGuard.</string>
 </resources>

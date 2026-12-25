@@ -31,6 +31,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,6 +61,7 @@ internal class WireGuardController @Inject constructor(
     @AgentScope private val scope: CoroutineScope,
 ) {
     private val gate = Mutex()
+    private val localChanges = MutableStateFlow(0)
     private val backend by lazy { GoBackend(context) }
     private val networks get() = context.getSystemService(ConnectivityManager::class.java)
     private val handles = mutableMapOf<String, Tunnel>()
@@ -132,6 +136,36 @@ internal class WireGuardController @Inject constructor(
         } finally {
             gate.unlock()
         }
+    }
+
+    val localProfiles = localChanges.map {
+        withContext(Dispatchers.IO) {
+            gate.withLock {
+                if (!available()) return@withLock emptyList()
+                runCatching { load().localProfiles { backend.getState(handle(it)) == Tunnel.State.UP } }
+                    .getOrElse {
+                        if (it is CancellationException) throw it
+                        emptyList()
+                    }
+            }
+        }
+    }
+
+    suspend fun setLocalState(id: String, action: LocalWireGuardAction) = withContext(Dispatchers.IO) {
+        gate.withLock {
+            if (!available()) throw VpnFailure("vpn_unavailable")
+            val saved = load()
+            // The console may have locked or removed the profile since it was drawn on the device.
+            when (action) {
+                LocalWireGuardAction.DISCONNECT -> stop(saved, id, remove = false)
+                LocalWireGuardAction.CONNECT -> {
+                    saved.checkStop(id)
+                    up(saved, id, WireGuardCommand.DEFAULT_ROLLBACK_TIMEOUT_SEC)
+                }
+            }
+            errors.remove(id)
+        }
+        Unit
     }
 
     fun handler(commandType: String): CommandHandler = object : CommandHandler {
@@ -343,7 +377,10 @@ internal class WireGuardController @Inject constructor(
         )
     }
 
-    private fun save(state: WireGuardState): WireGuardState = state.also(store::save)
+    private fun save(state: WireGuardState): WireGuardState = state.also {
+        store.save(it)
+        localChanges.update { revision -> revision + 1 }
+    }
 
     private suspend fun load(): WireGuardState {
         val saved = store.load()
@@ -362,6 +399,7 @@ internal class WireGuardController @Inject constructor(
         object : Tunnel {
             override fun getName() = "md" + id.replace("-", "").take(TUNNEL_NAME_SUFFIX_LIMIT)
             override fun onStateChange(newState: Tunnel.State) {
+                localChanges.update { it + 1 }
                 if (newState == Tunnel.State.DOWN) restoreSoon()
             }
         }

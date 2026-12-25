@@ -247,6 +247,37 @@
             android:text="@string/status_connect"
             android:visibility="gone" />
 
+        <LinearLayout
+            android:id="@+id/status_wireguard"
+            style="@style/Widget.MdmAgent.Card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/mdm_space_16"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:accessibilityHeading="true"
+                android:text="@string/wireguard_title"
+                android:textAppearance="@style/TextAppearance.MdmAgent.TitleMedium" />
+
+            <TextView
+                android:id="@+id/wireguard_feedback"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/mdm_space_4"
+                android:accessibilityLiveRegion="polite"
+                android:textAppearance="@style/TextAppearance.MdmAgent.BodyMedium"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/wireguard_profiles"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+
         <!-- Kiosk card -->
         <LinearLayout
             style="@style/Widget.MdmAgent.Card"

@@ -41,16 +41,43 @@ internal data class WireGuardState(
         copy(ownsAlwaysOn = journal.ownsAlwaysOn, ownsRestriction = journal.ownsRestriction)
 
     fun checkActivation(id: String) {
-        val anotherActive = active != null && active != id
-        if (anotherActive || tunnels.values.any { it.id != id && it.locked }) {
-            throw VpnFailure("tunnel_conflict")
-        }
+        if (!canActivate(id)) throw VpnFailure("tunnel_conflict")
     }
+
+    fun canActivate(id: String): Boolean =
+        (active == null || active == id) && tunnels.values.none { it.id != id && it.locked }
 
     fun checkStop(id: String) {
         if (tunnels[id]?.locked == true) throw VpnFailure("tunnel_locked")
     }
+
+    fun localProfiles(isRunning: (String) -> Boolean): List<LocalWireGuardProfile> = tunnels.values.map { tunnel ->
+        val state = when {
+            active != tunnel.id -> LocalWireGuardState.OFF
+            isRunning(tunnel.id) -> LocalWireGuardState.ON
+            else -> LocalWireGuardState.RESTORING
+        }
+        val action = when {
+            tunnel.locked -> null
+            state != LocalWireGuardState.OFF -> LocalWireGuardAction.DISCONNECT
+            canActivate(tunnel.id) -> LocalWireGuardAction.CONNECT
+            else -> null
+        }
+        LocalWireGuardProfile(tunnel.id, tunnel.name, state, tunnel.locked, action)
+    }
 }
+
+internal enum class LocalWireGuardState { OFF, ON, RESTORING }
+
+internal enum class LocalWireGuardAction { CONNECT, DISCONNECT }
+
+internal data class LocalWireGuardProfile(
+    val id: String,
+    val name: String,
+    val state: LocalWireGuardState,
+    val locked: Boolean,
+    val action: LocalWireGuardAction?,
+)
 
 internal class VpnFailure(val code: String) : Exception(code)
 
