@@ -40,7 +40,8 @@ class LocationCollector @Inject constructor(
     /** What one collection reads, per location mode. */
     enum class Plan { NONE, LAST_KNOWN, FRESH_FIX }
 
-    fun reportDeferred(): Boolean = modeStore.reportDeferred()
+    fun reportDeferred(deferFreshFix: Boolean = false): Boolean =
+        modeStore.reportDeferred() || deferFreshFix && plan(modeStore.get()) == Plan.FRESH_FIX
 
     fun reportDelivered() = modeStore.reportDelivered()
 

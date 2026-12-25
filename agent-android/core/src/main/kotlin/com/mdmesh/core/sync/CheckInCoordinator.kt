@@ -284,7 +284,9 @@ class CheckInCoordinator @Inject constructor(
             val started = System.nanoTime()
             val state = runCatching { stateSource.snapshot() }.getOrNull()
             report = permissions?.takeIf { it.revision == state?.appliedConfigRevision }
-            telemetry = runCatching { telemetrySource.snapshot() }.getOrNull()
+            telemetry = runCatching {
+                if (freshConnectionNeeded) telemetrySource.snapshotAfterNetworkChange() else telemetrySource.snapshot()
+            }.getOrNull()
             val hardwareId = runCatching { hardwareIdSource.get() }.getOrNull()
             timing("collect", started)
             val http = System.nanoTime()

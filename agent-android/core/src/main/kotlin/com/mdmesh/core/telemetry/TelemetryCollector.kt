@@ -7,6 +7,9 @@ import com.mdmesh.proto.TelemetrySnapshot
 fun interface TelemetrySource {
     suspend fun snapshot(): TelemetrySnapshot?
 
+    /** A status check-in after a VPN switch can defer a fresh location fix until a regular report. */
+    suspend fun snapshotAfterNetworkChange(): TelemetrySnapshot? = snapshot()
+
     /** Throttle large inventories only once a successful check-in has carried them. */
     fun delivered(snapshot: TelemetrySnapshot) = Unit
 }

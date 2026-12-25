@@ -13,6 +13,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.mdmesh.policy.wifi.DpmHandle
 import com.mdmesh.proto.DeviceAction
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -69,6 +70,18 @@ class LocationCollectorTest {
         assertEquals(listOf(LocationManager.GPS_PROVIDER), shadowLm.askedProviders())
         assertEquals(LocationManager.GPS_PROVIDER, reported?.provider)
         assertEquals(3.0, reported!!.lat, 0.0)
+    }
+
+    @Test fun `a quick report defers only active fresh fixes`() {
+        val source = collector()
+        val store = LocationModeStore(context)
+        assertTrue(source.reportDeferred(deferFreshFix = true))
+        assertFalse(source.reportDeferred())
+        store.set(DeviceAction.LOCATION_PASSIVE)
+        assertFalse(source.reportDeferred(deferFreshFix = true))
+        store.set(DeviceAction.LOCATION_OFF)
+        assertFalse(source.reportDeferred(deferFreshFix = true))
+        assertTrue(shadowLm.askedProviders().isEmpty())
     }
 
     @Test fun `with no position at all, GPS gets the 30 s cold start and network then gets 5 s`() {

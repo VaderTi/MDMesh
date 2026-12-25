@@ -348,7 +348,7 @@ object AgentModule {
     ): TelemetrySource = TelemetryAssembler(
         hardware = { deviceInfo.collect() },
         identity = { identity.collect() },
-        dynamic = { dynamic.collect() },
+        dynamic = dynamic::collect,
         security = { security.collect() },
         androidUsers = androidUsers::snapshot,
         userApps = userApps,

@@ -35,7 +35,7 @@ class DynamicStateCollector @Inject constructor(
     fun locationDelivered() = locationCollector.reportDelivered()
 
     @Suppress("DEPRECATION")
-    fun collect(): DynamicState {
+    fun collect(deferFreshLocation: Boolean = false): DynamicState {
         val batt = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = batt?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batt?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
@@ -50,7 +50,7 @@ class DynamicStateCollector @Inject constructor(
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val net = networkInfo()
         val lockTask = LockTask.on(context)
-        val locationDeferred = locationCollector.reportDeferred()
+        val locationDeferred = locationCollector.reportDeferred(deferFreshLocation)
 
         return DynamicState(
             batteryPct = batteryPercent(level, scale),

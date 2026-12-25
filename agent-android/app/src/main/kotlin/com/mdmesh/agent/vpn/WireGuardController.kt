@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
@@ -123,8 +124,21 @@ internal class WireGuardController @Inject constructor(
         }
     }
 
-    suspend fun snapshot(): List<WireGuardTunnelStatus>? = withContext(Dispatchers.IO) {
-        if (!available() || !gate.tryLock()) return@withContext null
+    suspend fun snapshot(waitForState: Boolean = false): List<WireGuardTunnelStatus>? = withContext(Dispatchers.IO) {
+        if (!available()) return@withContext null
+        if (waitForState) {
+            // A local status report must survive contention from the agent UI or a network callback.
+            return@withContext withTimeoutOrNull(STATUS_SNAPSHOT_WAIT_MS) { gate.withLock { collectStatus() } }
+        }
+        if (!gate.tryLock()) return@withContext null
+        try {
+            collectStatus()
+        } finally {
+            gate.unlock()
+        }
+    }
+
+    private suspend fun collectStatus(): List<WireGuardTunnelStatus>? =
         try {
             val saved = load()
             if (saved.activeTunnel != null && backend.runningTunnelNames.isEmpty()) restoreSoon()
@@ -133,10 +147,7 @@ internal class WireGuardController @Inject constructor(
             throw e
         } catch (_: Exception) {
             null
-        } finally {
-            gate.unlock()
         }
-    }
 
     val localProfiles = localChanges.map {
         withContext(Dispatchers.IO) {
@@ -287,7 +298,9 @@ internal class WireGuardController @Inject constructor(
         val tunnel = handle(profile.id)
         return withVpnRollback(rollback = { restorePrevious(saved, journal, tunnel) }) {
             startNative(journal, tunnel, config)
+            val probeStarted = SystemClock.elapsedRealtime()
             if (!connectivity.checkIn(url, timeout)) throw VpnFailure("rollback_checkin_timeout")
+            android.util.Log.d("WireGuardStatus", "Management probe passed in ${SystemClock.elapsedRealtime() - probeStarted} ms")
             save(systemPolicy(candidate.withPolicyFrom(journal)))
         }
     }
@@ -435,6 +448,7 @@ internal class WireGuardController @Inject constructor(
         }
     private companion object {
         const val RESTORE_DELAY_MS = 1000L
+        const val STATUS_SNAPSHOT_WAIT_MS = 1_000L
         const val RESTORE_RETRY_MS = 15_000L
         const val RESULT_CACHE_LIMIT = 64
         const val NAME_LIMIT = 80

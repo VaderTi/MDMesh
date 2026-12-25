@@ -87,7 +87,8 @@ that the management server is reachable through the tunnel before keeping it. A 
 shows its status and can only be unlocked by an administrator.
 
 After a local change the agent opens a fresh connection for its check-in. This avoids reusing
-a connection from before the VPN changed the network path. The agent reports console commands
+a connection from before the VPN changed the network path. That check-in leaves any fresh GPS fix
+for an ordinary report. The agent reports console commands
 at the end of their batch. The console updates the tunnel on its next refresh. It shows a locally stopped
 tunnel as **Down** and lets an administrator start a different profile. A tunnel that is still
 selected but whose VPN backend is down shows **Reconnecting**. These states depend on the
@@ -110,7 +111,8 @@ an explicit default route. A split route covering a management address still fai
 has no default route. Before activation the agent parses the profile and resolves peer endpoints.
 It resolves the management host before activation only if there are split routes to check.
 After activation it makes a fresh, authenticated HTTPS check-in without claiming
-commands. If no check-in succeeds within the configured 5–120-second window, it stops the candidate
+commands. The first attempt has a shorter timeout so the agent can retry while Android switches
+routes. If no check-in succeeds within the configured 5–120-second window, it stops the candidate
 and restores the previous confirmed configuration and lock. Check the handshake and tunnel traffic
 separately, especially when the management server is outside the tunnel's address family.
 

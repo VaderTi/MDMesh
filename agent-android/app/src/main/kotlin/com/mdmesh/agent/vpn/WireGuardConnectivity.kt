@@ -42,7 +42,7 @@ internal class WireGuardConnectivity @Inject constructor(
     private val client = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
         .followRedirects(false)
-        .callTimeout(PROBE_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .build()
 
     fun serverUrl(): HttpUrl? = server.baseUrl().toHttpUrlOrNull()?.takeIf { it.isHttps }
@@ -84,10 +84,9 @@ internal class WireGuardConnectivity @Inject constructor(
                     .toRequestBody("application/json".toMediaType()),
             )
             .build()
-        return withTimeoutOrNull(TimeUnit.SECONDS.toMillis(timeoutSec.toLong())) {
-            while (serverUrl() == url && !probe(request)) delay(PROBE_RETRY_MS)
-            serverUrl() == url
-        } == true
+        return probeWireGuardServer(TimeUnit.SECONDS.toMillis(timeoutSec.toLong()), { serverUrl() == url }) {
+            probe(request)
+        }
     }
 
     private suspend fun probe(request: Request): Boolean = suspendCancellableCoroutine { continuation ->
@@ -112,12 +111,27 @@ internal class WireGuardConnectivity @Inject constructor(
         val secret = identity.secret()
         return if (id != null && secret != null) id to secret else null
     }
-
-    private companion object {
-        const val PROBE_CALL_TIMEOUT_SECONDS = 4L
-        const val PROBE_RETRY_MS = 1000L
-    }
 }
+
+private const val FIRST_PROBE_TIMEOUT_MS = 1_500L
+private const val FIRST_PROBE_RETRY_MS = 250L
+private const val PROBE_TIMEOUT_MS = 4_000L
+private const val PROBE_RETRY_MS = 1_000L
+
+internal suspend fun probeWireGuardServer(
+    timeoutMs: Long,
+    sameServer: () -> Boolean,
+    probe: suspend () -> Boolean,
+): Boolean = withTimeoutOrNull(timeoutMs) {
+    // The first connection may race Android's VPN route change. Retry it sooner while
+    // leaving a full attempt for slow servers. Keep the original schedule for short rollback windows.
+    if (timeoutMs >= FIRST_PROBE_TIMEOUT_MS + FIRST_PROBE_RETRY_MS + PROBE_TIMEOUT_MS && sameServer()) {
+        if (withTimeoutOrNull(FIRST_PROBE_TIMEOUT_MS) { probe() } == true) return@withTimeoutOrNull sameServer()
+        delay(FIRST_PROBE_RETRY_MS)
+    }
+    while (sameServer() && !probe()) delay(PROBE_RETRY_MS)
+    sameServer()
+} == true
 
 // A default route deliberately carries management traffic in its family. Activation still requires an HTTPS check-in.
 internal fun splitRoutesForManagementCheck(routes: Collection<InetNetwork>): List<InetNetwork> {

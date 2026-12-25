@@ -20,24 +20,28 @@ import kotlinx.coroutines.withContext
 class TelemetryAssembler(
     private val hardware: () -> HardwareInfo,
     private val identity: () -> IdentityInfo,
-    private val dynamic: () -> DynamicState,
+    private val dynamic: (deferFreshLocation: Boolean) -> DynamicState,
     private val security: () -> SecurityPosture,
     private val androidUsers: () -> AndroidUsersSnapshot? = { null },
     private val userApps: UserAppReports? = null,
     private val locationDelivered: () -> Unit = {},
-    private val wireGuard: suspend () -> List<WireGuardTunnelStatus>? = { null },
+    private val wireGuard: suspend (afterNetworkChange: Boolean) -> List<WireGuardTunnelStatus>? = { null },
 ) : TelemetrySource {
+    override suspend fun snapshot(): TelemetrySnapshot = collect(deferFreshLocation = false)
+
+    override suspend fun snapshotAfterNetworkChange(): TelemetrySnapshot = collect(deferFreshLocation = true)
+
     // A GPS fix can take seconds: collect off the caller's thread (the check-in service calls from Main).
-    override suspend fun snapshot(): TelemetrySnapshot = withContext(Dispatchers.IO) {
+    private suspend fun collect(deferFreshLocation: Boolean): TelemetrySnapshot = withContext(Dispatchers.IO) {
         TelemetrySnapshot(
-            dynamic = dynamic(),
+            dynamic = dynamic(deferFreshLocation),
             hardware = runCatching { hardware() }.getOrNull(),
             identity = runCatching { identity() }.getOrNull(),
             security = runCatching { security() }.getOrNull(),
             androidUsers = runCatching { androidUsers() }.getOrNull()?.let { users ->
                 userApps?.collect(users) ?: users
             },
-            wireGuard = wireGuard(),
+            wireGuard = wireGuard(deferFreshLocation),
         )
     }
 

@@ -3,6 +3,8 @@ package com.mdmesh.agent.vpn
 import com.wireguard.config.Config
 import com.wireguard.config.InetNetwork
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -19,6 +21,46 @@ import java.net.InetAddress
 class WireGuardPolicyTest {
     private val locked = SavedTunnel("office", "Office", "", locked = true)
     private val previous = WireGuardState(tunnels = mapOf(locked.id to locked), active = locked.id)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a stalled first probe retries quickly while keeping the normal timeout`() = runTest {
+        val attempts = mutableListOf<Long>()
+        val reachable = probeWireGuardServer(6_000, sameServer = { true }) {
+            attempts += testScheduler.currentTime
+            if (attempts.size == 1) {
+                delay(4_000)
+                false
+            } else {
+                delay(3_900)
+                true
+            }
+        }
+        assertTrue(reachable)
+        assertEquals(listOf(0L, 1_750L), attempts)
+        assertEquals(5_650L, testScheduler.currentTime)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `retry stays inside the rollback deadline and cannot confirm a changed server`() = runTest {
+        val start = testScheduler.currentTime
+        assertFalse(probeWireGuardServer(5_000, sameServer = { true }) {
+            delay(4_000)
+            false
+        })
+        assertEquals(5_000L, testScheduler.currentTime - start)
+        assertTrue(probeWireGuardServer(5_000, sameServer = { true }) {
+            delay(3_900)
+            true
+        })
+
+        var sameServer = true
+        assertFalse(probeWireGuardServer(5_000, sameServer = { sameServer }) {
+            sameServer = false
+            true
+        })
+    }
 
     @Test
     fun `both stop and remove guard a locked profile`() {

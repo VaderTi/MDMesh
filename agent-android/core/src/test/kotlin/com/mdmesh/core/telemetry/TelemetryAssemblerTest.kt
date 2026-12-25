@@ -2,10 +2,12 @@ package com.mdmesh.core.telemetry
 
 import com.mdmesh.proto.DynamicState
 import com.mdmesh.proto.SecurityPosture
+import com.mdmesh.proto.WireGuardTunnelStatus
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TelemetryAssemblerTest {
@@ -36,5 +38,25 @@ class TelemetryAssemblerTest {
         val sec = SecurityPosture(true, true, false, false, false, 10, true)
         val a = TelemetryAssembler({ error("x") }, { error("x") }, { dyn() }, { sec })
         assertEquals(sec, a.snapshot().security)
+    }
+
+    @Test fun networkChangeDefersFreshLocationAndStillReportsWireGuard() = runTest {
+        val tunnel = WireGuardTunnelStatus("test", "Office", "up", locked = false, wantedUp = true)
+        val requests = mutableListOf<Boolean>()
+        val source = TelemetryAssembler(
+            hardware = { error("no hardware") },
+            identity = { error("no identity") },
+            dynamic = { defer -> dyn().copy(locationDeferred = defer) },
+            security = { error("no security") },
+            wireGuard = { afterNetworkChange ->
+                requests += afterNetworkChange
+                listOf(tunnel)
+            },
+        )
+        val quick = source.snapshotAfterNetworkChange()
+        assertTrue(quick.dynamic.locationDeferred)
+        assertEquals(tunnel, quick.wireGuard?.single())
+        assertEquals(false, source.snapshot().dynamic.locationDeferred)
+        assertEquals(listOf(true, false), requests)
     }
 }
