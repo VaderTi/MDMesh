@@ -79,6 +79,16 @@ internal data class LocalWireGuardProfile(
     val action: LocalWireGuardAction?,
 )
 
+internal data class LocalVpnDetails(
+    val profile: LocalWireGuardProfile,
+    val addresses: List<String> = emptyList(),
+    val endpoints: List<String> = emptyList(),
+    val dns: List<String> = emptyList(),
+    val traffic: WireGuardTraffic? = null,
+)
+
+internal data class WireGuardTraffic(val lastHandshakeSec: Long?, val rxBytes: Long, val txBytes: Long)
+
 internal class VpnFailure(val code: String) : Exception(code)
 
 @Singleton

@@ -25,8 +25,8 @@ internal class LocalWireGuardViewModel @Inject constructor(
     @AgentScope private val agentScope: CoroutineScope,
 ) : ViewModel() {
     private val operation = MutableStateFlow(Operation())
-    val state = combine(controller.localProfiles, operation, ::UiState)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), UiState(emptyList(), Operation()))
+    val state = combine(controller.localDetails, operation, ::UiState)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
     fun change(id: String, action: LocalWireGuardAction) {
         if (operation.value.action != null) return
@@ -49,7 +49,7 @@ internal class LocalWireGuardViewModel @Inject constructor(
         }
     }
 
-    data class UiState(val profiles: List<LocalWireGuardProfile>, val operation: Operation)
+    data class UiState(val profiles: List<LocalVpnDetails>, val operation: Operation)
 
     data class Operation(val action: LocalWireGuardAction? = null, val error: String? = null)
 }

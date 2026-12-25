@@ -14,6 +14,7 @@ import com.mdmesh.core.command.CommandHandler
 import com.mdmesh.core.command.CommandResults
 import com.mdmesh.core.di.AgentScope
 import com.mdmesh.core.sync.PendingResults
+import com.mdmesh.kiosk.LockTask
 import com.mdmesh.policy.wifi.DpmHandle
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
@@ -29,10 +30,12 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -153,18 +156,52 @@ internal class WireGuardController @Inject constructor(
         withContext(Dispatchers.IO) {
             gate.withLock {
                 if (!available()) return@withLock emptyList()
-                runCatching { load().localProfiles { backend.getState(handle(it)) == Tunnel.State.UP } }
-                    .getOrElse {
-                        if (it is CancellationException) throw it
-                        emptyList()
-                    }
+                readLocal { it.localProfiles { id -> running(it, id) } }
             }
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val localDetails = localChanges.transformLatest {
+        do {
+            val profiles = withContext(Dispatchers.IO) {
+                if (!available()) return@withContext emptyList()
+                if (!gate.tryLock()) return@withContext null
+                try {
+                    readLocal { state -> state.localProfiles { running(state, it) }.map { details(state, it) } }
+                } finally {
+                    gate.unlock()
+                }
+            }
+            if (profiles != null) {
+                emit(profiles)
+                if (profiles.none { it.profile.state == LocalWireGuardState.ON }) break
+            }
+            delay(LOCAL_STATS_INTERVAL_MS)
+        } while (true)
+    }
+
+    private suspend fun <T> readLocal(read: (WireGuardState) -> List<T>): List<T> =
+        runCatching { read(load()) }.getOrElse {
+            if (it is CancellationException) throw it
+            emptyList()
+        }
+
+    private fun details(state: WireGuardState, profile: LocalWireGuardProfile): LocalVpnDetails {
+        val saved = state.tunnels.getValue(profile.id)
+        val config = runCatching { parse(saved.config) }.getOrNull()
+        return LocalVpnDetails(
+            profile = profile,
+            addresses = config?.`interface`?.addresses.orEmpty().map { it.toString() },
+            endpoints = config?.peers.orEmpty().mapNotNull { it.endpoint.orElse(null)?.toString() },
+            dns = config?.`interface`?.dnsServers.orEmpty().mapNotNull { it.hostAddress },
+            traffic = if (profile.state == LocalWireGuardState.ON) traffic(handle(profile.id)) else null,
+        )
+    }
+
     suspend fun setLocalState(id: String, action: LocalWireGuardAction) = withContext(Dispatchers.IO) {
         gate.withLock {
-            if (!available()) throw VpnFailure("vpn_unavailable")
+            if (!available() || LockTask.locked(context)) throw VpnFailure("vpn_unavailable")
             val saved = load()
             // The console may have locked or removed the profile since it was drawn on the device.
             when (action) {
@@ -429,26 +466,32 @@ internal class WireGuardController @Inject constructor(
             val config = runCatching { parse(tunnel.config) }.getOrNull()
             val name = handle(tunnel.id)
             val active = runCatching { backend.getState(name) == Tunnel.State.UP }.getOrDefault(false)
-            val stats = if (active) runCatching { backend.getStatistics(name) }.getOrNull() else null
+            val stats = if (active) traffic(name) else null
             WireGuardTunnelStatus(
                 tunnelId = tunnel.id,
                 name = tunnel.name,
                 state = if (active) "up" else "down",
                 locked = tunnel.locked,
                 endpoint = config?.peers?.firstNotNullOfOrNull { it.endpoint.orElse(null)?.toString() },
-                lastHandshakeSec = stats?.let { sample ->
-                    sample.peers().maxOfOrNull { sample.peer(it)?.latestHandshakeEpochMillis() ?: 0L }
-                        ?.takeIf { it > 0 }?.let(TimeUnit.MILLISECONDS::toSeconds)
-                },
-                rxBytes = stats?.totalRx(),
-                txBytes = stats?.totalTx(),
+                lastHandshakeSec = stats?.lastHandshakeSec,
+                rxBytes = stats?.rxBytes,
+                txBytes = stats?.txBytes,
                 lastError = errors[tunnel.id],
                 wantedUp = state.active == tunnel.id,
             )
         }
+
+    private fun traffic(handle: Tunnel): WireGuardTraffic? = runCatching {
+        val sample = backend.getStatistics(handle)
+        val handshake = sample.peers().maxOfOrNull { sample.peer(it)?.latestHandshakeEpochMillis() ?: 0L }
+            ?.takeIf { it > 0 }?.let(TimeUnit.MILLISECONDS::toSeconds)
+        WireGuardTraffic(handshake, sample.totalRx(), sample.totalTx())
+    }.getOrNull()
+
     private companion object {
         const val RESTORE_DELAY_MS = 1000L
         const val STATUS_SNAPSHOT_WAIT_MS = 1_000L
+        const val LOCAL_STATS_INTERVAL_MS = 3_000L
         const val RESTORE_RETRY_MS = 15_000L
         const val RESULT_CACHE_LIMIT = 64
         const val NAME_LIMIT = 80

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Widget.MdmAgent.Card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginTop="@dimen/mdm_space_12"
@@ -9,6 +10,7 @@
         android:id="@+id/wireguard_profile_name"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:accessibilityHeading="true"
         android:textAppearance="@style/TextAppearance.MdmAgent.TitleMedium" />
 
     <TextView
@@ -16,6 +18,26 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textAppearance="@style/TextAppearance.MdmAgent.BodyMedium" />
+
+    <TextView
+        android:id="@+id/vpn_handshake"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/mdm_space_8"
+        android:textAppearance="@style/TextAppearance.MdmAgent.BodyMedium" />
+
+    <TextView
+        android:id="@+id/vpn_traffic"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textAppearance="@style/TextAppearance.MdmAgent.BodyMedium" />
+
+    <TextView
+        android:id="@+id/vpn_profile_details"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/mdm_space_8"
+        android:textAppearance="@style/TextAppearance.MdmAgent.BodySmall" />
 
     <Button
         android:id="@+id/wireguard_profile_action"

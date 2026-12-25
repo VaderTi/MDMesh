@@ -80,8 +80,10 @@ authorization. Lock Task can hide Settings, while lock protection also applies t
 management can recover if the tunnel fails. Networking can continue outside the tunnel during a
 restart, an outage or on split routes.
 
-On the Android agent's status screen, the **WireGuard** card shows saved profiles. Use
-**Disconnect** or **Connect** on an unlocked profile. Disconnecting keeps the profile and keys
+On the Android agent's status screen, the **VPN** card shows the current connection and
+opens the VPN screen. The VPN screen shows saved WireGuard profiles, tunnel addresses, endpoints,
+DNS, the latest handshake for the running tunnel and its received and sent traffic.
+Use **Disconnect** or **Connect** on an unlocked profile. Disconnecting keeps the profile and keys
 on the device and stops automatic restoration. Connecting uses the saved profile and still verifies
 that the management server is reachable through the tunnel before keeping it. A locked profile
 shows its status and can only be unlocked by an administrator.

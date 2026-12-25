@@ -259,23 +259,24 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:accessibilityHeading="true"
-                android:text="@string/wireguard_title"
+                android:text="@string/vpn_title"
                 android:textAppearance="@style/TextAppearance.MdmAgent.TitleMedium" />
 
             <TextView
-                android:id="@+id/wireguard_feedback"
+                android:id="@+id/status_vpn_summary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/mdm_space_4"
                 android:accessibilityLiveRegion="polite"
-                android:textAppearance="@style/TextAppearance.MdmAgent.BodyMedium"
-                android:visibility="gone" />
+                android:textAppearance="@style/TextAppearance.MdmAgent.BodyMedium" />
 
-            <LinearLayout
-                android:id="@+id/wireguard_profiles"
+            <Button
+                android:id="@+id/status_open_vpn"
+                style="@style/Widget.MdmAgent.Button.Outlined"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:layout_marginTop="@dimen/mdm_space_4"
+                android:text="@string/vpn_open" />
         </LinearLayout>
 
         <!-- Kiosk card -->

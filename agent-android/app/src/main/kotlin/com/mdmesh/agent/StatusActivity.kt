@@ -6,18 +6,21 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.mdmesh.agent.service.CheckInService
 import com.mdmesh.agent.ui.DialogSlot
-import com.mdmesh.agent.ui.LocalWireGuardCard
+import com.mdmesh.agent.ui.vpnStatusText
 import com.mdmesh.agent.ui.MdmDialog
 import com.mdmesh.agent.ui.StatusScreen
-import com.mdmesh.agent.vpn.LocalWireGuardViewModel
+import com.mdmesh.agent.vpn.LocalWireGuardState
+import com.mdmesh.agent.vpn.WireGuardController
 import com.mdmesh.core.action.NotificationPermissionAccess
 import com.mdmesh.kiosk.LockTask
 import dagger.hilt.android.AndroidEntryPoint
@@ -36,9 +39,9 @@ import javax.inject.Inject
 class StatusActivity : ComponentActivity() {
 
     @Inject lateinit var notificationPermission: NotificationPermissionAccess
+    @Inject internal lateinit var wireGuard: WireGuardController
 
     private val model: StatusViewModel by viewModels()
-    private val wireGuard: LocalWireGuardViewModel by viewModels()
     /** The Return to kiosk confirmation; reopened after a rotation. */
     private val dialogs = DialogSlot("dialog")
 
@@ -61,13 +64,22 @@ class StatusActivity : ComponentActivity() {
             onConnectAvailable = { !BootstrapActivity.isConfigurationLocked(this) },
         )
         screen.render(model.state.value)
-        val wireGuardCard = LocalWireGuardCard(findViewById(R.id.status_wireguard)) { id, action ->
-            if (!closedOverKiosk()) wireGuard.change(id, action)
+        val vpnCard = findViewById<View>(R.id.status_wireguard)
+        val vpnSummary = findViewById<TextView>(R.id.status_vpn_summary)
+        findViewById<View>(R.id.status_open_vpn).setOnClickListener {
+            if (!closedOverKiosk()) startActivity(Intent(this, VpnActivity::class.java))
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { model.state.collect(screen::render) }
-                launch { wireGuard.state.collect(wireGuardCard::render) }
+                launch {
+                    wireGuard.localProfiles.collect { profiles ->
+                        vpnCard.isVisible = profiles.isNotEmpty()
+                        val active = profiles.firstOrNull { it.state != LocalWireGuardState.OFF }
+                        vpnSummary.text = if (active == null) getString(R.string.wireguard_off)
+                        else getString(R.string.vpn_summary, active.name, active.vpnStatusText(this@StatusActivity))
+                    }
+                }
             }
         }
         // Grant our own POST_NOTIFICATIONS as Device Owner BEFORE starting the foreground

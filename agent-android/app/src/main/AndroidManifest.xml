@@ -76,6 +76,11 @@
             android:launchMode="singleTask"
             android:taskAffinity=":status" />
 
+        <!-- Shares the status task, so entering kiosk also closes VPN management. -->
+        <activity
+            android:name=".VpnActivity"
+            android:exported="false" />
+
         <!-- Sensitive, short lived local diagnostics. Never launchable by another app. -->
         <activity
             android:name=".DiagnosticsActivity"
