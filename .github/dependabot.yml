@@ -74,9 +74,8 @@ updates:
     directory: "/agent-android"
     schedule: { interval: weekly, day: monday }
     groups:
-      # The coupled toolchain train: AGP 9 / Gradle 9 (wrapper) / Kotlin 2.4 / KSP2 / Hilt 2.60 plus the libraries
-      # whose current releases need it (Kotlin 2.3+ metadata, AGP >= 9.1, compileSdk 37). This PR is expected to
-      # stay red until the agent AGP-9 migration lands; do not merge it piecemeal. First matching group wins.
+      # Update AGP, Gradle, Kotlin, KSP and Hilt alongside libraries with coupled SDK and metadata requirements.
+      # First matching group wins.
       agent-toolchain:
         patterns:
           - "gradle-wrapper"
@@ -90,12 +89,9 @@ updates:
           - "androidx.hilt*"
           - "androidx.core*"
           - "com.squareup.okhttp3*"
-          # datastore 1.3 pulls in Kotlin 2.2 metadata, which the current compiler cannot read.
           - "androidx.datastore*"
-          # detekt 1.23.x is built against Kotlin 2.0 and its Gradle plugin refuses a newer Kotlin, so it has to move
-          # with Kotlin (in the migration: detekt 2.x, whose plugin id is dev.detekt) or T0's agent step breaks.
+          # Verify Kotlin scope function resolution with :devicepolicy:dpmWritesFixture on compiler upgrades.
           - "io.gitlab.arturbosch.detekt*"
-          # Licensee: 1.14.x is its last line for Gradle 8; the next one needs Gradle 9.
           - "app.cash.licensee*"
       agent-libs: { patterns: ["*"] }
     open-pull-requests-limit: 5

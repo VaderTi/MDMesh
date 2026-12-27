@@ -2,21 +2,32 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
     alias(libs.plugins.licensee)
 }
 
+java { toolchain.languageVersion.set(JavaLanguageVersion.of(17)) }
+
+// Hilt's separate javac pass reads Kotlin class metadata. Match its reader to the app compiler.
+val metadataVersion = libs.versions.kotlin.get()
+configurations.matching { it.name.startsWith("hiltAnnotationProcessor") }.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlin" && requested.name == "kotlin-metadata-jvm") {
+            useVersion(metadataVersion)
+        }
+    }
+}
+
 android {
     namespace = "com.mdmesh.agent"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.mdmesh.agent"
         minSdk = 28
-        targetSdk = 36
+        targetSdk = 37
         // Release CI overrides these from the git tag (see release/version.sh); the defaults are the
         // dev/debug values. versionCode must stay monotonic across the scheme switch (115 > 16).
         versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 16
@@ -87,10 +98,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     packaging {
         // GoBackend uses libwg-go. The AAR also includes tools for the root/kernel backend.
         jniLibs.excludes += setOf("**/libwg.so", "**/libwg-quick.so")
@@ -107,6 +114,14 @@ android {
         // The shared legibility vectors live outside the module: a change to them must rerun the tests.
         unitTests.all { it.inputs.file(rootProject.file("../proto/vectors/kiosk-scrim.json")) }
         unitTests.all { it.inputs.file(rootProject.file("../proto/vectors/wireguard.json")) }
+        // RobolectricSdksTest reads this file directly, outside the test classpath.
+        val sdkList = layout.projectDirectory.file("src/test/robolectric-sdks.txt").asFile
+        unitTests.all { test ->
+            test.inputs.file(sdkList).withPathSensitivity(PathSensitivity.RELATIVE)
+            test.doFirst {
+                check(sdkList in inputs.files) { "$path must track $sdkList for RobolectricSdksTest" }
+            }
+        }
     }
 }
 
@@ -168,13 +183,13 @@ dependencies {
     implementation(project(":remote"))
 
     implementation(libs.androidx.core.ktx)
-    implementation("com.wireguard.android:tunnel:1.0.20260102")
+    implementation(libs.wireguard.tunnel)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation(libs.zxing.embedded)
     implementation(libs.androidx.appcompat)
     // Bootstrap and user setup share Notify Rules' Material 3 Expressive components and dynamic colors.
-    implementation("com.google.android.material:material:1.14.0")
+    implementation(libs.material)
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.service)

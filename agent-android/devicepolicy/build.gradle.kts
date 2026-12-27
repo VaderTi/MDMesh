@@ -1,12 +1,13 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
 }
 
 // The DevicePolicyManager writes :policy and :kiosk share. A leaf: it depends on no other module.
+java { toolchain.languageVersion.set(JavaLanguageVersion.of(17)) }
+
 android {
     namespace = "com.mdmesh.devicepolicy"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 28
@@ -17,9 +18,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 }
 
 dependencies {
@@ -37,9 +35,13 @@ val dpmWritesFixture = tasks.register<io.gitlab.arturbosch.detekt.Detekt>("dpmWr
     classpath.setFrom(tasks.named<io.gitlab.arturbosch.detekt.Detekt>("detektDebug").get().classpath)
     ignoreFailures = true
     val report = layout.buildDirectory.file("reports/detekt/dpmWritesFixture.xml")
-    reports.xml {
-        required.set(true)
-        outputLocation.set(report)
+    reports {
+        xml.required.set(true)
+        xml.outputLocation.set(report)
+        html.required.set(false)
+        txt.required.set(false)
+        sarif.required.set(false)
+        md.required.set(false)
     }
     doLast {
         val expected = fixture.readLines().withIndex().filter { it.value.endsWith("// found") }.map { it.index + 1 }

@@ -24,6 +24,11 @@ tasks.named<KotlinCompile>("compileKotlin") {
     inputs.property("mdmesh.proto.fullKotlinCompilation", true)
 }
 
+tasks.test {
+    inputs.files(rootProject.fileTree("../proto/vectors") { include("*.json") })
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
     api(libs.kotlinx.serialization.json)
 

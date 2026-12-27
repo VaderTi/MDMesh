@@ -1,43 +1,38 @@
+import io.gitlab.arturbosch.detekt.Detekt
+import io.gitlab.arturbosch.detekt.DetektCreateBaselineTask
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+
 // Root build script. Plugins are declared here `apply false` so that the version
 // catalog pins one version fleet-wide; each module opts in via its own build script.
 plugins {
+    base
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
-    alias(libs.plugins.kotlin.android) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.hilt) apply false
     alias(libs.plugins.licensee) apply false
-    alias(libs.plugins.detekt)
+    alias(libs.plugins.detekt) apply false
 }
 
-// One root-level detekt run over every module's sources (one JVM, one report) instead of a
-// per-module task. No type resolution: plain `detekt` is fast and needs no compiled classpath.
-// Pre-existing findings live in the baseline; new code must be clean. Regenerate the baseline only
-// when deliberately accepting findings: ./gradlew detektBaseline
-detekt {
+// Register the tasks directly. Detekt 1.x's plugin uses the removed Android variant API.
+val detektVersion = libs.versions.detekt.get()
+fun Project.detektCli() = configurations.detachedConfiguration(
+    dependencies.create("io.gitlab.arturbosch.detekt:detekt-cli:$detektVersion"),
+)
+val cli = detektCli()
+val sources = files(subprojects.map { it.file("src") })
+val baselineFile = file("config/detekt/baseline.xml")
+
+val analysis = tasks.register<Detekt>("detekt") {
+    group = "verification"
+    detektClasspath.from(cli)
+    source(sources)
+    include("**/*.kt", "**/*.kts")
     buildUponDefaultConfig = true
     parallel = true
-    baseline = file("config/detekt/baseline.xml")
-    source.setFrom(files(subprojects.map { "${it.projectDir}/src" }))
-}
-
-// The DevicePolicyManager setters DpmWrites gates may be called from DpmWrites only. Finding a call needs its
-// receiver's type, so each Android module's detektDebug runs that one rule (config/detekt/dpm-writes.yml).
-subprojects {
-    pluginManager.withPlugin("com.android.base") {
-        apply(plugin = "io.gitlab.arturbosch.detekt")
-        extensions.configure<io.gitlab.arturbosch.detekt.extensions.DetektExtension> {
-            config.setFrom(rootProject.file("config/detekt/dpm-writes.yml"))
-        }
-        tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach { jvmTarget = "17" }
-        tasks.named("detekt") { enabled = false } // without types the rule finds nothing; the root detekt runs the rest
-        tasks.named("check") { dependsOn("detektDebug") }
-    }
-}
-
-tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
+    baseline.set(baselineFile)
     jvmTarget = "17"
     reports {
         html.required.set(true)
@@ -47,6 +42,48 @@ tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
         md.required.set(false)
     }
 }
-tasks.withType<io.gitlab.arturbosch.detekt.DetektCreateBaselineTask>().configureEach {
+
+tasks.check { dependsOn(analysis) }
+
+tasks.register<DetektCreateBaselineTask>("detektBaseline") {
+    group = "verification"
+    detektClasspath.from(cli)
+    source(sources)
+    include("**/*.kt", "**/*.kts")
+    buildUponDefaultConfig.set(true)
+    parallel.set(true)
+    baseline.set(baselineFile)
     jvmTarget = "17"
+}
+
+subprojects {
+    pluginManager.withPlugin("com.android.base") {
+        val analyzer = detektCli()
+        tasks.withType<Detekt>().configureEach {
+            detektClasspath.from(analyzer)
+            jvmTarget = "17"
+        }
+        // DpmWrites setters need type resolution. Use the same classpath for the fixture.
+        val typed = tasks.register<Detekt>("detektDebug") {
+            group = "verification"
+            source("src/main", "src/debug")
+            include("**/*.kt", "**/*.kts")
+            config.from(rootProject.file("config/detekt/dpm-writes.yml"))
+            val compilation = tasks.named<KotlinJvmCompile>("compileDebugKotlin").get()
+            // The embedded compiler reads its own stdlib metadata for Kotlin scope functions.
+            classpath.from(
+                analyzer.filter { it.name.startsWith("kotlin-stdlib-") },
+                compilation.libraries.filter { !it.name.startsWith("kotlin-stdlib-") },
+                compilation.destinationDirectory,
+            )
+            reports {
+                html.outputLocation.set(layout.buildDirectory.file("reports/detekt/debug.html"))
+                xml.outputLocation.set(layout.buildDirectory.file("reports/detekt/debug.xml"))
+                txt.outputLocation.set(layout.buildDirectory.file("reports/detekt/debug.txt"))
+                sarif.outputLocation.set(layout.buildDirectory.file("reports/detekt/debug.sarif"))
+                md.outputLocation.set(layout.buildDirectory.file("reports/detekt/debug.md"))
+            }
+        }
+        tasks.named("check") { dependsOn(typed, analysis) }
+    }
 }
