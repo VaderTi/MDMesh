@@ -435,7 +435,9 @@ class KioskLauncherStressTest : KioskHarness() {
         launch(grid)
         tapExitKiosk()
         edit(pinDialog()!!.window!!.decorView)!!.setText("0000")
-        pinDialog()!!.onBackPressed()
+        val dialog = pinDialog()!!
+        dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+        dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
         settle()
         assertNull(pinDialog())
         assertEquals(0, pinFailures())

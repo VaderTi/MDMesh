@@ -6,11 +6,8 @@ import android.app.Application
 import android.app.Dialog
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
-import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
-import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -25,6 +22,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.mdmesh.agent.KioskLauncherActivity
 import com.mdmesh.agent.StatusActivity
 import com.mdmesh.agent.R
+import com.mdmesh.agent.addLauncherActivity
 import com.mdmesh.agent.admin.AdminReceiver
 import com.mdmesh.agent.ui.KioskApp
 import com.mdmesh.agent.ui.KioskRenderer
@@ -37,6 +35,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.mdmesh.core.config.ServerConfigStore
 import com.mdmesh.core.store.AgentDataStores
 import com.mdmesh.core.store.SharedPrefsConfigStateStore
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.proto.ConfigApplyPayload
 import com.mdmesh.proto.KioskApplyPayload
 import kotlinx.coroutines.runBlocking
@@ -85,17 +84,13 @@ class A11yScreens {
         for ((pkg, label) in apps) {
             val ai = ApplicationInfo().apply { packageName = pkg; nonLocalizedLabel = label }
             pm.installPackage(PackageInfo().apply { packageName = pkg; applicationInfo = ai })
-            val ri = ResolveInfo().apply {
-                activityInfo = ActivityInfo().apply { packageName = pkg; name = "$pkg.Main"; applicationInfo = ai }
-            }
-            val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
-            pm.addResolveInfoForIntent(launch, ri)
+            pm.addLauncherActivity(pkg)
         }
     }
 
     fun close() {
         ShadowDialog.getShownDialogs().filter { it.isShowing }.forEach { it.dismiss() }
-        controllers.asReversed().forEach { runCatching { it.pause().stop().destroy() } }
+        controllers.asReversed().forEach { bestEffort { it.pause().stop().destroy() } }
         controllers.clear()
         idle()
     }

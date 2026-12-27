@@ -22,14 +22,16 @@
         android:orientation="vertical"
         android:paddingStart="@dimen/mdm_gutter"
         android:paddingEnd="@dimen/mdm_gutter"
-        android:paddingTop="@dimen/mdm_space_24"
         android:paddingBottom="@dimen/mdm_space_24">
 
-        <!-- Wordmark: ink square + "MDM" 700 + "esh" 500 secondary (Wordmark.kt). -->
+        <!-- Keep the top inset inside the wordmark's long-press target without moving the logo. -->
         <LinearLayout
             android:id="@+id/status_wordmark"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minWidth="@dimen/mdm_touch_target"
+            android:minHeight="@dimen/mdm_touch_target"
+            android:paddingTop="@dimen/mdm_space_24"
             android:orientation="horizontal">
 
             <View

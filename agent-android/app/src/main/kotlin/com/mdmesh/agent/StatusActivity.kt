@@ -22,6 +22,7 @@ import com.mdmesh.agent.ui.StatusScreen
 import com.mdmesh.agent.vpn.LocalWireGuardState
 import com.mdmesh.agent.vpn.WireGuardController
 import com.mdmesh.core.action.NotificationPermissionAccess
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.kiosk.LockTask
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -175,8 +176,8 @@ class StatusActivity : ComponentActivity() {
                 .getOrNull() ?: return
             for (task in tasks) {
                 // A task that ended meanwhile throws; it's gone either way.
-                runCatching {
-                    if (task.taskInfo.baseIntent?.component?.className in ROOTS) task.finishAndRemoveTask()
+                bestEffort {
+                    if (task.taskInfo?.baseIntent?.component?.className in ROOTS) task.finishAndRemoveTask()
                 }
             }
         }

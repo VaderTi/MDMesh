@@ -23,6 +23,7 @@ import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.isVisible
 import com.mdmesh.agent.R
 
 /**
@@ -168,7 +169,7 @@ class ExitPinDialog private constructor(
             override fun afterTextChanged(s: Editable?) {
                 restartIdle()
                 // Typing again clears the error; clearing the field for a retry happens before the error is shown.
-                if (error.visibility == View.VISIBLE && !s.isNullOrEmpty()) showError(null)
+                if (error.isVisible && !s.isNullOrEmpty()) showError(null)
             }
         })
     }

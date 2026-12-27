@@ -160,6 +160,6 @@ object LabelDirection {
         UCharacterDirection.FIRST_STRONG_ISOLATE.toInt(),
     )
     private val PDI = UCharacterDirection.POP_DIRECTIONAL_ISOLATE.toInt()
-    private val LTR = UCharacterDirection.LEFT_TO_RIGHT.toInt()
-    private val RTL = setOf(UCharacterDirection.RIGHT_TO_LEFT.toInt(), UCharacterDirection.RIGHT_TO_LEFT_ARABIC.toInt())
+    private val LTR = UCharacterDirection.LEFT_TO_RIGHT
+    private val RTL = setOf(UCharacterDirection.RIGHT_TO_LEFT, UCharacterDirection.RIGHT_TO_LEFT_ARABIC)
 }

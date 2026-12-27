@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.graphics.Insets
+import androidx.core.view.isVisible
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -292,7 +293,7 @@ object TextPlates {
         for (row in scan.rows) {
             val cells = row.map { it.first.parent as View }
             val grid = cells.first().parent as? ViewGroup ?: continue
-            val all = (0 until grid.childCount).map(grid::getChildAt).filter { it.visibility == View.VISIBLE }
+            val all = (0 until grid.childCount).map(grid::getChildAt).filter { it.isVisible }
             val gridX = leftIn(root, grid)
             val left = (gridX + all.minOf { it.left }) / density
             val right = (gridX + all.maxOf { it.right }) / density

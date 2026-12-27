@@ -54,6 +54,18 @@ class SemanticsTest {
         assertTrue("Kiosk card header", heading(root.findViewById(R.id.status_kiosk_header)))
     }
 
+    @Test
+    @Config(sdk = [28, 35])
+    fun `the diagnostics long press includes the top inset without moving the wordmark`() {
+        val root = s.status(null, s.statusState()).window.decorView
+        val target = root.findViewById<View>(R.id.status_wordmark)
+        val title = root.findViewById<View>(R.id.status_wordmark_text)
+        val minimum = root.resources.getDimensionPixelSize(R.dimen.mdm_touch_target)
+        assertTrue(target.isLongClickable)
+        assertTrue(target.width >= minimum && target.height >= minimum)
+        assertEquals(root.resources.getDimensionPixelSize(R.dimen.mdm_space_24), target.top + title.top)
+    }
+
     @Test fun `each fact is one stop, its label with its value`() {
         val root = s.status(s.kiosk, s.statusState(configured = true)).window.decorView
         val id = root.findViewById<View>(R.id.status_device_id_group)

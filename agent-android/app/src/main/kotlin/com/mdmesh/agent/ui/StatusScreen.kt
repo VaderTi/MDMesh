@@ -2,7 +2,6 @@ package com.mdmesh.agent.ui
 
 import android.app.Activity
 import android.content.res.ColorStateList
-import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
@@ -12,6 +11,7 @@ import androidx.annotation.StringRes
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.graphics.drawable.toDrawable
 import com.mdmesh.agent.BuildConfig
 import com.mdmesh.agent.R
 import java.text.DateFormat
@@ -48,7 +48,7 @@ class StatusScreen(
         // The screen colour runs under the bars: the window's background (so it isn't drawn twice), and the bars'
         // own colour before Android 15.
         val background = color(R.color.mdm_app)
-        activity.window.setBackgroundDrawable(ColorDrawable(background))
+        activity.window.setBackgroundDrawable(background.toDrawable())
         activity.colorSystemBars(background)
         SystemBars.fit(activity, activity.findViewById(R.id.status_scroll), background)
         // On a tablet or in landscape the column stops at a readable width, centred.

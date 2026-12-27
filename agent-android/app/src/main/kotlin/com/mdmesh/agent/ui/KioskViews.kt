@@ -97,7 +97,7 @@ class KioskViews(internal val context: Context, val palette: KioskPalette, inter
         isClickable = true
         isFocusable = true
         background = LayerDrawable(
-            arrayOf(
+            arrayOf<Drawable>(
                 InsetDrawable(
                     RippleDrawable(ColorStateList.valueOf(palette.ripple), null, rounded(dp(CELL_RADIUS_DP), WHITE)),
                     dp(CELL_INSET_DP),
@@ -173,7 +173,9 @@ class KioskViews(internal val context: Context, val palette: KioskPalette, inter
                     inset = dp(FOCUS_OFFSET_DP),
                 )
                 background = InsetDrawable(
-                    LayerDrawable(arrayOf(RippleDrawable(ColorStateList.valueOf(ripple), shape, null), ring)),
+                    LayerDrawable(
+                        arrayOf<Drawable>(RippleDrawable(ColorStateList.valueOf(ripple), shape, null), ring),
+                    ),
                     0, dp(BUTTON_INSET_DP), 0, dp(BUTTON_INSET_DP),
                 )
             }

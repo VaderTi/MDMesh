@@ -6,10 +6,11 @@ import android.graphics.ColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.app.Activity
 import android.view.View
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.graphics.withClip
 
 /**
  * The kiosk backdrop: the background colour, the image placed by [placement] ([BackdropGeometry]: fill around the
@@ -46,10 +47,9 @@ class BackdropDrawable(
             matrix.setScale(r.scale.toFloat(), r.scale.toFloat())
             // Translated to whole pixels, as CENTER_CROP does; the legibility cells' margin absorbs the half pixel.
             matrix.postTranslate(Math.round(b.left + r.x).toFloat(), Math.round(b.top + r.y).toFloat())
-            canvas.save()
-            canvas.clipRect(b)
-            canvas.drawBitmap(bitmap, matrix, paint)
-            canvas.restore()
+            canvas.withClip(b) {
+                drawBitmap(bitmap, this@BackdropDrawable.matrix, paint)
+            }
         }
         val scrim = (dim.coerceIn(0, KioskScrim.STEPS) * BYTE + KioskScrim.STEPS / 2) / KioskScrim.STEPS
         if (scrim > 0) canvas.drawColor((scrim shl ALPHA_SHIFT) or (color and RGB))
@@ -89,7 +89,7 @@ internal fun Activity.paintKioskBackground(
     // treat it conservatively until its new decode ([TextPlates.update]).
     val usable = info?.takeIf { screen != KioskScreen.Idle }
     if (bitmap == null || usable == null) {
-        root.background = ColorDrawable(palette.background)
+        root.background = palette.background.toDrawable()
         updateSystemBarIcons(palette.background)
         return false
     }

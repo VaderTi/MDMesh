@@ -30,8 +30,7 @@
             android:inputType="textPassword|textNoSuggestions"
             android:maxLines="1"
             android:paddingStart="@dimen/mdm_field_padding_h"
-            android:paddingEnd="@dimen/mdm_touch_target"
-            tools:targetApi="o" />
+            android:paddingEnd="@dimen/mdm_touch_target" />
 
         <ImageButton
             android:id="@+id/exit_pin_toggle"

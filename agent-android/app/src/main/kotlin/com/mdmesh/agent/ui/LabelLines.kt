@@ -205,6 +205,14 @@ class LabelView(context: Context, private val maxLabelLines: Int) : TextView(con
 
     private var laidFor: Key? = null
 
+    private fun needsLayout(box: Int): Boolean {
+        val key = laidFor ?: return true
+        val contentChanged = key.label != capped || key.box != box || key.locale != textLocale
+        val metricsChanged = key.textSize != paint.textSize || key.typeface != paint.typeface ||
+            key.letterSpacing != paint.letterSpacing
+        return contentChanged || metricsChanged
+    }
+
     /** How many times the lines were worked out (for tests: a measure at the same width must not). */
     internal var layouts = 0
         private set
@@ -217,20 +225,21 @@ class LabelView(context: Context, private val maxLabelLines: Int) : TextView(con
         } else {
             MeasureSpec.getSize(widthMeasureSpec) - totalPaddingLeft - totalPaddingRight
         }
-        val key = Key(capped, box, paint.textSize, paint.typeface, paint.letterSpacing, textLocale)
-        if (key != laidFor) {
-            laidFor = key
-            layouts++
-            val laid = if (box <= 0) {
-                emptyList()
-            } else {
-                LabelLines.lines(capped, box.toDouble(), maxLabelLines, IcuGraphemes) {
-                    paint.measureText(it).toDouble()
-                }
-            }
-            val joined = laid.joinToString("\n")
-            if (text.toString() != joined) setText(joined)
-        }
+        if (needsLayout(box)) layoutLabel(box)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    private fun layoutLabel(box: Int) {
+        laidFor = Key(capped, box, paint.textSize, paint.typeface, paint.letterSpacing, textLocale)
+        layouts++
+        val laid = if (box <= 0) {
+            emptyList()
+        } else {
+            LabelLines.lines(capped, box.toDouble(), maxLabelLines, IcuGraphemes) {
+                paint.measureText(it).toDouble()
+            }
+        }
+        val joined = laid.joinToString("\n")
+        if (text.toString() != joined) setText(joined)
     }
 }

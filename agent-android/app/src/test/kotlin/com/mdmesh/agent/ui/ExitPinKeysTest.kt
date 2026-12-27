@@ -15,6 +15,7 @@ class ExitPinKeysTest {
             assertEquals(SUBMIT, ExitPinDialog.keyAction(code, KeyEvent.ACTION_DOWN, 0))
             assertEquals(CONSUME, ExitPinDialog.keyAction(code, KeyEvent.ACTION_DOWN, 1))
             assertEquals(CONSUME, ExitPinDialog.keyAction(code, KeyEvent.ACTION_UP, 0))
+            @Suppress("DEPRECATION") // ACTION_MULTIPLE can still reach the field on Android 9.
             assertEquals(CONSUME, ExitPinDialog.keyAction(code, KeyEvent.ACTION_MULTIPLE, 0))
         }
     }

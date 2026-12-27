@@ -6,10 +6,8 @@ import android.app.Dialog
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
-import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
@@ -24,6 +22,7 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.mdmesh.agent.KioskLauncherActivity
 import com.mdmesh.agent.R
+import com.mdmesh.agent.addLauncherActivity
 import com.mdmesh.agent.admin.AdminReceiver
 import com.mdmesh.core.store.AgentDataStores
 import com.mdmesh.core.telemetry.EventLog
@@ -87,22 +86,13 @@ abstract class KioskHarness {
         }
         pm.installPackage(PackageInfo().apply { packageName = pkg; applicationInfo = ai })
         pm.setApplicationIcon(pkg, BitmapDrawable(app.resources, Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)))
-        if (launchable) {
-            val ri = ResolveInfo().apply {
-                activityInfo = ActivityInfo().apply {
-                    packageName = pkg; name = "$pkg.Main"; applicationInfo = ai; exported = true
-                }
-            }
-            val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
-            pm.addResolveInfoForIntent(main, ri)
-        }
+        if (launchable) pm.addLauncherActivity(pkg)
     }
 
     protected fun uninstall(pkg: String) {
-        shadowOf(app.packageManager).removePackage(pkg)
-        shadowOf(app.packageManager).removeResolveInfosForIntent(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg), pkg,
-        )
+        val pm = shadowOf(app.packageManager)
+        pm.removeActivity(ComponentName(pkg, "$pkg.Main"))
+        pm.removePackage(pkg)
     }
 
     /**

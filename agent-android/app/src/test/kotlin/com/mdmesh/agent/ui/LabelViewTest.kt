@@ -52,6 +52,25 @@ class LabelViewTest {
         assertEquals("new letter spacing: laid out again", 3, v.layouts)
     }
 
+    @Test fun cacheTracksTextTypefaceAndLocaleEvenAtTheSameWidth() {
+        val v = view("Inventory")
+        measure(v, 200)
+        v.forceLayout()
+        measure(v, 200)
+        assertEquals(1, v.layouts)
+        v.label = "Inventory manager"
+        measure(v, 200)
+        assertEquals(2, v.layouts)
+        v.typeface = android.graphics.Typeface.MONOSPACE
+        v.forceLayout()
+        measure(v, 200)
+        assertEquals(3, v.layouts)
+        v.textLocale = if (v.textLocale == java.util.Locale.JAPAN) java.util.Locale.US else java.util.Locale.JAPAN
+        v.forceLayout()
+        measure(v, 200)
+        assertEquals(4, v.layouts)
+    }
+
     @Test fun aLabelHasOneDirectionFromItsFirstStrongCharacter() {
         assertEquals(View.TEXT_DIRECTION_RTL, view("\u05de\u05dc\u05d0\u05d9 POS Inventory").textDirection)
         assertEquals(View.TEXT_DIRECTION_LTR, view("POS \u05de\u05dc\u05d0\u05d9").textDirection)
