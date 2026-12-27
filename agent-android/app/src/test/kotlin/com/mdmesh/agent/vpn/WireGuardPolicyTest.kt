@@ -1,21 +1,16 @@
 package com.mdmesh.agent.vpn
 
-import com.wireguard.config.Config
 import com.wireguard.config.InetNetwork
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import com.mdmesh.proto.ProtocolJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 import java.net.InetAddress
 
 class WireGuardPolicyTest {
@@ -39,6 +34,20 @@ class WireGuardPolicyTest {
         assertTrue(reachable)
         assertEquals(listOf(0L, 1_750L), attempts)
         assertEquals(5_650L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `a transient server change stops both probe schedules even if the old URL returns`() = runTest {
+        for (timeout in listOf(5_000L, 6_000L)) {
+            var checks = 0
+            var probes = 0
+            val confirmed = probeWireGuardServer(timeout, sameServer = { ++checks != 2 }) {
+                probes++
+                false
+            }
+            assertFalse(confirmed)
+            assertEquals(1, probes)
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -72,7 +81,8 @@ class WireGuardPolicyTest {
 
     @Test
     fun `keeps an active profile when another is requested`() {
-        assertEquals("tunnel_conflict", assertThrows(VpnFailure::class.java) { previous.checkActivation("other") }.code)
+        val conflict = assertThrows(VpnFailure::class.java) { previous.checkActivation("other") }
+        assertEquals("tunnel_conflict", conflict.code)
         previous.checkActivation(locked.id)
     }
 
@@ -89,7 +99,9 @@ class WireGuardPolicyTest {
         assertEquals(null, restoring.getValue(other.id).action)
 
         val disconnected = state.copy(active = null).localProfiles { false }
-        assertTrue(disconnected.all { it.state == LocalWireGuardState.OFF && it.action == LocalWireGuardAction.CONNECT })
+        assertTrue(disconnected.all {
+            it.state == LocalWireGuardState.OFF && it.action == LocalWireGuardAction.CONNECT
+        })
         assertEquals(null, previous.localProfiles { true }.single().action)
         assertEquals(null, previous.localProfiles { false }.single().action)
     }
@@ -119,12 +131,32 @@ class WireGuardPolicyTest {
     }
 
     @Test
+    fun `ownership journal keeps the prior profile and never claims an existing policy`() {
+        val saved = WireGuardState(enrollment = "current")
+        val journal = saved.claimFor(previous, alreadyManaged = false, adminRestricted = false)
+        assertEquals(saved.copy(ownsAlwaysOn = true, ownsRestriction = true), journal)
+        assertEquals(saved, saved.claimFor(previous, alreadyManaged = true, adminRestricted = true))
+        assertEquals(journal, journal.claimFor(previous, alreadyManaged = true, adminRestricted = true))
+        assertEquals(saved, saved.claimFor(previous.copy(active = null), false, false))
+        val unlocked = previous.copy(tunnels = mapOf(locked.id to locked.withLock(false)))
+        assertEquals(saved.copy(ownsAlwaysOn = true), saved.claimFor(unlocked, false, false))
+    }
+
+    @Test
+    fun `a failed rollback does not expose backend details or replace cancellation`() = runTest {
+        val failure = runCatching {
+            withVpnRollback(rollback = { error("private config") }) { throw VpnFailure("rollback_backend_error") }
+        }.exceptionOrNull() as VpnFailure
+        assertEquals("rollback_failed", failure.code)
+        val cancelled = runCatching {
+            withVpnRollback(rollback = { error("private config") }) { throw CancellationException() }
+        }.exceptionOrNull()
+        assertTrue(cancelled is CancellationException)
+    }
+
+    @Test
     fun `GoBackend parser accepts the same vector as the server`() {
-        val source = File("../../proto/vectors/wireguard.json").readText()
-        val vector = ProtocolJson.json.parseToJsonElement(source).jsonObject
-        val payload = vector.getValue("command").jsonObject.getValue("payload").jsonObject
-        val text = payload.getValue("configContent").jsonPrimitive.content
-        val config = Config.parse(text.byteInputStream())
+        val config = parseWireGuardConfig(wireGuardFixture().config)
         assertEquals(2, config.peers.size)
         assertNotNull(config.peers.first().endpoint.orElse(null))
     }

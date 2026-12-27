@@ -85,6 +85,7 @@ internal data class LocalVpnDetails(
     val endpoints: List<String> = emptyList(),
     val dns: List<String> = emptyList(),
     val traffic: WireGuardTraffic? = null,
+    val recovery: RecoveryStats? = null,
 )
 
 internal data class WireGuardTraffic(val lastHandshakeSec: Long?, val rxBytes: Long, val txBytes: Long)

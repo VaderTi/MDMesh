@@ -143,6 +143,10 @@
     <string name="vpn_addresses">Адреса туннеля: %1$s</string>
     <string name="vpn_endpoints">Адреса серверов: %1$s</string>
     <string name="vpn_dns">DNS: %1$s</string>
+    <string name="vpn_recovery_attempts">Попыток восстановления: %1$d</string>
+    <string name="vpn_recovery_success">Последнее восстановление: %1$s</string>
+    <string name="vpn_recovery_error">Последняя ошибка восстановления: %1$s</string>
+    <string name="vpn_recovery_next">Следующая попытка: %1$s</string>
     <string name="wireguard_on">Подключён</string>
     <string name="wireguard_off">Отключён</string>
     <string name="wireguard_restoring">Переподключение…</string>

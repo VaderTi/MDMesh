@@ -236,6 +236,10 @@
     <string name="vpn_addresses">Tunnel addresses: %1$s</string>
     <string name="vpn_endpoints">Endpoints: %1$s</string>
     <string name="vpn_dns">DNS: %1$s</string>
+    <string name="vpn_recovery_attempts">Recovery attempts: %1$d</string>
+    <string name="vpn_recovery_success">Last recovery: %1$s</string>
+    <string name="vpn_recovery_error">Last recovery error: %1$s</string>
+    <string name="vpn_recovery_next">Next attempt: %1$s</string>
     <string name="wireguard_on">Connected</string>
     <string name="wireguard_off">Disconnected</string>
     <string name="wireguard_restoring">Reconnecting…</string>

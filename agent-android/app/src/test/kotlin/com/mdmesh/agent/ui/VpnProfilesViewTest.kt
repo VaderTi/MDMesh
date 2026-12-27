@@ -9,6 +9,7 @@ import com.mdmesh.agent.R
 import com.mdmesh.agent.vpn.LocalWireGuardAction
 import com.mdmesh.agent.vpn.LocalWireGuardViewModel
 import com.mdmesh.agent.vpn.LocalVpnDetails
+import com.mdmesh.agent.vpn.RecoveryStats
 import com.mdmesh.agent.vpn.SavedTunnel
 import com.mdmesh.agent.vpn.WireGuardState
 import com.mdmesh.agent.vpn.WireGuardTraffic
@@ -24,6 +25,30 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class VpnProfilesViewTest {
+    @Test
+    fun `only the recovering profile shows retry information and clears it on success`() {
+        val activity = DialogHost.activity()
+        val root = LayoutInflater.from(activity).inflate(R.layout.activity_vpn, null, false)
+        val ui = VpnProfilesView(root) { _, _ -> }
+        val tunnel = SavedTunnel("office", "Office", "", locked = false)
+        val state = WireGuardState(tunnels = mapOf(tunnel.id to tunnel), active = tunnel.id)
+        val profile = state.localProfiles { false }.single()
+        fun render(stats: RecoveryStats?): String {
+            ui.render(LocalWireGuardViewModel.UiState(
+                listOf(LocalVpnDetails(profile, recovery = stats)), LocalWireGuardViewModel.Operation(),
+            ))
+            return root.findViewById<TextView>(R.id.vpn_profile_details).text.toString()
+        }
+        val failed = render(RecoveryStats(2, null, "vpn_unavailable", android.os.SystemClock.elapsedRealtime() + 15000))
+        assertTrue(activity.getString(R.string.vpn_recovery_attempts, 2) in failed)
+        assertTrue("vpn_unavailable" in failed)
+        assertTrue("Next attempt" in failed)
+        val success = render(RecoveryStats(3, 1798207200000L, null, null))
+        assertTrue("Last recovery" in success)
+        assertFalse("Next attempt" in success || "vpn_unavailable" in success)
+        assertEquals("", render(null))
+    }
+
     @Test
     fun `card dispatches explicit actions and hides the locked profile control`() {
         val activity = DialogHost.activity()

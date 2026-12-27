@@ -1,6 +1,7 @@
 package com.mdmesh.agent.ui
 
 import android.content.Context
+import android.os.SystemClock
 import android.text.format.Formatter
 import android.view.LayoutInflater
 import android.view.View
@@ -14,8 +15,10 @@ import com.mdmesh.agent.vpn.LocalWireGuardAction
 import com.mdmesh.agent.vpn.LocalWireGuardProfile
 import com.mdmesh.agent.vpn.LocalWireGuardState
 import com.mdmesh.agent.vpn.LocalWireGuardViewModel
+import com.mdmesh.agent.vpn.RecoveryStats
 import java.text.DateFormat
 import java.util.Date
+import java.util.concurrent.TimeUnit
 
 internal class VpnProfilesView(
     root: View,
@@ -73,7 +76,7 @@ internal class VpnProfilesView(
                 R.string.vpn_dns to details.dns,
             ).mapNotNull { (label, values) ->
                 values.takeIf { it.isNotEmpty() }?.let { context.getString(label, it.joinToString(", ")) }
-            }
+            } + recoveryFields(details.recovery)
             settings.isVisible = fields.isNotEmpty()
             settings.show(fields.joinToString("\n"))
         }
@@ -82,17 +85,20 @@ internal class VpnProfilesView(
             name.show(profile.name)
             val statusText = profile.vpnStatusText(context)
             status.show(
-                if (!profile.locked && profile.action == null) context.getString(R.string.wireguard_other_profile, statusText)
-                else statusText,
+                if (!profile.locked && profile.action == null) {
+                    context.getString(R.string.wireguard_other_profile, statusText)
+                } else statusText,
             )
             val action = profile.action.takeUnless { profile.locked }
             button.isVisible = action != null
             button.setOnClickListener(null)
             if (action != null) {
                 button.setText(
-                    if (action == LocalWireGuardAction.CONNECT) R.string.wireguard_connect else R.string.wireguard_disconnect,
+                    if (action == LocalWireGuardAction.CONNECT) R.string.wireguard_connect
+                    else R.string.wireguard_disconnect,
                 )
-                button.contentDescription = context.getString(R.string.wireguard_profile_action, button.text, profile.name)
+                button.contentDescription =
+                    context.getString(R.string.wireguard_profile_action, button.text, profile.name)
                 button.setOnClickListener { change(profile.id, action) }
             }
         }
@@ -104,7 +110,8 @@ internal class VpnProfilesView(
             handshake.show(when {
                 handshakeTime != null -> {
                     val format = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
-                    context.getString(R.string.vpn_last_handshake, format.format(Date(handshakeTime * 1000)))
+                    val date = Date(TimeUnit.SECONDS.toMillis(handshakeTime))
+                    context.getString(R.string.vpn_last_handshake, format.format(date))
                 }
                 sample != null -> context.getString(R.string.vpn_waiting_handshake)
                 else -> context.getString(R.string.vpn_last_handshake, placeholder)
@@ -115,6 +122,20 @@ internal class VpnProfilesView(
                 sample?.let { Formatter.formatShortFileSize(context, it.txBytes) } ?: placeholder,
             ))
         }
+    }
+
+    private fun recoveryFields(stats: RecoveryStats?): List<String> {
+        if (stats == null) return emptyList()
+        val format = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
+        return listOfNotNull(
+            context.getString(R.string.vpn_recovery_attempts, stats.attempts),
+            stats.lastSuccessMs?.let { context.getString(R.string.vpn_recovery_success, format.format(Date(it))) },
+            stats.lastError?.let { context.getString(R.string.vpn_recovery_error, it) },
+            stats.nextAttemptElapsedMs?.let {
+                val next = System.currentTimeMillis() + (it - SystemClock.elapsedRealtime())
+                context.getString(R.string.vpn_recovery_next, format.format(Date(next)))
+            },
+        )
     }
 
     private fun TextView.show(value: String) {

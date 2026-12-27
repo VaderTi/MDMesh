@@ -1,6 +1,5 @@
 package com.mdmesh.agent
 
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
@@ -9,6 +8,7 @@ import androidx.activity.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.core.graphics.drawable.toDrawable
 import com.mdmesh.agent.ui.SystemBars
 import com.mdmesh.agent.ui.VpnProfilesView
 import com.mdmesh.agent.ui.colorSystemBars
@@ -26,7 +26,7 @@ class VpnActivity : ComponentActivity() {
         setContentView(R.layout.activity_vpn)
         val root = findViewById<View>(R.id.vpn_scroll)
         val background = getColor(R.color.mdm_app)
-        window.setBackgroundDrawable(ColorDrawable(background))
+        window.setBackgroundDrawable(background.toDrawable())
         colorSystemBars(background)
         SystemBars.fit(this, root, background)
         val column = findViewById<View>(R.id.vpn_column)

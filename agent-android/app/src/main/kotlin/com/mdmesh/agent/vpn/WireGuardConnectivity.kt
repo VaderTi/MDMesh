@@ -42,7 +42,7 @@ internal class WireGuardConnectivity @Inject constructor(
     private val client = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
         .followRedirects(false)
-            .callTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .callTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .build()
 
     fun serverUrl(): HttpUrl? = server.baseUrl().toHttpUrlOrNull()?.takeIf { it.isHttps }
@@ -97,7 +97,7 @@ internal class WireGuardConnectivity @Inject constructor(
             override fun onResponse(call: Call, response: Response) {
                 val ok = response.use {
                     it.isSuccessful && it.handshake != null && runCatching {
-                        ProtocolJson.json.parseToJsonElement(it.body?.string().orEmpty())
+                        ProtocolJson.json.parseToJsonElement(it.body.string())
                             .jsonObject["status"]?.jsonPrimitive?.content == "OK"
                     }.getOrDefault(false)
                 }
@@ -125,12 +125,14 @@ internal suspend fun probeWireGuardServer(
 ): Boolean = withTimeoutOrNull(timeoutMs) {
     // The first connection may race Android's VPN route change. Retry it sooner while
     // leaving a full attempt for slow servers. Keep the original schedule for short rollback windows.
-    if (timeoutMs >= FIRST_PROBE_TIMEOUT_MS + FIRST_PROBE_RETRY_MS + PROBE_TIMEOUT_MS && sameServer()) {
-        if (withTimeoutOrNull(FIRST_PROBE_TIMEOUT_MS) { probe() } == true) return@withTimeoutOrNull sameServer()
-        delay(FIRST_PROBE_RETRY_MS)
+    var quick = timeoutMs >= FIRST_PROBE_TIMEOUT_MS + FIRST_PROBE_RETRY_MS + PROBE_TIMEOUT_MS
+    while (sameServer()) {
+        val confirmed = if (quick) withTimeoutOrNull(FIRST_PROBE_TIMEOUT_MS) { probe() } == true else probe()
+        if (confirmed) return@withTimeoutOrNull sameServer()
+        delay(if (quick) FIRST_PROBE_RETRY_MS else PROBE_RETRY_MS)
+        quick = false
     }
-    while (sameServer() && !probe()) delay(PROBE_RETRY_MS)
-    sameServer()
+    false
 } == true
 
 // A default route deliberately carries management traffic in its family. Activation still requires an HTTPS check-in.

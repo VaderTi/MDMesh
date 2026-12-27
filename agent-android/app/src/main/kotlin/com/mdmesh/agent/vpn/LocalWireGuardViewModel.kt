@@ -34,7 +34,7 @@ internal class LocalWireGuardViewModel @Inject constructor(
         viewModelScope.launch {
             val error = runCatching { controller.setLocalState(id, action) }.exceptionOrNull()
             if (error is CancellationException) throw error
-            operation.value = Operation(error = if (error == null) null else (error as? VpnFailure)?.code ?: "vpn_unavailable")
+            operation.value = Operation(error = error?.let { (it as? VpnFailure)?.code ?: "vpn_unavailable" })
             if (error == null) publishStatus()
         }
     }
