@@ -1,10 +1,36 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { IntlProvider } from 'react-intl';
+import { wireGuardError } from '../api/wireGuard';
+import { useWireGuardText } from './wireGuardText';
 import { webcrypto } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { renderInConsole, ROLES, settled, stubApi } from '../test/console';
 import { chooseOption } from '../test/select';
 import { WireGuardPage, WireGuardTunnels } from './WireGuardPage';
 import { WireGuardProfileEditor } from './WireGuardProfileEditor';
+
+it('keeps distinct translations for server refusals and agent failures with similar wire codes', () => {
+  const messages = {
+    'wireguard.error.server.tunnelLocked': 'Server lock',
+    'wireguard.error.agent.tunnelLocked': 'Device lock',
+    'wireguard.error.server.invalidConfig': 'Invalid input',
+    'wireguard.error.agent.invalidConfig': 'Rejected on device',
+    'wireguard.error.server.publicKeyUnavailable': 'No public key',
+    'wireguard.error.agent.enrollmentChanged': 'Re-enrolled',
+    'wireguard.unknownError': 'Unknown failure',
+  };
+  const { result } = renderHook(useWireGuardText, {
+    wrapper: ({ children }) => <IntlProvider locale="en" messages={messages}>{children}</IntlProvider>,
+  });
+  const t = result.current;
+  expect(wireGuardError(new Error('error.wireguard.tunnelLocked'), t)).toBe('Server lock');
+  expect(wireGuardError('tunnel_locked', t)).toBe('Device lock');
+  expect(wireGuardError('error.wireguard.invalidConfig', t)).toBe('Invalid input');
+  expect(wireGuardError('invalid_config', t)).toBe('Rejected on device');
+  expect(wireGuardError('publicKeyUnavailable', t)).toBe('No public key');
+  expect(wireGuardError('enrollment_changed', t)).toBe('Re-enrolled');
+  expect(wireGuardError('unrecognized_error', t)).toBe('Unknown failure');
+});
 
 it('opens a clean profile dialog from the page header without sign-in fields', async () => {
   stubApi(() => []);

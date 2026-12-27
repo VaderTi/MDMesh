@@ -2098,140 +2098,140 @@
   "wireguard.enterPresharedKey": {
     "defaultMessage": "Enter a new preshared key"
   },
-  "wireguard.error_commandPending": {
-    "defaultMessage": "Wait for the current WireGuard command on this device to finish."
-  },
-  "wireguard.error_deviceUnavailable": {
-    "defaultMessage": "The device is unavailable or outside your access."
-  },
-  "wireguard.error_duplicateGroupIdentity": {
-    "defaultMessage": "Use a distinct private key and tunnel address for each device."
-  },
-  "wireguard.error_duplicatePeer": {
-    "defaultMessage": "Each peer must have a different public key."
-  },
-  "wireguard.error_endpoint_dns_unavailable": {
+  "wireguard.error.agent.endpointDnsUnavailable": {
     "defaultMessage": "The device could not resolve a WireGuard endpoint."
   },
-  "wireguard.error_enrollment_changed": {
+  "wireguard.error.agent.enrollmentChanged": {
     "defaultMessage": "The agent still has VPN profiles from an earlier enrollment."
   },
-  "wireguard.error_explicitLockRequired": {
-    "defaultMessage": "Use Lock or Unlock to change an existing tunnel."
-  },
-  "wireguard.error_groupProfilesRequired": {
-    "defaultMessage": "Choose one profile per device."
-  },
-  "wireguard.error_httpsRequired": {
-    "defaultMessage": "WireGuard management requires HTTPS."
-  },
-  "wireguard.error_invalidAddress": {
-    "defaultMessage": "Check the interface addresses and AllowedIPs."
-  },
-  "wireguard.error_invalidConfig": {
-    "defaultMessage": "Enter a WireGuard configuration up to 16 KiB."
-  },
-  "wireguard.error_invalidDns": {
-    "defaultMessage": "Enter valid DNS addresses or search domains."
-  },
-  "wireguard.error_invalidEndpoint": {
-    "defaultMessage": "Use host:port or [IPv6]:port for the endpoint."
-  },
-  "wireguard.error_invalidField": {
-    "defaultMessage": "A field is duplicated or unsupported in its section."
-  },
-  "wireguard.error_invalidGroup": {
-    "defaultMessage": "Choose a group with 1–100 accessible devices."
-  },
-  "wireguard.error_invalidKey": {
-    "defaultMessage": "PrivateKey, PublicKey and PresharedKey must be valid WireGuard keys."
-  },
-  "wireguard.error_invalidName": {
-    "defaultMessage": "Enter a profile name up to 80 characters."
-  },
-  "wireguard.error_invalidNumber": {
-    "defaultMessage": "Check MTU, ListenPort and PersistentKeepalive."
-  },
-  "wireguard.error_invalidSections": {
-    "defaultMessage": "Add one [Interface] and between one and sixteen [Peer] sections."
-  },
-  "wireguard.error_invalidTimeout": {
-    "defaultMessage": "Set the rollback timeout to 5–120 seconds."
-  },
-  "wireguard.error_invalid_config": {
+  "wireguard.error.agent.invalidConfig": {
     "defaultMessage": "The Android WireGuard backend rejected this configuration."
   },
-  "wireguard.error_keyUnavailable": {
-    "defaultMessage": "The server needs a valid MDMESH_WIREGUARD_KEY."
-  },
-  "wireguard.error_lock_state_mismatch": {
+  "wireguard.error.agent.lockStateMismatch": {
     "defaultMessage": "The last device report did not match the server lock."
   },
-  "wireguard.error_management_dns_unavailable": {
+  "wireguard.error.agent.managementDnsUnavailable": {
     "defaultMessage": "The device could not resolve the management server."
   },
-  "wireguard.error_management_route_overlap": {
+  "wireguard.error.agent.managementRouteOverlap": {
     "defaultMessage": "AllowedIPs cover the management server. The current tunnel was kept."
   },
-  "wireguard.error_profileAssigned": {
-    "defaultMessage": "This profile is already assigned. Remove its tunnel before deleting or moving the profile."
-  },
-  "wireguard.error_profileUnavailable": {
-    "defaultMessage": "The profile is unavailable."
-  },
-  "wireguard.error_publicKeyUnavailable": {
-    "defaultMessage": "The server could not derive the device public key."
-  },
-  "wireguard.error_rollback_backend_error": {
+  "wireguard.error.agent.rollbackBackendError": {
     "defaultMessage": "VPN activation failed. The agent restored the previous VPN state."
   },
-  "wireguard.error_rollback_checkin_timeout": {
+  "wireguard.error.agent.rollbackCheckinTimeout": {
     "defaultMessage": "Check-in timed out. The agent restored the previous VPN state."
   },
-  "wireguard.error_rollback_failed": {
+  "wireguard.error.agent.rollbackFailed": {
     "defaultMessage": "The agent could not restore the previous VPN state."
   },
-  "wireguard.error_secretUnavailable": {
-    "defaultMessage": "The server cannot decrypt this configuration."
-  },
-  "wireguard.error_storage_unavailable": {
+  "wireguard.error.agent.storageUnavailable": {
     "defaultMessage": "The device could not open encrypted VPN storage."
   },
-  "wireguard.error_tunnelConflict": {
-    "defaultMessage": "A different tunnel is active or locked on this device."
-  },
-  "wireguard.error_tunnelLimit": {
-    "defaultMessage": "The device can store up to 24 WireGuard tunnels."
-  },
-  "wireguard.error_tunnelLocked": {
-    "defaultMessage": "Unlock the tunnel before stopping or removing it."
-  },
-  "wireguard.error_tunnelMustBeUp": {
-    "defaultMessage": "Bring the tunnel up before locking it."
-  },
-  "wireguard.error_tunnelUnavailable": {
-    "defaultMessage": "This tunnel is unavailable."
-  },
-  "wireguard.error_tunnel_conflict": {
+  "wireguard.error.agent.tunnelConflict": {
     "defaultMessage": "Another VPN or locked tunnel is active on the device."
   },
-  "wireguard.error_tunnel_locked": {
+  "wireguard.error.agent.tunnelLocked": {
     "defaultMessage": "The agent refused to stop a locked tunnel."
   },
-  "wireguard.error_tunnel_missing": {
+  "wireguard.error.agent.tunnelMissing": {
     "defaultMessage": "The profile has not been applied to this device."
   },
-  "wireguard.error_tunnel_must_be_up": {
+  "wireguard.error.agent.tunnelMustBeUp": {
     "defaultMessage": "The tunnel must be active before it can be locked."
   },
-  "wireguard.error_unsupported": {
-    "defaultMessage": "This device has not reported native WireGuard support."
-  },
-  "wireguard.error_vpn_permission_required": {
+  "wireguard.error.agent.vpnPermissionRequired": {
     "defaultMessage": "Android did not grant VPN permission to the agent."
   },
-  "wireguard.error_vpn_unavailable": {
+  "wireguard.error.agent.vpnUnavailable": {
     "defaultMessage": "The native VPN is unavailable on this device."
+  },
+  "wireguard.error.server.commandPending": {
+    "defaultMessage": "Wait for the current WireGuard command on this device to finish."
+  },
+  "wireguard.error.server.deviceUnavailable": {
+    "defaultMessage": "The device is unavailable or outside your access."
+  },
+  "wireguard.error.server.duplicateGroupIdentity": {
+    "defaultMessage": "Use a distinct private key and tunnel address for each device."
+  },
+  "wireguard.error.server.duplicatePeer": {
+    "defaultMessage": "Each peer must have a different public key."
+  },
+  "wireguard.error.server.explicitLockRequired": {
+    "defaultMessage": "Use Lock or Unlock to change an existing tunnel."
+  },
+  "wireguard.error.server.groupProfilesRequired": {
+    "defaultMessage": "Choose one profile per device."
+  },
+  "wireguard.error.server.httpsRequired": {
+    "defaultMessage": "WireGuard management requires HTTPS."
+  },
+  "wireguard.error.server.invalidAddress": {
+    "defaultMessage": "Check the interface addresses and AllowedIPs."
+  },
+  "wireguard.error.server.invalidConfig": {
+    "defaultMessage": "Enter a WireGuard configuration up to 16 KiB."
+  },
+  "wireguard.error.server.invalidDns": {
+    "defaultMessage": "Enter valid DNS addresses or search domains."
+  },
+  "wireguard.error.server.invalidEndpoint": {
+    "defaultMessage": "Use host:port or [IPv6]:port for the endpoint."
+  },
+  "wireguard.error.server.invalidField": {
+    "defaultMessage": "A field is duplicated or unsupported in its section."
+  },
+  "wireguard.error.server.invalidGroup": {
+    "defaultMessage": "Choose a group with 1–100 accessible devices."
+  },
+  "wireguard.error.server.invalidKey": {
+    "defaultMessage": "PrivateKey, PublicKey and PresharedKey must be valid WireGuard keys."
+  },
+  "wireguard.error.server.invalidName": {
+    "defaultMessage": "Enter a profile name up to 80 characters."
+  },
+  "wireguard.error.server.invalidNumber": {
+    "defaultMessage": "Check MTU, ListenPort and PersistentKeepalive."
+  },
+  "wireguard.error.server.invalidSections": {
+    "defaultMessage": "Add one [Interface] and between one and sixteen [Peer] sections."
+  },
+  "wireguard.error.server.invalidTimeout": {
+    "defaultMessage": "Set the rollback timeout to 5–120 seconds."
+  },
+  "wireguard.error.server.keyUnavailable": {
+    "defaultMessage": "The server needs a valid MDMESH_WIREGUARD_KEY."
+  },
+  "wireguard.error.server.profileAssigned": {
+    "defaultMessage": "This profile is already assigned. Remove its tunnel before deleting or moving the profile."
+  },
+  "wireguard.error.server.profileUnavailable": {
+    "defaultMessage": "The profile is unavailable."
+  },
+  "wireguard.error.server.publicKeyUnavailable": {
+    "defaultMessage": "The server could not derive the device public key."
+  },
+  "wireguard.error.server.secretUnavailable": {
+    "defaultMessage": "The server cannot decrypt this configuration."
+  },
+  "wireguard.error.server.tunnelConflict": {
+    "defaultMessage": "A different tunnel is active or locked on this device."
+  },
+  "wireguard.error.server.tunnelLimit": {
+    "defaultMessage": "The device can store up to 24 WireGuard tunnels."
+  },
+  "wireguard.error.server.tunnelLocked": {
+    "defaultMessage": "Unlock the tunnel before stopping or removing it."
+  },
+  "wireguard.error.server.tunnelMustBeUp": {
+    "defaultMessage": "Bring the tunnel up before locking it."
+  },
+  "wireguard.error.server.tunnelUnavailable": {
+    "defaultMessage": "This tunnel is unavailable."
+  },
+  "wireguard.error.server.unsupported": {
+    "defaultMessage": "This device has not reported native WireGuard support."
   },
   "wireguard.export": {
     "defaultMessage": "Export .conf"
