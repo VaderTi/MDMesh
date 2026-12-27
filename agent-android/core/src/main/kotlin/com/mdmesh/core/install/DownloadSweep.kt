@@ -30,10 +30,14 @@ internal object DownloadSweep {
             .takeIf { it.size == 2 }
             ?.first()?.toIntOrNull()
 
+    private fun isDownload(file: File) = file.isFile && file.name.startsWith(PREFIX) && file.name.endsWith(SUFFIX)
+
+    fun bytes(dir: File): Long? = dir.listFiles()?.filter(::isDownload)?.sumOf { it.length() }
+
     /** Returns the files it deleted. */
     fun sweep(dir: File, inUse: Set<File>, now: Long, owner: Int): List<File> {
         val stale = dir.listFiles { f ->
-            f.isFile && f.name.startsWith(PREFIX) && f.name.endsWith(SUFFIX) && f !in inUse &&
+            isDownload(f) && f !in inUse &&
                 (ownerOf(f.name) != owner || now - f.lastModified() >= MIN_AGE_MS)
         }.orEmpty()
         return stale.filter { it.delete() }
@@ -52,13 +56,14 @@ internal class DownloadCache(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val inUse: MutableSet<File> = ConcurrentHashMap.newKeySet()
+    private val nextId = AtomicLong(System.nanoTime())
     /** When the cache was last swept; [Long.MIN_VALUE] for never. */
     private val lastSweepAt = AtomicLong(Long.MIN_VALUE)
 
     /** Blocking (it lists and deletes files): call it off the main thread. */
     fun newFile(): File {
         sweep()
-        return File(dir(), DownloadSweep.name(owner, System.nanoTime())).also { inUse.add(it) }
+        return File(dir(), DownloadSweep.name(owner, nextId.getAndIncrement())).also { inUse.add(it) }
     }
 
     fun release(file: File) {

@@ -3,9 +3,14 @@ package com.mdmesh.core.install
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -29,11 +34,13 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.shadows.ShadowStatFs
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentLinkedQueue
 
 /** Every way an install ends releases its download: deleted, and no longer shielded from the sweep. */
 @RunWith(RobolectricTestRunner::class)
@@ -46,6 +53,20 @@ class InstallManagerDownloadTest {
 
     private fun leftovers() =
         context.cacheDir.listFiles().orEmpty().filter { it.name.startsWith(DownloadSweep.PREFIX) }
+
+    @Test fun `prefetch needs 256 MiB available to the app excluding reserved blocks`() {
+        val downloader = ApkDownloader(context, OkHttpClient())
+        val minimum = 256 * 1024 * 1024 / ShadowStatFs.BLOCK_SIZE
+        val cache = context.cacheDir
+        try {
+            ShadowStatFs.registerStats(cache, minimum * 2, minimum, minimum - 1)
+            assertFalse(downloader.hasPrefetchSpace())
+            ShadowStatFs.registerStats(cache, minimum * 2, minimum, minimum)
+            assertTrue(downloader.hasPrefetchSpace())
+        } finally {
+            ShadowStatFs.unregisterStats(cache)
+        }
+    }
 
     private fun manager(interceptor: Interceptor) = InstallManager(
         context,
@@ -85,6 +106,153 @@ class InstallManagerDownloadTest {
         InstallRequest(url = "http://lan/app.apk", packageName = "com.example.absent", sha256 = sha256)
 
     @Test
+    fun `only distinct hashed remote packages may overlap and agent updates are barriers`() {
+        val first = request()
+        val next = first.copy(packageName = "com.next", url = "http://lan/next.apk")
+        val agent = context.packageName
+        assertTrue(first.independentOf(next, agent))
+        val barriers = listOf(
+            next.copy(packageName = agent), next.copy(packageName = first.packageName),
+            next.copy(parts = next.apkParts), next.copy(localPath = "/tmp/local.apk"),
+            next.copy(sha256 = null), next.copy(sha256 = "malformed"),
+        )
+        for (blocked in barriers) {
+            assertFalse(first.independentOf(blocked, agent))
+            assertFalse(blocked.independentOf(first, agent))
+        }
+    }
+
+    @Test
+    fun `adjacent APKs overlap but each commit consumes its own verified bytes exactly once`() = runBlocking {
+        val queue = InstallQueue(this)
+        val both = CountDownLatch(2)
+        val requests = ConcurrentLinkedQueue<String>()
+        val secondBytes = "second APK".toByteArray()
+        val second = request().copy(
+            url = "http://lan/next.apk", packageName = "com.next",
+            sha256 = MessageDigest.getInstance("SHA-256").digest(secondBytes).hex(),
+        )
+        val downloader = ApkDownloader(context, OkHttpClient.Builder().addInterceptor { chain ->
+            val path = chain.request().url.encodedPath
+            requests.add(path)
+            both.countDown()
+            check(both.await(5, TimeUnit.SECONDS))
+            respond(chain, 200, if (path == "/next.apk") secondBytes else apk)
+        }.build())
+        val commits = mutableListOf<String>()
+        try {
+            for ((req, next) in listOf(request() to second, second to null)) {
+                val outcome = queue.step {
+                    queue.install(req, downloader, next) { files, prefetchedSha ->
+                        assertEquals(if (req == second) second.sha256 else null, prefetchedSha)
+                        commits += files.single().readText()
+                        InstallOutcome.Success
+                    }
+                }
+                assertEquals(InstallOutcome.Success, outcome)
+            }
+        } finally {
+            queue.discard()
+        }
+        assertEquals(listOf("/app.apk", "/next.apk"), requests.sorted())
+        assertEquals(listOf(String(apk), String(secondBytes)), commits)
+        assertTrue(leftovers().isEmpty())
+    }
+
+    @Test
+    fun `skipping a prefetched command closes the look-ahead and never commits its APK`() = runBlocking {
+        val queue = InstallQueue(this)
+        val first = request()
+        val next = first.copy(packageName = "com.next", url = "http://lan/next.apk")
+        val prefetched = CountDownLatch(1)
+        val downloader = ApkDownloader(context, OkHttpClient.Builder().addInterceptor { chain ->
+            if (chain.request().url.encodedPath == "/next.apk") prefetched.countDown()
+            respond(chain, 200, apk)
+        }.build())
+        try {
+            queue.step {
+                queue.install(first, downloader, next) { _, _ ->
+                    assertTrue(prefetched.await(5, TimeUnit.SECONDS))
+                    InstallOutcome.Success
+                }
+            }
+            queue.step { /* expired at dispatch */ }
+            assertTrue(leftovers().isEmpty())
+        } finally {
+            queue.discard()
+        }
+    }
+
+    @Test
+    fun `look-ahead size limit applies before any write even without content length`() = runBlocking {
+        val downloader = ApkDownloader(context, OkHttpClient.Builder().addInterceptor { chain ->
+            respond(chain, apk, { -1L })
+        }.build())
+        val error = runCatching {
+            downloader.withVerifiedApks(request(), { error(it) }, limit = 1L) { error("must not commit") }
+        }.exceptionOrNull()
+        assertTrue(error is PrefetchTooLarge)
+        assertTrue(leftovers().isEmpty())
+    }
+
+    @Test
+    fun `cancelling the batch aborts stalled look-ahead and releases both files`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("abc").setHeader("Content-Length", "100"))
+            val active = CountDownLatch(2)
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    if (chain.request().url.host == "lan") respond(chain, 200, apk)
+                    else chain.proceed(chain.request())
+                }
+                .eventListener(object : EventListener() {
+                    override fun responseBodyStart(call: Call) = active.countDown()
+                }).build()
+            val downloader = ApkDownloader(context, client)
+            val next = request().copy(packageName = "com.next", url = server.url("/next.apk").toString())
+            val job = launch(Dispatchers.Default) {
+                val queue = InstallQueue(this)
+                try {
+                    queue.step {
+                        queue.install(request(), downloader, next) { _, _ ->
+                            active.countDown()
+                            awaitCancellation()
+                        }
+                    }
+                } finally {
+                    queue.discard()
+                }
+            }
+            try {
+                assertTrue(active.await(10, TimeUnit.SECONDS))
+                withTimeout(3_000L) { job.cancelAndJoin() }
+                assertTrue(leftovers().isEmpty())
+            } finally {
+                job.cancel()
+                client.dispatcher.cancelAll()
+            }
+        }
+    }
+
+    @Test
+    fun `a damaged look-ahead never reaches commit and does not fail the current command`() = runBlocking {
+        val queue = InstallQueue(this)
+        val next = request().copy(packageName = "com.next", url = "http://lan/next.apk")
+        val downloader = ApkDownloader(context, OkHttpClient.Builder().addInterceptor { chain ->
+            respond(chain, 200, if (chain.request().url.encodedPath == "/next.apk") byteArrayOf(1) else apk)
+        }.build())
+        try {
+            val ok = queue.step { queue.install(request(), downloader, next) { _, _ -> InstallOutcome.Success } }
+            assertEquals(InstallOutcome.Success, ok)
+            val bad = queue.step { queue.install(next, downloader, null) { _, _ -> error("must not commit") } }
+            assertTrue((bad as InstallOutcome.Failure).reason.contains("checksum mismatch"))
+        } finally {
+            queue.discard()
+        }
+        assertTrue(leftovers().isEmpty())
+    }
+
+    @Test
     fun `user app delivery retains verified splits until the target returns and releases them on failure`() =
         runBlocking {
             val installer = manager { chain -> respond(chain, 200, apk) }
@@ -117,10 +285,61 @@ class InstallManagerDownloadTest {
         val job = launch(Dispatchers.Default) { manager.install(request()) }
         assertTrue(entered.await(10, TimeUnit.SECONDS))
         job.cancel()
-        proceed.countDown() // the blocking download finishes and writes its file; then the cancellation lands
+        proceed.countDown()
         job.join()
         assertEquals(emptyList<java.io.File>(), leftovers())
         assertEquals(listOf("stopped"), endings()) // the cancellation goes on, not "apk fetch failed"
+    }
+
+    @Test
+    fun `cancelling while the HTTP body stalls aborts the call and cleans up before read timeout`() = runBlocking {
+        MockWebServer().use { server ->
+            // The socket stays open waiting for the missing bytes.
+            server.enqueue(MockResponse().setBody("abc").setHeader("Content-Length", "100"))
+            val reading = CountDownLatch(1)
+            val cancelled = CountDownLatch(1)
+            val client = OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS)
+                .eventListener(object : EventListener() {
+                    override fun responseBodyStart(call: Call) = reading.countDown()
+                    override fun canceled(call: Call) = cancelled.countDown()
+                }).build()
+            val installer = InstallManager(context, InstallResultBus(), client, InstallIntegrityPolicy())
+            val req = request().copy(url = server.url("/app.apk").toString())
+            val job = launch(Dispatchers.Default) { installer.install(req) }
+            try {
+                assertTrue(reading.await(10, TimeUnit.SECONDS))
+                withTimeout(3_000L) { job.cancelAndJoin() }
+                assertEquals(0L, cancelled.count)
+                assertEquals(listOf("stopped"), endings())
+                assertTrue(leftovers().isEmpty())
+            } finally {
+                job.cancel()
+                client.dispatcher.cancelAll()
+            }
+        }
+    }
+
+    @Test
+    fun `a multi-block download verifies the entire stream and keeps credentials out of timing logs`() = runBlocking {
+        val content = ByteArray(150_003) { it.toByte() }
+        val expected = MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02X".format(it) }
+        val installer = manager { chain -> respond(chain, 200, content) }
+        val req = request(expected).copy(url = "http://lan/app.apk?token=secret")
+        installer.withVerifiedApks(req, { error(it) }) { files ->
+            assertTrue(files.single().readBytes().contentEquals(content))
+        }
+        assertEquals(listOf(content.size.toString()), logged("""downloaded (\d+) bytes"""))
+        assertTrue(ShadowLog.getLogsForTag("InstallManager").none { "secret" in it.msg })
+        assertTrue(leftovers().isEmpty())
+    }
+
+    @Test
+    fun `a corrupt local APK is rejected and never deleted`() = runBlocking {
+        val local = context.cacheDir.resolve("caller.apk").apply { writeBytes(apk) }
+        val req = request("0".repeat(64)).copy(url = null, localPath = local.path)
+        val outcome = manager { error("must not download") }.install(req)
+        assertTrue((outcome as InstallOutcome.Failure).reason.startsWith("checksum mismatch"))
+        assertTrue(local.readBytes().contentEquals(apk))
     }
 
     @Test
@@ -154,7 +373,7 @@ class InstallManagerDownloadTest {
         val unread = manager { error("no network here") }.install(missing)
         assertTrue((unread as InstallOutcome.Failure).reason.startsWith("apk read failed"))
 
-        // The download is gone before its check, so hashing it throws.
+        // The cache file disappears after streaming. Do not pass a missing file to the installer.
         val vanishing = manager { chain -> respond(chain, apk, { -1 }, onClose = {
             val file = leftovers().single()
             check(file.delete()) { "download could not be removed from $file" }

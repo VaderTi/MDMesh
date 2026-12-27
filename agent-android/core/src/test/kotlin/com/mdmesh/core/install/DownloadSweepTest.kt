@@ -18,6 +18,15 @@ class DownloadSweepTest {
     private val me = 123
 
     @Test
+    fun `diagnostics count only download bytes without sweeping`() {
+        file("unrelated.apk", 0).writeText("skip")
+        file(DownloadSweep.name(me, 1), 0).writeText("abcd")
+        file(DownloadSweep.name(me, 2), 0).writeText("ef")
+        assertEquals(6L, DownloadSweep.bytes(dir.root))
+        assertEquals(3, dir.root.listFiles()!!.size)
+    }
+
+    @Test
     fun `this process's downloads go only when old and no install is using them`() {
         val orphan = file("mdm-install-123-1.apk", ageMs = 2 * 60 * 60_000L)
         val inUse = file("mdm-install-123-2.apk", ageMs = 2 * 60 * 60_000L) // a commit waiting on the platform

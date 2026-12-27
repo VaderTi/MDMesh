@@ -1,6 +1,8 @@
 package com.mdmesh.core.command
 
 import com.mdmesh.core.command.handlers.PolicyApplyHandler
+import com.mdmesh.core.command.handlers.AppInstallHandler
+import com.mdmesh.core.install.InstallQueue
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
 import com.mdmesh.proto.DeviceAction
@@ -40,23 +42,34 @@ class CommandDispatcher(
     private val handlersByType: Map<String, CommandHandler> = handlers.associateBy { it.type }
     private val executed: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
-    suspend fun dispatch(command: CommandEnvelope): CommandResult {
-        if (isExpired(command)) {
-            return CommandResults.expired(command, "command past ttl")
-        }
-        if (command.type !in RUN_WHILE_WIPING && wiping()) {
-            return CommandResults.expired(command, NOT_RUN_WIPING)
-        }
+    private fun rejection(command: CommandEnvelope): CommandResult? = when {
+        isExpired(command) -> CommandResults.expired(command, "command past ttl")
+        command.type !in RUN_WHILE_WIPING && wiping() -> CommandResults.expired(command, NOT_RUN_WIPING)
         // Legacy app handlers ignore extra JSON keys and would otherwise act on Owner.
-        if (command.type in LEGACY_APPS && misdirected(command)) {
-            return CommandResults.failed(command, "User targeting requires a dedicated user app command")
-        }
+        command.type in LEGACY_APPS && misdirected(command) ->
+            CommandResults.failed(command, "User targeting requires a dedicated user app command")
+        else -> null
+    }
 
-        // Run each command id at most once per process (defence over server delivered-marking).
-        if (handlersByType[command.type]?.persistsResult != true && !executed.add(command.commandId)) {
-            return CommandResults.done(command, "duplicate ignored")
+    suspend fun dispatch(
+        command: CommandEnvelope,
+        next: CommandEnvelope? = null,
+        queue: InstallQueue? = null,
+    ): CommandResult {
+        val handler = handlersByType[command.type]
+        return rejection(command) ?: when {
+            handler?.persistsResult != true && !executed.add(command.commandId) ->
+                CommandResults.done(command, "duplicate ignored")
+            handler == null -> CommandResults.unsupported(command, "unknown command type: ${command.type}")
+            else -> checkNotNull(guarded(command) {
+                if (handler is AppInstallHandler && queue != null) {
+                    val candidate = next?.takeIf {
+                        it.type == handler.type && it.commandId !in executed && rejection(it) == null
+                    }
+                    handler.handleQueued(command, candidate, queue)
+                } else handler.handle(command)
+            })
         }
-        return run(command)
     }
 
     /**
@@ -65,13 +78,6 @@ class CommandDispatcher(
      */
     suspend fun rerun(command: CommandEnvelope, packageName: String? = null): CommandResult? =
         handlersByType[command.type]?.let { handler -> guarded(command) { handler.rerun(command, packageName) } }
-
-    private suspend fun run(command: CommandEnvelope): CommandResult {
-        val handler = handlersByType[command.type]
-            ?: return CommandResults.unsupported(command, "unknown command type: ${command.type}")
-
-        return checkNotNull(guarded(command) { handler.handle(command) })
-    }
 
     private suspend fun guarded(command: CommandEnvelope, block: suspend () -> CommandResult?): CommandResult? =
         runCatching { block() }.getOrElse {

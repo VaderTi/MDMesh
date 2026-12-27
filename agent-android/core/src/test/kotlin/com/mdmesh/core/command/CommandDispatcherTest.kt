@@ -167,6 +167,7 @@ class CommandDispatcherTest {
     }
 
     /** A config.apply cancelled while it waits for the lock applied nothing: not "failed", nor "duplicate" later. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun `a cancelled handler is not reported and runs again when fetched again`() = runTest {
         var runs = 0

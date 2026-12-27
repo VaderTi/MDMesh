@@ -6,7 +6,9 @@ import com.mdmesh.core.command.CommandResults
 import com.mdmesh.core.install.ApkPart
 import com.mdmesh.core.install.InstallManager
 import com.mdmesh.core.install.InstallOutcome
+import com.mdmesh.core.install.InstallQueue
 import com.mdmesh.core.install.InstallRequest
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
 import com.mdmesh.proto.ProtocolJson
@@ -26,7 +28,7 @@ import kotlinx.serialization.Serializable
  * @param launch starts the app (`runAfterInstall`) after [afterInstall], so it doesn't ask for what that grants.
  */
 class AppInstallHandler(
-    private val install: suspend (InstallRequest) -> InstallOutcome,
+    private val install: suspend (InstallRequest, InstallQueue?) -> InstallOutcome,
     private val launch: (packageName: String) -> Unit,
     private val afterInstall: suspend (packageName: String) -> Unit = {},
     private val canInstallForOwner: () -> Boolean = { false },
@@ -50,29 +52,43 @@ class AppInstallHandler(
         val sha256: String? = null,
         val runAfterInstall: Boolean = false,
         val parts: List<PartPayload> = emptyList(),
-    )
+    ) {
+        fun request() = InstallRequest(
+            url = url, localPath = localPath, packageName = packageName, versionCode = versionCode, sha256 = sha256,
+            parts = parts.map { ApkPart(url = it.url, localPath = it.localPath, sha256 = it.sha256) },
+        )
+    }
 
-    override suspend fun handle(command: CommandEnvelope): CommandResult {
+    override suspend fun handle(command: CommandEnvelope) = handleQueued(command, null, null)
+
+    internal suspend fun handleQueued(
+        command: CommandEnvelope,
+        next: CommandEnvelope?,
+        queue: InstallQueue?,
+    ): CommandResult {
         val payload = command.payload
             ?: return CommandResults.failed(command, "app.install requires a payload")
-        val p = runCatching {
+        val parsed = runCatching {
             ProtocolJson.json.decodeFromJsonElement(Payload.serializer(), payload)
-        }.getOrElse { return CommandResults.failed(command, "bad payload: ${it.message}") }
-
-        if (!canInstallForOwner()) {
-            return CommandResults.failed(command, "app.install is only allowed for the Device Owner in user 0")
         }
+        return when {
+            parsed.isFailure -> CommandResults.failed(command, "bad payload: ${parsed.exceptionOrNull()?.message}")
+            !canInstallForOwner() ->
+                CommandResults.failed(command, "app.install is only allowed for the Device Owner in user 0")
+            else -> installAndReport(command, parsed.getOrThrow(), next, queue)
+        }
+    }
 
-        val outcome = install(
-            InstallRequest(
-                url = p.url,
-                localPath = p.localPath,
-                packageName = p.packageName,
-                versionCode = p.versionCode,
-                sha256 = p.sha256,
-                parts = p.parts.map { ApkPart(url = it.url, localPath = it.localPath, sha256 = it.sha256) },
-            ),
-        )
+    private suspend fun installAndReport(
+        command: CommandEnvelope,
+        p: Payload,
+        next: CommandEnvelope?,
+        queue: InstallQueue?,
+    ): CommandResult {
+        queue?.next = next?.payload?.let {
+            runCatching { ProtocolJson.json.decodeFromJsonElement(Payload.serializer(), it).request() }.getOrNull()
+        }
+        val outcome = install(p.request(), queue)
         return when (outcome) {
             InstallOutcome.Success -> {
                 // The install succeeded whatever the follow-up does; the server's re-send applies the rules later.
@@ -104,7 +120,7 @@ class AppInstallHandler(
             steps.forEach { step ->
                 runCatching { step(pkg) }.onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
-                    runCatching { android.util.Log.w("AppInstallHandler", "after-install step failed", it) }
+                    bestEffort { android.util.Log.w("AppInstallHandler", "after-install step failed", it) }
                 }
             }
         }

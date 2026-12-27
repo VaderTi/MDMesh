@@ -506,6 +506,9 @@ server/src/main/webapp/images/circle-yellow.png	060db71dcbc5769b9a59164debb2f029
 server/src/main/webapp/images/offline.png	c7d750a40b216ddbd099f6e8ba0e7440094949ed	no	
 server/src/main/webapp/images/online.png	ec281403d84e8a42bcd56b1d576fb654e8da7bb5	no	
 agent-android/core/src/main/kotlin/com/mdmesh/core/install/InstallManager.kt	ported from hmdm-android	yes	
+agent-android/core/src/main/kotlin/com/mdmesh/core/install/ApkDownloader.kt	derived from agent-android/core/src/main/kotlin/com/mdmesh/core/install/InstallManager.kt	yes	Extracted APK installation logic
+agent-android/core/src/main/kotlin/com/mdmesh/core/install/ApkTransfer.kt	derived from agent-android/core/src/main/kotlin/com/mdmesh/core/install/InstallManager.kt	yes	Extracted APK installation logic
+agent-android/core/src/main/kotlin/com/mdmesh/core/install/InstallSessions.kt	derived from agent-android/core/src/main/kotlin/com/mdmesh/core/install/InstallManager.kt	yes	Extracted APK installation logic
 agent-android/core/src/main/kotlin/com/mdmesh/core/install/VersionPolicy.kt	ported from hmdm-android	yes	
 agent-android/kiosk/src/main/kotlin/com/mdmesh/kiosk/CrashLoopGuard.kt	ported from hmdm-android	yes	
 agent-android/kiosk/src/main/kotlin/com/mdmesh/kiosk/SharedPrefsFaultStore.kt	ported from hmdm-android	yes	
