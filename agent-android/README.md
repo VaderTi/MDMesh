@@ -6,11 +6,11 @@ Modern Kotlin: coroutines/Flow, Hilt, DataStore, WorkManager,
 kotlinx.serialization + Retrofit.
 
 - `applicationId` / base namespace: `com.mdmesh.agent`
-- `minSdk 28`, `targetSdk 36`, `compileSdk 36`
+- `minSdk 28`, `targetSdk 37`, `compileSdk 37`
 - Identity is a **server-issued device id** (DataStore). The agent never uses
   IMEI/IMSI/serial as identity (restricted post-Android 10).
 
-> Building needs JDK 17 and the Android SDK: set `ANDROID_HOME`, or `sdk.dir` in
+> Building needs JDK 17 and Android SDK Platform 37.0. Set `ANDROID_HOME`, or `sdk.dir` in
 > `local.properties` (gitignored). Gradle itself comes from the committed wrapper.
 
 ## Module map
@@ -20,7 +20,7 @@ kotlinx.serialization + Retrofit.
 | `:proto` | Kotlin/JVM lib | `@Serializable` wire contract mirroring `../proto/` (`CapabilityMatrix`, `CommandEnvelope`, `CommandResult`, `ProtocolJson`). No Android deps. |
 | `:policy` | android-lib | **Capability-abstraction layer.** `DeviceControl`, `PolicyStrategy`, SDK-gated `WifiPolicy` (modern/legacy strategies + factory), `CapabilityRegistry`. |
 | `:core` | android-lib | Sync/check-in: Retrofit `MdmApi`, `CapabilityCollector`, `CommandDispatcher` (+ handlers), `DeviceIdStore` (DataStore), `CheckInCoordinator`/`CheckInWorker`. Base URL from the enrollment QR (`com.mdmesh.SERVER_URL`, kept in `ServerConfigStore`); `BuildConfig.MDM_BASE_URL` is the fallback for ADB enrollment. |
-| `:devicepolicy` | android-lib | `DpmWrites`: the `DevicePolicyManager` writes `:policy` and `:kiosk` share, which skip a value already set on verified API levels. Depends on no other module. |
+| `:devicepolicy` | android-lib | Shared writes. `DpmWrites` skips policy values already set on verified API levels. `commitChanges` returns the result of synchronous preference writes. Depends on no other module. |
 | `:kiosk` | android-lib | COSU lock-task: `KioskController`, its real impl `LockTaskKioskController` (+ `StubKioskController`), `CrashLoopGuard`, `ExitPinGate`. |
 | `:remote` | android-lib | Remote view/control skeleton: `RemoteControlSession`, `RemoteControlTierDetector`, and the **only** Accessibility surface (`InputInjectionService`). |
 | `:oem` | android-lib | `OemAdapter` + `GenericOemAdapter` (no-op) + `KnoxAdapter` (PARKED, no Knox dep). |
@@ -54,13 +54,21 @@ to the same server without special-casing. Unknown command types degrade to
 
 ## Build
 
+The Android modules use AGP's built-in Kotlin support. The root build registers Detekt tasks directly.
+`detekt` checks all Kotlin sources, including tests. Each module's `detektDebug` checks device-policy
+writes with the debug compiler classpath. Run `:devicepolicy:dpmWritesFixture` to verify type resolution
+after a compiler upgrade. Use `--warning-mode all` to see Gradle API deprecations.
+
 ```bash
 ./gradlew assembleDebug                                      # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew detekt detektDebug assembleDebug lintDebug testDebugUnitTest assembleDebugAndroidTest :proto:test   # what CI runs (T0)
 ```
 
+When adding a Robolectric API level, update `app/src/test/robolectric-sdks.txt` as well.
+Changing this list reruns the app unit tests so `RobolectricSdksTest` can verify the CI cache configuration.
+
 > The Gradle wrapper is committed (`gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar`
-> and `.properties`, pinned to Gradle 8.11.1), so no system Gradle is needed: the first `./gradlew`
+> and `.properties`, pinned to Gradle 9.9.4), so no system Gradle is needed: the first `./gradlew`
 > run downloads that version. Upgrade it with `./gradlew wrapper --gradle-version <version>` and
 > commit all four files.
 
@@ -109,6 +117,17 @@ CI builds the instrumented tests but doesn't run them, so run this after changin
 skip unless running on an offline Device Owner Android emulator with no existing kiosk or saved/delivered
 configuration.
 
+On a physical phone, keep the installed Device Owner in place. The debug agent is a separate package.
+Check the per-test results from `am instrument -w -r` even if the runner prints `OK`. Status code
+`-4` means a prerequisite was missing. Skipped swipe tests leave the device UI untouched.
+
+Run `com.mdmesh.agent.KioskSwipeBarsTest` on the same disposable emulator with English UI, a phone
+dialer and both gesture and three-button navigation overlays. The Back gesture is tested while the
+system bars are visible. On Android 17 the launcher can appear before Android transfers the HOME role.
+Each transition waits for both the HOME role and the alias's PACKAGE_CHANGED broadcast before
+switching again, so Android cannot batch successive changes. The timeout remains 15 seconds.
+In button mode the test waits for the tablet taskbar's buttons to appear in the accessibility tree.
+
 ### Device-policy read-back (manual)
 
 `DpmWrites` skips a write only on the Android versions in `VERIFIED_LEVELS`. Before adding one, run `DpmReadBackTest`
@@ -124,6 +143,11 @@ adb shell am instrument -w -r -e class com.mdmesh.agent.policy.DpmReadBackTest \
 
 Its reboot pair runs with `-e rebootPhase write`, then a 60 s wait and `adb reboot`, then `-e rebootPhase check`
 (the rest of the class skips in either phase).
+
+On Android 17, run `DpmReadBackTest#localNetworkAccessHonoursDenialAndRepairsMissingGrant` first on a
+fresh disposable Device Owner emulator before check-in grants local network access. The test verifies
+that an administrator denial survives and a missing grant can be repaired. It resets the policy to
+default and leaves the runtime permission granted. Revoking it would kill the instrumentation process.
 
 ### Getting OFF Device Owner (dev cycle)
 
@@ -150,6 +174,9 @@ ADB loop above is for the dev inner loop only.
 
 For the Windows release build and enrollment scripts, see [GRAPHENEOS-RU.md](GRAPHENEOS-RU.md).
 
+The enrollment QR scanner follows device rotation. Enroll each replacement device separately.
+Android cloud backups and device transfers exclude the agent's local data.
+
 On a fresh device, install the release APK and set it as Device Owner from a computer with ADB. GrapheneOS does not
 provide the QR setup flow used by the standard provisioning path. After assigning Device Owner, either open **MDMesh**
 from the launcher, choose **Connect to MDMesh** and scan the enrollment QR, or launch that screen with the server URL
@@ -173,6 +200,73 @@ and scripts.
 
 The agent keeps command results until the check-in carrying them is acknowledged. If preparing the event log
 fails, the next attempt retries the same results in order. A partial acknowledgement applies only to that request.
+Duplicate suppression for immediately saved results ends when the server acknowledges the last queued result
+for that command. Interactive polling and the startup connection window use elapsed time across clock changes.
+Overlapping interactive requests keep one polling loop running until the latest requested deadline.
+
+The agent verifies each downloaded APK's SHA-256 during transfer when a digest is supplied. Cancelling the
+operation interrupts the HTTP call and releases temporary downloads. Local APKs are still checked separately.
+For download duration and average throughput, filter logcat by `InstallManager`.
+
+WireGuard activation requires a successful management probe. A detected server URL change stops the probe
+and rolls back the activation, even if the original URL is restored.
+If a previously confirmed WireGuard tunnel goes down, the agent rechecks the saved profile after one second.
+If the tunnel starts but applying policy or saving state fails, the agent retries that step without restarting it.
+Failures trigger retries after 15, 30, 60 and 120 seconds, then every five minutes. Disconnecting the active
+profile cancels recovery. The VPN card shows recovery attempts, last success, error code and next retry when
+available. These diagnostics are local to the running agent process.
+
+### Local performance diagnostics
+
+On the owner status screen, press and hold the MDMesh logo to open Diagnostics. Its touch area includes the
+space directly above the logo. The Performance card is a snapshot taken at approval. Closing
+the screen or losing approval removes it. Raw samples are never written to disk. From protocol 1.35 the agent
+includes numeric timings and rolling counters for completed work in its next census. In the console, open
+the device's Telemetry tab and look for Agent performance. PSS, cache size, queue sizes and error details stay local.
+Counters and timing history reset on process restart or new enrollment.
+
+- Latest, average and nearest-rank P95 cover up to 128 successful check-ins, including preparation and HTTP,
+  excluding command execution. A failed enrollment counts as a failure. Cancellation does not.
+- The counters cover the last 24 hours in one-minute buckets. A joined heartbeat counts once when served.
+  Socket reconnections count successful opens after the first for the same credentials.
+- Individual timings show the latest measurement for each stage. Location and VPN are part of telemetry.
+  A skipped stage retains its previous measurement. Error information is limited to the exception class.
+- Memory is process PSS. Temporary APKs include the agent's downloads in its cache. Both queue counts
+  include items awaiting server acknowledgement. A dash means no reading was available.
+
+Heartbeats can join a check-in until HTTP submission. A batch that ran commands still gets a follow-up when
+needed. Configuration caches compare the stored document on each read. Pending result writes can replace an
+unsent disk snapshot, while immediate saves still wait for the writer. Receivers register event writes with
+Android before returning, reusing cached serialized entries. Storage formats and server limits are unchanged.
+
+### Profiling and storage decisions
+
+On a dedicated test device install the debug APK and its instrumentation APK. Run only the collector test
+(`adb shell am instrument -w -r -e class com.mdmesh.agent.TelemetryProfileTest com.mdmesh.agent.debug.test/androidx.test.runner.AndroidJUnitRunner`).
+It exercises the production collectors and serializer without sending the captured data. The test reports
+the first call, median and P95 in microseconds for 40 warm calls, plus process PSS in KiB. No payloads are printed.
+The installed packages use the debug suffix. Results depend on permissions, Android version and device state.
+
+On a Pixel 10a running Android 17, the unprovisioned debug process measured 95.6 ms for the first collection,
+47.8 ms median and 88.3 ms P95 for the combined path. Telemetry collection and encoding were the largest
+contributors. These figures exclude HTTP and are not estimates of battery savings or Device Owner latency.
+
+Run `./gradlew :core:testDebugUnitTest --tests '*QueueStorageLoadTest'` for the separate Robolectric workload.
+On the development host, one run measured P95 of 6.9 ms for appending events at the 500-event limit and
+8.8 ms for an immediate result save with 1,000 short results. Reopening the queue after each partial acknowledgement
+preserved ordering. This recreates the reader within the process and does not simulate power loss.
+Keep SharedPreferences for now. Consider comparing Room transactions if device traces show slow receiver writes
+or large offline result backlogs. A migration must preserve partial acknowledgements, priority, durable saves
+and compatibility with rollback. The current result queue still rewrites the snapshot on commit.
+
+### APK queue and command results
+
+The next independent single APK can download while the current install runs. There are at most two transfers
+and one speculative file, up to 64 MiB with at least 256 MiB free before starting it. A failed look-ahead
+falls back to the normal path. Unknown or excessive content length can cause an extra GET for the headers.
+The agent verifies a queued APK again while staging it. Local files, split APKs, self-updates and intervening
+commands stop look-ahead.
+Commands, acknowledgements and PackageInstaller commits retain server order.
 
 After processing a batch with Users commands, the agent immediately checks in again to refresh inventory
 and deliver the durable results. The server safely handles duplicates. If the device loses connectivity,
