@@ -14,6 +14,7 @@ import com.mdmesh.core.kiosk.SetupQuiet
 import com.mdmesh.core.sync.CheckInCoordinator
 import com.mdmesh.core.sync.Heartbeat
 import com.mdmesh.core.sync.SyncStatus
+import com.mdmesh.devicepolicy.bestEffort
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -29,9 +30,9 @@ import javax.inject.Inject
  * The check-in itself does not depend on the foreground service. The receiver also restarts that service if Android
  * stopped it (allowed from the background for a Device Owner; a refusal changes nothing else).
  *
- * It fires with or without a network, so it checks Keep Wi-Fi on locally. It also undoes a `wifiRadio` Off after
- * which the device could not reach the server ([ConfigApplier.selfHealWifiRadio]). Wi-Fi still has to connect, so a healed
- * device usually reaches the server on a later check-in, not this one.
+ * It fires even when offline, so it checks Keep Wi-Fi on locally. If turning Wi-Fi off cut access to the
+ * server, [ConfigApplier.selfHealWifiRadio] restores it. Wi-Fi still has to connect, so the device usually
+ * reaches the server on a later check-in.
  *
  * It is also the clock of a kiosk waiting for the setup wizard ([AndroidUserSetup.resume]): the wait is released here
  * once its cap has passed, under this heartbeat's wakelock. So are crash dialogs held back during setup ([SetupQuiet]),
@@ -98,7 +99,7 @@ class KeepAliveReceiver : BroadcastReceiver() {
             setReferenceCounted(false)
             acquire(timeoutMs)
         }
-        return { runCatching { if (lock.isHeld) lock.release() } }
+        return { bestEffort { if (lock.isHeld) lock.release() } }
     }
 
     private companion object {

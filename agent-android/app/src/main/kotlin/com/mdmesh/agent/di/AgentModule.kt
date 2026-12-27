@@ -1,5 +1,7 @@
 package com.mdmesh.agent.di
 
+import com.mdmesh.core.store.AgentPerformance
+
 import android.app.KeyguardManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
@@ -131,6 +133,7 @@ import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.ElementsIntoSet
 import dagger.multibindings.IntoSet
 import com.mdmesh.agent.vpn.WireGuardController
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.proto.WireGuardCommand
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -345,6 +348,7 @@ object AgentModule {
         androidUsers: AndroidUsers,
         userApps: UserAppReports,
         wireGuard: WireGuardController,
+        performance: AgentPerformance,
     ): TelemetrySource = TelemetryAssembler(
         hardware = { deviceInfo.collect() },
         identity = { identity.collect() },
@@ -353,7 +357,7 @@ object AgentModule {
         androidUsers = androidUsers::snapshot,
         userApps = userApps,
         locationDelivered = dynamic::locationDelivered,
-        wireGuard = wireGuard::snapshot,
+        wireGuard = { fresh -> performance.measure(AgentPerformance.Phase.VPN) { wireGuard.snapshot(fresh) } },
     )
 
     @Provides
@@ -546,11 +550,11 @@ object AgentModule {
             io = Dispatchers.IO,
             onEntered = { p ->
                 // Entered (kiosk.enter, Return, a configuration): nothing waits for the setup wizard any more.
-                runCatching { userSetup.endWait() }
+                bestEffort { userSetup.endWait() }
                 KioskBackgroundPrefetchWorker.follow(context, p.theme.backgroundImage)
             },
             onExited = {
-                runCatching { userSetup.kioskExited() }
+                bestEffort { userSetup.kioskExited() }
                 KioskBackgroundPrefetchWorker.cancel(context)
             },
             bootId = { Boot.count(context) },

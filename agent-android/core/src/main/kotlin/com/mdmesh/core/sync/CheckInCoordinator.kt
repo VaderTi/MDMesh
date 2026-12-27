@@ -6,17 +6,22 @@ import com.mdmesh.core.config.AppPermissionsSection
 import com.mdmesh.core.config.ConfigApplier
 import com.mdmesh.core.di.IoDispatcher
 import com.mdmesh.core.install.InstallIntegrityPolicy
+import com.mdmesh.core.install.InstallQueue
 import com.mdmesh.core.install.PendingInstalls
 import com.mdmesh.core.net.CheckInConnection
 import com.mdmesh.core.net.MdmApi
 import com.mdmesh.core.state.DeviceStateSource
 import com.mdmesh.core.store.AgentDiagnostics
+import com.mdmesh.core.store.AgentPerformance
+import com.mdmesh.core.store.AgentPerformance.Phase
 import com.mdmesh.core.store.DeviceIdentity
 import com.mdmesh.core.telemetry.EventLog
 import com.mdmesh.core.telemetry.EventSink
 import com.mdmesh.core.telemetry.TelemetrySource
 import com.mdmesh.core.users.UserAppCommands
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.proto.AgentCheckInRequest
+import com.mdmesh.proto.AgentCheckInResponse
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
 import com.mdmesh.proto.CommandStatus
@@ -24,7 +29,6 @@ import com.mdmesh.proto.DeviceAction
 import com.mdmesh.proto.EventType
 import com.mdmesh.proto.PermissionOutcomes
 import com.mdmesh.proto.TelemetryEventDto
-import com.mdmesh.proto.TelemetrySnapshot
 import com.mdmesh.proto.WireGuardCommand
 import androidx.annotation.VisibleForTesting
 import com.mdmesh.policy.factoryreset.FactoryResetWipeHold
@@ -32,6 +36,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,6 +46,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -90,6 +98,8 @@ class CheckInCoordinator @Inject constructor(
     private val pendingInstalls: PendingInstalls = PendingInstalls(),
     private val config: ConfigApplier? = null,
     private val diagnostics: AgentDiagnostics? = null,
+    private val performance: AgentPerformance = AgentPerformance { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
+    private val localNetwork: LocalNetworkAccess? = null,
 ) {
 
     @VisibleForTesting
@@ -147,7 +157,10 @@ class CheckInCoordinator @Inject constructor(
                 }
             }
             if (request != null) {
-                outcome = if (request.await()) CheckInOutcome.SERVED else CheckInOutcome.NOT_SERVED
+                outcome = if (request.await()) {
+                    performance.count(AgentPerformance.Counter.COALESCED)
+                    CheckInOutcome.SERVED
+                } else CheckInOutcome.NOT_SERVED
             } else {
                 // The holder is just opening or just letting go: nothing to hand off to yet, so look again shortly.
                 delay(HAND_OFF_RETRY_MS)
@@ -157,7 +170,7 @@ class CheckInCoordinator @Inject constructor(
     }
 
     /**
-     * Caller holds the lock. Users and WireGuard results and waiting hand-offs share the same trailing check-in. Finish the
+     * Caller holds the lock. Users, VPN and waiting hand-offs share the same trailing check-in. Finish the
      * whole batch first: a check-in can claim new work and would interrupt an outstanding config.apply.
      * Bound both triggers together, even if every response delivers more commands.
      */
@@ -227,17 +240,12 @@ class CheckInCoordinator @Inject constructor(
         }
     }
 
-    /** From here on this cycle's request is (being) sent: later hand-offs need a cycle of their own. */
-    private fun sending() = synchronized(handOffLock) { currentSent = true }
-
     companion object {
         /** Trailing cycles one holder runs before it lets go. */
         const val MAX_TRAILING_CYCLES = 3
         private const val PROGRESS_TIMEOUT_MS = 5_000L
         private const val HAND_OFF_RETRY_MS = 10L
     }
-
-    private fun CommandResult.waitsForInstall() = detail.orEmpty().contains(AppPermissionsSection.INSTALL_PENDING)
 
     // A normal check-in would abandon the in-flight configuration and claim more commands.
     // Keep the durable result for the next normal check-in, even when the server got this update.
@@ -268,42 +276,60 @@ class CheckInCoordinator @Inject constructor(
         }
     }
 
-    private suspend fun cycle(priority: Set<String>): List<CommandEnvelope> {
+    private suspend fun collectRequest(
+        base: AgentCheckInRequest,
+        permissions: PermissionOutcomes?,
+    ): AgentCheckInRequest {
+        // A report describes completed work. Do not mix this collection with the previous HTTP duration.
+        val previous = performance.report()
+        val started = System.nanoTime()
+        val state = performance.measure(Phase.STATE) { runCatching { stateSource.snapshot() }.getOrNull() }
+        currentCoroutineContext().ensureActive()
+        val telemetry = performance.measure(Phase.TELEMETRY) {
+            runCatching {
+                if (freshConnectionNeeded) telemetrySource.snapshotAfterNetworkChange() else telemetrySource.snapshot()
+            }.getOrNull()
+        }
+        currentCoroutineContext().ensureActive()
+        val hardwareId = runCatching { hardwareIdSource.get() }.getOrNull()
+        timing("collect", started)
+        return base.copy(
+            state = state,
+            permissionOutcomes = permissions?.takeIf { it.revision == state?.appliedConfigRevision },
+            telemetry = telemetry?.copy(performance = previous),
+            hardwareId = hardwareId,
+        )
+    }
+
+    private class Exchange(
+        val authorization: String,
+        val base: AgentCheckInRequest,
+        val request: AgentCheckInRequest,
+        val data: AgentCheckInResponse,
+    )
+
+    private suspend fun exchange(priority: Set<String>): Exchange {
         wipeHold.expireIfDue()
+        localNetwork?.ensure()
         val deviceId = enrollment.ensureEnrolled()
         val authorization = "Bearer ${identity.secret().orEmpty()}"
         val matrix = capabilitySource.matrix(deviceId)
         val permissions = config?.permissionOutcomes()
-        val report: PermissionOutcomes?
-        val telemetry: TelemetrySnapshot?
+        val base = AgentCheckInRequest(deviceId = deviceId, capabilities = matrix.capabilities)
+        val request: AgentCheckInRequest
         val acks = pending.drain(priority)
         var bufferedEvents: List<TelemetryEventDto>? = null
         val data = try {
             bufferedEvents = eventSink.drain(eventBatch)
-            sending()
-            val started = System.nanoTime()
-            val state = runCatching { stateSource.snapshot() }.getOrNull()
-            report = permissions?.takeIf { it.revision == state?.appliedConfigRevision }
-            telemetry = runCatching {
-                if (freshConnectionNeeded) telemetrySource.snapshotAfterNetworkChange() else telemetrySource.snapshot()
-            }.getOrNull()
-            val hardwareId = runCatching { hardwareIdSource.get() }.getOrNull()
-            timing("collect", started)
+            request = collectRequest(base.copy(results = acks, events = bufferedEvents), permissions)
+            currentCoroutineContext().ensureActive()
+            // Heartbeats during collection share this request. Later ones need another cycle.
+            synchronized(handOffLock) { currentSent = true }
             val http = System.nanoTime()
-            val response = api.checkIn(
-                authorization,
-                AgentCheckInRequest(
-                    deviceId = deviceId,
-                    capabilities = matrix.capabilities,
-                    results = acks,
-                    state = state,
-                    permissionOutcomes = report,
-                    telemetry = telemetry,
-                    events = bufferedEvents,
-                    hardwareId = hardwareId,
-                ),
-                connection = if (freshConnectionNeeded) CheckInConnection.FRESH else CheckInConnection.POOLED,
-            )
+            val response = performance.measure(Phase.HTTP) {
+                val connection = if (freshConnectionNeeded) CheckInConnection.FRESH else CheckInConnection.POOLED
+                api.checkIn(authorization, request, connection = connection)
+            }
             timing("checkIn", http)
             response.data?.takeIf { response.isOk }
                 ?: throw CheckInException(response.message ?: "check-in rejected")
@@ -312,10 +338,27 @@ class CheckInCoordinator @Inject constructor(
             bufferedEvents?.let(eventSink::restore)
             throw t
         }
+        return Exchange(authorization, base, request, data)
+    }
+
+    private suspend fun cycle(priority: Set<String>): List<CommandEnvelope> {
+        val start = System.nanoTime()
+        val exchange = try {
+            exchange(priority)
+        } catch (t: Throwable) {
+            if (t !is CancellationException) performance.failure(t)
+            throw t
+        }
+        performance.success(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start))
+        val request = exchange.request
+        val data = exchange.data
+        val acks = request.results
+        val base = exchange.base
+        val authorization = exchange.authorization
         freshConnectionNeeded = false
         pending.delivered(acks, data.resultsAccepted)
         diagnostics?.serverReceived(acks, data.resultsAccepted)
-        telemetry?.let { runCatching { telemetrySource.delivered(it) } }
+        request.telemetry?.let { bestEffort { telemetrySource.delivered(it) } }
         // The server answered: recorded now, not after the commands (an app.install can download for minutes).
         syncStatus.recordSuccess()
         eventSink.delivered(data.eventsAccepted)
@@ -325,13 +368,13 @@ class CheckInCoordinator @Inject constructor(
         // Before this batch runs: its installs are judged by what this server guarantees.
         installIntegrity.update(data.installIntegrity)
 
-        val base = AgentCheckInRequest(deviceId = deviceId, capabilities = matrix.capabilities)
         runCommands(data.commands, early = { id ->
             if (data.userResults) pending.saved(id)?.let { earlyResult(authorization, base.copy(results = listOf(it))) }
         }) { progress ->
             if (data.configProgress) reportProgress(authorization, base.copy(results = listOf(progress)))
         }
         // A new document or an install may have superseded the report while the request was in flight.
+        val report = request.permissionOutcomes
         if (report != null && data.permissionOutcomesAccepted != false) config?.acknowledgePermissions(report)
         return data.commands
     }
@@ -340,16 +383,20 @@ class CheckInCoordinator @Inject constructor(
         commands: List<CommandEnvelope>,
         early: suspend (String) -> Unit,
         report: suspend (CommandResult) -> Unit,
-    ) {
+    ) = coroutineScope {
+        val queue = InstallQueue(this)
         // Every app the batch installs is on its way until its own install ends; the kiosk waits on its splash for one.
-        val packages = installPackages(commands)
+        val lastInstall = buildMap {
+            commands.forEachIndexed { index, command -> command.installPackage()?.let { put(it, index) } }
+        }
+        val packages = lastInstall.keys
         pendingInstalls.add(packages)
         var waiting: CommandEnvelope? = null
         try {
             commands.forEachIndexed { i, command ->
                 val start = System.nanoTime()
                 diagnostics?.received(command)
-                val result = dispatcher.dispatch(command)
+                val result = queue.step { dispatcher.dispatch(command, commands.getOrNull(i + 1), queue) }
                 // Saved one by one: a later command can end the process (an agent self-update does), and the results
                 // before it must still reach the server.
                 pending.add(listOf(result))
@@ -363,9 +410,9 @@ class CheckInCoordinator @Inject constructor(
                 if (command.type == DeviceAction.CONFIG_APPLY) {
                     waiting = command.takeIf { result.waitsForInstall() }
                 }
-                val installing = installPackages(listOf(command)).singleOrNull() ?: return@forEachIndexed
+                val installing = command.installPackage() ?: return@forEachIndexed
                 // The kiosk stops waiting after the last install of this package, successful or not.
-                val last = installing !in installPackages(commands.subList(i + 1, commands.size))
+                val last = lastInstall[installing] == i
                 if (last) pendingInstalls.remove(listOf(installing))
                 if (!last && result.status != CommandStatus.DONE) return@forEachIndexed
                 val config = waiting ?: return@forEachIndexed
@@ -383,6 +430,7 @@ class CheckInCoordinator @Inject constructor(
             }
         } finally {
             pendingInstalls.remove(packages)
+            queue.discard()
         }
     }
 }
@@ -397,10 +445,11 @@ enum class CheckInOutcome {
     NOT_SERVED,
 }
 
-/** The packages [commands]' `app.install`s name; one without a readable `packageName` is left out. */
-internal fun installPackages(commands: List<CommandEnvelope>): List<String> = commands
-    .filter { it.type == APP_INSTALL }
-    .mapNotNull { (it.payload?.get("packageName") as? JsonPrimitive)?.contentOrNull }
+private fun CommandResult.waitsForInstall() = detail.orEmpty().contains(AppPermissionsSection.INSTALL_PENDING)
+
+/** Unreadable install payloads do not keep the kiosk waiting. */
+internal fun CommandEnvelope.installPackage(): String? =
+    if (type == APP_INSTALL) (payload?.get("packageName") as? JsonPrimitive)?.contentOrNull else null
 
 private val USER_COMMANDS = UserAppCommands.TYPES + setOf(DeviceAction.USERS_CREATE, DeviceAction.USERS_REMOVE)
 private val IMMEDIATE_RESULT_COMMANDS = USER_COMMANDS + WireGuardCommand.types
@@ -414,7 +463,7 @@ private fun immediateResults(commands: List<CommandEnvelope>): Set<String> {
 
 private fun timing(phase: String, start: Long) {
     val ms = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
-    runCatching { android.util.Log.d("UsersLatency", "phase=$phase elapsedMs=$ms") }
+    bestEffort { android.util.Log.d("UsersLatency", "phase=$phase elapsedMs=$ms") }
 }
 
 private const val APP_INSTALL = "app.install"

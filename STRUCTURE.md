@@ -12,9 +12,13 @@ contains four cooperating planes plus shared protocol and docs.
 │   pom.xml                                            #   (existing Maven multi-module project, builds launcher.war)
 ├── web/                                               # PLANE 2 — Admin frontend (new, React + Vite + TypeScript)
 ├── agent-android/                                     # PLANE 3 — Device agent (new, Kotlin Device-Owner app)
+│   ├── app/src/main/res/mipmap-anydpi/                # Adaptive launcher icons for all supported Android versions
 │   ├── core/src/{main,test}/kotlin/com/mdmesh/core/users/  # Sessions, app inventory, package changes and permission rules by user
 │   ├── app/src/main/kotlin/com/mdmesh/agent/service/       # Device Owner bindings and secondary user permission worker
 │   ├── app/src/main/kotlin/com/mdmesh/agent/vpn/           # WireGuard VPN, protected storage and management check-in
+│   ├── app/src/debug/kotlin/com/mdmesh/agent/              # Debug-only Hilt access for collector profiling
+│   ├── app/src/androidTest/kotlin/com/mdmesh/agent/TelemetryProfileTest.kt  # On-device telemetry benchmark
+│   ├── core/src/test/kotlin/com/mdmesh/core/sync/QueueStorageLoadTest.kt    # Queue storage load and recovery checks
 │   └── (remote-control transport lives in :remote)    # PLANE 4 — Remote control (planned: WebRTC + coturn, signaling over WebSocket)
 ├── proto/                                             # Shared protocol: capability matrix + command model (source of truth)
 ├── supervisor/                                        # Updater + recovery page (Node): polls releases, verifies, applies/rolls back

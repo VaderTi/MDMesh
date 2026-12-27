@@ -17,7 +17,7 @@ data class ResponseEnvelope<T>(
 ) {
     val isOk: Boolean get() = status == STATUS_OK
 
-    private companion object {
-        const val STATUS_OK = "OK"
+    companion object {
+        private const val STATUS_OK = "OK"
     }
 }

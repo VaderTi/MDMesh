@@ -6,6 +6,7 @@ import com.mdmesh.core.config.AppPermissionsSection
 import com.mdmesh.core.location.LocationModeStore
 import com.mdmesh.core.power.PowerModeStore
 import com.mdmesh.core.state.DeviceStateCollector
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
 import com.mdmesh.proto.ConfigApplyPayload
@@ -38,6 +39,7 @@ data class DiagnosticsSnapshot(
     val observed: Map<String, String>,
     val operations: List<DiagnosticOperation>,
     val reportedStale: Boolean,
+    val performance: PerformanceSnapshot? = null,
 )
 
 data class DiagnosticConfiguration(
@@ -69,6 +71,7 @@ class AgentDiagnostics @Inject constructor(
     private val configuration: ConfigStateStore,
     private val location: LocationModeStore,
     private val power: PowerModeStore,
+    private val performance: PerformanceReport,
 ) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "agent-diagnostics.json"))
     private val diskLock = Any()
@@ -87,9 +90,9 @@ class AgentDiagnostics @Inject constructor(
         val applied = configuration.load()
         return DiagnosticsSnapshot(
             delivered = delivered?.takeIf { !state.newEnrollment || it.revision == state.deliveredRevision }
-                ?.diagnostic(state.deliveredAt.takeIf { delivered?.revision == state.deliveredRevision }),
+                ?.diagnostic(state.deliveredAt.takeIf { delivered.revision == state.deliveredRevision }),
             applied = applied?.takeIf { !state.newEnrollment || it.revision == state.appliedRevision }
-                ?.diagnostic(state.appliedAt.takeIf { applied?.revision == state.appliedRevision }),
+                ?.diagnostic(state.appliedAt.takeIf { applied.revision == state.appliedRevision }),
             observed = buildMap {
                 put("location", location.get())
                 put("connectivity", power.get())
@@ -99,6 +102,7 @@ class AgentDiagnostics @Inject constructor(
             },
             operations = state.operations,
             reportedStale = configuration.reportedRevision() == ConfigStateStore.STALE_REVISION,
+            performance = performance.read(context.cacheDir),
         )
     }
 
@@ -119,12 +123,13 @@ class AgentDiagnostics @Inject constructor(
         }
 
     internal suspend fun resetForEnrollment() = withContext(Dispatchers.IO) {
+        performance.reset()
         journal.value.reset()
         flush(clearFirst = true)
     }
 
     private inline fun update(block: DiagnosticHistory.() -> Unit) {
-        runCatching {
+        bestEffort {
             journal.value.block()
             changes.trySend(Unit)
         }
@@ -140,7 +145,7 @@ class AgentDiagnostics @Inject constructor(
 
     private fun flush(clearFirst: Boolean = false) {
         synchronized(diskLock) {
-            runCatching {
+            bestEffort {
                 if (clearFirst) file.delete()
                 val bytes = ProtocolJson.json.encodeToString(DiagnosticState.serializer(), journal.value.state())
                     .encodeToByteArray()

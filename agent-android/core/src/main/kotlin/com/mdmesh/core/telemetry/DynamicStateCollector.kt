@@ -2,6 +2,7 @@ package com.mdmesh.core.telemetry
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -20,6 +21,7 @@ import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import com.mdmesh.core.kiosk.AndroidUserSetup
 import com.mdmesh.core.location.LocationCollector
+import com.mdmesh.core.store.AgentPerformance
 import com.mdmesh.kiosk.LockTask
 import com.mdmesh.proto.DynamicState
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -31,6 +33,7 @@ class DynamicStateCollector @Inject constructor(
     @ApplicationContext private val context: Context,
     private val locationCollector: LocationCollector,
     private val userSetup: AndroidUserSetup,
+    private val performance: AgentPerformance = AgentPerformance(),
 ) {
     fun locationDelivered() = locationCollector.reportDelivered()
 
@@ -75,7 +78,9 @@ class DynamicStateCollector @Inject constructor(
             foregroundApp = foregroundApp(),
             uptimeMs = SystemClock.elapsedRealtime(),
             lastBootAt = System.currentTimeMillis() - SystemClock.elapsedRealtime(),
-            location = if (locationDeferred) null else runCatching { locationCollector.collect() }.getOrNull(),
+            location = if (locationDeferred) null else performance.measure(AgentPerformance.Phase.LOCATION) {
+                runCatching { locationCollector.collect() }.getOrNull()
+            },
             locationDeferred = locationDeferred,
             kioskWaitsFor = kioskWaitsFor(lockTask, userSetup::waitsNow),
         )
@@ -95,7 +100,7 @@ class DynamicStateCollector @Inject constructor(
         val isCell = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
         val wifi = wifiConnection(isWifi)
         val transportWifi = if (isWifi && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-            caps?.transportInfo as? WifiInfo else null
+            caps.transportInfo as? WifiInfo else null
         val tm = dataTelephony()
         val operator = runCatching { tm?.networkOperatorName }.getOrNull()?.trim()?.takeIf(String::isNotEmpty)
         return Net(
@@ -134,13 +139,25 @@ class DynamicStateCollector @Inject constructor(
 
     /** Cellular signal level 0–4 (API 28+); null if unavailable. */
     private fun cellularSignalLevel(tm: TelephonyManager?): Int? = runCatching {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
         tm?.signalStrength?.level
     }.getOrNull()
 
-    /** Foreground app package via UsageStats (last 60s). Null unless Usage-Access is enabled
-     *  (can't be silently DO-granted — special access; enable manually to populate). */
+    /** Usage Access is a special app-op. A Device Owner cannot grant it as a runtime permission. */
+    @Suppress("DEPRECATION") // checkOpNoThrow also works before API 29.
+    internal fun hasUsageAccess(): Boolean {
+        val ops = context.getSystemService(AppOpsManager::class.java) ?: return false
+        val mode = ops.checkOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName,
+        )
+        return mode == AppOpsManager.MODE_ALLOWED || (mode == AppOpsManager.MODE_DEFAULT &&
+            context.checkSelfPermission(android.Manifest.permission.PACKAGE_USAGE_STATS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED)
+    }
+
+    /** Foreground package in the last 60 seconds, or null if access is absent or revoked during the query. */
+    @SuppressLint("MissingPermission") // Lint cannot infer OPSTR_GET_USAGE_STATS from hasUsageAccess().
     private fun foregroundApp(): String? = runCatching {
+        if (!hasUsageAccess()) return null
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE)
             as? android.app.usage.UsageStatsManager ?: return null
         val now = System.currentTimeMillis()
@@ -160,8 +177,11 @@ class DynamicStateCollector @Inject constructor(
     }
 
     companion object {
+        // Android returned this sentinel before WifiManager.UNKNOWN_SSID became public in API 30.
+        private const val UNKNOWN_SSID = "<unknown ssid>"
+
         internal fun wifiName(ssid: String?): String? = ssid?.removeSurrounding("\"")
-            ?.takeIf { it.isNotBlank() && it != WifiManager.UNKNOWN_SSID }
+            ?.takeIf { it.isNotBlank() && it != UNKNOWN_SSID }
 
         private fun String?.validAccessPoint(): String? = this?.takeIf { it.isNotBlank() && it != "02:00:00:00:00:00" }
 

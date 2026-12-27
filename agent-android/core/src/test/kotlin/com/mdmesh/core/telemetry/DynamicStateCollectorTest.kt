@@ -1,6 +1,7 @@
 package com.mdmesh.core.telemetry
 
 import android.app.ActivityManager
+import android.app.AppOpsManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -30,6 +31,22 @@ import org.robolectric.shadows.ShadowNetworkCapabilities
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DynamicStateCollectorTest {
+    @Test
+    @Config(sdk = [28, 35])
+    fun usageAccessFollowsTheSpecialAccessSetting() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val ops = shadowOf(context.getSystemService(AppOpsManager::class.java))
+        val collector = collector(context)
+        fun setMode(mode: Int) =
+            ops.setMode(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName, mode)
+
+        setMode(AppOpsManager.MODE_ALLOWED)
+        assertTrue(collector.hasUsageAccess())
+        setMode(AppOpsManager.MODE_IGNORED)
+        assertEquals(false, collector.hasUsageAccess())
+        assertNull(collector.collect().foregroundApp)
+    }
+
     @Test fun batteryPercent() {
         assertEquals(25, DynamicStateCollector.batteryPercent(level = 50, scale = 200))
         assertEquals(-1, DynamicStateCollector.batteryPercent(level = 50, scale = 0))

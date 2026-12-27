@@ -2,11 +2,16 @@ package com.mdmesh.core.telemetry
 
 import android.content.Context
 import androidx.annotation.VisibleForTesting
+import androidx.core.content.edit
 import com.mdmesh.proto.EventType
 import com.mdmesh.proto.TelemetryEventDto
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonUnquotedLiteral
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -46,15 +51,13 @@ class EventLog internal constructor(private val store: Store) : EventSink {
     private class PrefsStore(context: Context) : Store {
         private val prefs = context.getSharedPreferences("mdm_events", Context.MODE_PRIVATE)
         override fun get(key: String): String? = prefs.getString(key, null)
-        override fun put(vararg changes: Pair<String, String?>) = edit(changes).apply()
+        override fun put(vararg changes: Pair<String, String?>) = prefs.edit {
+            for ((key, value) in changes) if (value == null) remove(key) else putString(key, value)
+        }
 
         // An empty commit(): documented to block until every outstanding apply() is written, then itself.
         override fun flush() {
-            prefs.edit().commit()
-        }
-
-        private fun edit(changes: Array<out Pair<String, String?>>) = prefs.edit().apply {
-            for ((key, value) in changes) if (value == null) remove(key) else putString(key, value)
+            prefs.edit(commit = true) { /* Flush previously queued writes without changing any key. */ }
         }
     }
 
@@ -64,9 +67,18 @@ class EventLog internal constructor(private val store: Store) : EventSink {
     // while the check-in drains the injected one, and a per-instance lock let their read-modify-writes interleave
     // (events lost).
     override fun record(type: String, detail: String?) = synchronized(LOCK) {
-        val list = load(KEY).toMutableList()
-        list.add(TelemetryEventDto(type, System.currentTimeMillis(), detail))
-        store.put(KEY to encode(cap(list)))
+        val previous = load(KEY)
+        val added = TelemetryEventDto(type, System.currentTimeMillis(), detail)
+        val events = cap(previous + added)
+        val cached = waiting?.takeIf { it.events === previous }
+        val encoded = when {
+            cached == null -> events.map(::encodeEvent)
+            previous.size < CAP -> cached.encoded + encodeEvent(added)
+            // cap replaces the two oldest entries with a new marker and retains the rest.
+            else -> listOf(encodeEvent(events.first())) + cached.encoded.drop(2) + encodeEvent(added)
+        }
+        // Register apply() before the receiver returns. Android tracks these writes through process teardown.
+        store.put(KEY to snapshot(events, encoded))
     }
 
     // drain/restore/delivered run in the check-in, off the main thread, so they wait for the disk before returning: a
@@ -84,7 +96,7 @@ class EventLog internal constructor(private val store: Store) : EventSink {
         val batch = synchronized(LOCK) {
             val all = cap(load(IN_FLIGHT) + load(KEY))
             all.take(max).also { batch ->
-                store.put(IN_FLIGHT to encodeOrNull(batch), KEY to encodeOrNull(all.drop(max)))
+                store.put(IN_FLIGHT to encodeOrNull(batch), KEY to snapshot(all.drop(max)))
             }
         }
         store.flush()
@@ -94,7 +106,7 @@ class EventLog internal constructor(private val store: Store) : EventSink {
     /** The check-in failed: put the drained [events] back in front of anything recorded since. */
     override fun restore(events: List<TelemetryEventDto>) {
         synchronized(LOCK) {
-            store.put(KEY to encodeOrNull(cap(events + load(KEY))), IN_FLIGHT to null)
+            store.put(KEY to snapshot(cap(events + load(KEY))), IN_FLIGHT to null)
         }
         store.flush()
     }
@@ -107,24 +119,45 @@ class EventLog internal constructor(private val store: Store) : EventSink {
             if (rest.isEmpty()) {
                 store.put(IN_FLIGHT to null)
             } else {
-                store.put(KEY to encode(cap(rest + load(KEY))), IN_FLIGHT to null)
+                store.put(KEY to snapshot(cap(rest + load(KEY))), IN_FLIGHT to null)
             }
         }
         store.flush()
     }
+
+    internal fun count(): Int = synchronized(LOCK) { load(IN_FLIGHT).size + load(KEY).size }
 
     /** Everything kept, in flight included, oldest first; for tests, which must not take a batch away. */
     @VisibleForTesting
     fun buffered(): List<TelemetryEventDto> = synchronized(LOCK) { load(IN_FLIGHT) + load(KEY) }
 
     /** What [key] holds; a value that can't be read becomes one [EventType.EVENTS_DROPPED] marker, not silence. */
-    private fun load(key: String): List<TelemetryEventDto> =
-        decodeOrNull(store.get(key)) ?: listOf(
+    private fun load(key: String): List<TelemetryEventDto> {
+        val raw = store.get(key)
+        if (key == KEY) {
+            waiting = waiting?.takeIf { it.raw == raw }
+            waiting?.let { return it.events }
+        }
+        return decodeOrNull(raw) ?: listOf(
             TelemetryEventDto(EventType.EVENTS_DROPPED, System.currentTimeMillis(), UNREADABLE_DETAIL),
         )
+    }
+
+    /** One bounded cache shared by receivers and DI. The exact stored string guards against clears and imports. */
+    private class Waiting(val raw: String, val events: List<TelemetryEventDto>, val encoded: List<JsonElement>)
+
+    /** Prepare the remaining entries during check-in so the next receiver only serializes its new event. */
+    private fun snapshot(
+        events: List<TelemetryEventDto>,
+        encoded: List<JsonElement> = events.map(::encodeEvent),
+    ): String? {
+        waiting = if (events.isEmpty()) null else Waiting(JsonArray(encoded).toString(), events, encoded)
+        return waiting?.raw
+    }
 
     companion object {
         private val LOCK = Any()
+        private var waiting: Waiting? = null
         /** Buffered events. The key older agents used; kept so an upgrade sends what they buffered. */
         private const val KEY = "events"
         /** Drained for a check-in that has not been confirmed yet. */
@@ -139,6 +172,11 @@ class EventLog internal constructor(private val store: Store) : EventSink {
         /** A stored buffer that couldn't be read; counts as one dropped event. */
         const val UNREADABLE_DETAIL = "Older events dropped: the device couldn't read the ones it kept"
         private val json = Json { ignoreUnknownKeys = true }
+
+        /** Only reuse complete objects produced by the serializer. Never insert an unescaped detail or type. */
+        @OptIn(ExperimentalSerializationApi::class)
+        private fun encodeEvent(event: TelemetryEventDto): JsonElement =
+            JsonUnquotedLiteral(json.encodeToString(TelemetryEventDto.serializer(), event))
 
         /**
          * Keep the most recent [CAP] - 1 events behind one [EventType.EVENTS_DROPPED] marker counting what was dropped

@@ -4,6 +4,7 @@ import com.mdmesh.proto.EventType
 import com.mdmesh.proto.TelemetryEventDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.ConcurrentHashMap
@@ -27,6 +28,41 @@ class EventLogTest {
     @Test fun encodeDecodeRoundTrip() {
         val list = listOf(TelemetryEventDto("boot", 1), TelemetryEventDto("appInstalled", 2, "com.x"))
         assertEquals(list, EventLog.decode(EventLog.encode(list)))
+    }
+
+    @Test fun `receiver cache is shared but cannot resurrect cleared or replaced events`() {
+        val store = FakeStore()
+        val first = EventLog(store)
+        val second = EventLog(store)
+        first.record("boot")
+        val boot = first.buffered().single()
+        second.record("new")
+        assertSame(boot, first.buffered().first())
+        store.values.clear()
+        assertEquals(0, first.count())
+        store.values["events"] = EventLog.encode(events(1..2))
+        second.record("after import")
+        assertEquals(listOf("e", "e", "after import"), first.drain().map { it.type })
+        assertEquals(3, second.count())
+        second.record("next")
+        assertEquals(4, first.count())
+        first.delivered(accepted = 2)
+        assertEquals(listOf("after import", "next"), second.buffered().map { it.type })
+        assertEquals(2, second.count())
+    }
+
+    @Test fun `cached writes retain JSON escaping and marker counts across overflow and restart`() {
+        val store = FakeStore()
+        val log = EventLog(store)
+        val detail = """a"}],{"type":"fake","detail":"b""" + "\n\t\\\u0000"
+        repeat(EventLog.CAP + 3) { log.record("event\"$it", detail) }
+        val stored = EventLog.decode(store.values["events"])
+        assertEquals(log.buffered(), stored)
+        assertEquals(EventLog.CAP, stored.size)
+        assertEquals(4, EventLog.droppedCount(stored.first()))
+        assertTrue(stored.drop(1).all { it.detail == detail })
+        assertEquals(stored, log.drain(EventLog.CAP))
+        assertEquals(stored, EventLog(store).drain(EventLog.CAP))
     }
 
     private fun events(range: IntRange) = range.map { TelemetryEventDto("e", it.toLong()) }

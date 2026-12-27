@@ -2,6 +2,7 @@ package com.mdmesh.core.sync
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +34,7 @@ class SharedPrefsLastCheckIn(context: Context) : LastCheckIn {
     private val prefs = context.applicationContext.getSharedPreferences("mdm_sync", Context.MODE_PRIVATE)
     override var okAtMs: Long?
         get() = prefs.getLong(KEY_OK, -1L).takeIf { it >= 0 }
-        set(v) { prefs.edit().putLong(KEY_OK, v ?: -1L).apply() }
+        set(v) { prefs.edit { putLong(KEY_OK, v ?: -1L) } }
 
     // SharedPreferences notifies listeners on the main thread after apply(); the listener lives while collected.
     override val okAtMsChanges: Flow<Long?> = callbackFlow {

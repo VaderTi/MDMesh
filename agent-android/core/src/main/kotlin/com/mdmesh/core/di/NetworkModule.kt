@@ -95,7 +95,8 @@ object NetworkModule {
         return Retrofit.Builder()
             .baseUrl(BuildConfig.MDM_BASE_URL)
             .callFactory { request ->
-                val transport = if (request.tag(CheckInConnection::class.java) == CheckInConnection.FRESH) fresh else client
+                val connection = request.tag(CheckInConnection::class.java)
+                val transport = if (connection == CheckInConnection.FRESH) fresh else client
                 transport.newCall(request)
             }
             .addConverterFactory(ProtocolJson.json.asConverterFactory(jsonMediaType))

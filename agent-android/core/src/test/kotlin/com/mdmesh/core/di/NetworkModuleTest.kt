@@ -139,7 +139,9 @@ class NetworkModuleTest {
             }
             val sent = List(connectionOrder.size) { checkNotNull(server.takeRequest(1, TimeUnit.SECONDS)) }
             assertEquals(listOf(0, 1, 0, 0, 2), sent.map { it.sequenceNumber })
-            assertTrue(sent.all { it.path == "/rest/public/agent/v1/checkin" && it.getHeader("Authorization") == "Bearer test" })
+            assertTrue(sent.all {
+                it.path == "/rest/public/agent/v1/checkin" && it.getHeader("Authorization") == "Bearer test"
+            })
             assertEquals(1, sent.map { it.body.readUtf8() }.distinct().size)
         }
     }

@@ -26,6 +26,34 @@ class PendingResultsTest {
 
 
     @Test
+    fun `suppressed duplicates skip persistence and counts include unsent and in-flight results`() {
+        val backup = FakeBackup()
+        val pending = PendingResults(backup)
+        pending.addNow(result("a"))
+        pending.add(listOf(result("a", "duplicate")))
+        assertEquals(listOf("write", "flush"), backup.calls)
+        val batch = pending.drain()
+        pending.add(listOf(result("b")))
+        assertEquals(2, pending.count())
+        assertEquals(2, PendingResults(backup).count())
+        pending.delivered(batch)
+        assertEquals(1, pending.count())
+    }
+
+    @Test
+    fun `a replacement after a failed delivery gets its own escaped size`() {
+        val pending = PendingResults()
+        pending.add(listOf(result("a"), result("b")))
+        pending.restore(pending.drain())
+        val big = result("a", "\n".repeat(PendingResults.MAX_DETAIL_CHARS))
+        pending.addNow(big)
+        val batch = pending.drain()
+        assertEquals(listOf(big), batch)
+        pending.delivered(batch)
+        assertEquals(listOf(result("b")), pending.drain())
+    }
+
+    @Test
     fun `results survive a process restart`() {
         val backup = FakeBackup()
         PendingResults(backup).add(listOf(result("a"), result("b")))
@@ -123,6 +151,53 @@ class PendingResultsTest {
         pending.add(listOf(result("a", "handler threw", CommandStatus.FAILED)))
         pending.delivered(batch)
         assertEquals(emptyList<CommandResult>(), pending.drain())
+    }
+
+    @Test
+    fun `only acknowledged IDs leave duplicate protection after partial delivery and retry`() {
+        val pending = PendingResults()
+        pending.addNow(result("a"))
+        pending.addNow(result("b"))
+        val retry = result("b", "duplicate")
+        pending.restore(pending.drain())
+        pending.add(listOf(retry))
+        val batch = pending.drain()
+        assertEquals(listOf(result("a"), result("b")), batch)
+        pending.delivered(batch, accepted = 1)
+        val next = result("a", "new")
+        pending.add(listOf(next, retry))
+        assertEquals(listOf(result("b"), next), pending.drain())
+    }
+
+    @Test
+    fun `acknowledging the old result protects its queued replacement until its own ack`() {
+        val pending = PendingResults()
+        pending.addNow(result("a"))
+        val first = pending.drain()
+        val replacement = result("a", "updated")
+        pending.addNow(replacement)
+        pending.delivered(first)
+        pending.add(listOf(result("a")))
+        val second = pending.drain()
+        assertEquals(listOf(replacement), second)
+        pending.delivered(second)
+        pending.add(listOf(result("a")))
+        assertEquals(listOf(result("a")), pending.drain())
+    }
+
+    @Test
+    fun `many completed commands do not permanently reserve their IDs`() {
+        val pending = PendingResults()
+        val commands = List(2000) { result(it.toString()) }
+        commands.forEach {
+            pending.addNow(it)
+            pending.delivered(pending.drain())
+        }
+        pending.add(commands)
+        val batch = pending.drain()
+        assertEquals(commands.take(PendingResults.MAX_BATCH_RESULTS), batch)
+        pending.delivered(batch)
+        assertEquals(commands.drop(PendingResults.MAX_BATCH_RESULTS), pending.drain())
     }
 
     @Test

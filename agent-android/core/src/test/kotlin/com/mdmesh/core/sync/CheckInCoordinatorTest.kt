@@ -36,6 +36,7 @@ import com.mdmesh.core.config.AppPermissionsSection
 import com.mdmesh.core.install.InstallIntegrityPolicy
 import com.mdmesh.core.install.PendingInstalls
 import com.mdmesh.core.telemetry.TelemetrySource
+import com.mdmesh.core.store.AgentPerformance
 import com.mdmesh.core.net.CheckInConnection
 import com.mdmesh.proto.AgentCheckInResponse
 import com.mdmesh.proto.AgentDeviceStateDto
@@ -77,7 +78,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 @Suppress("LargeClass") // Existing coordinator lifecycle cases share one realistic test fixture.
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class CheckInCoordinatorTest {
+    private suspend inline fun <reified T : Throwable> CheckInCoordinator.expectFailure() {
+        val failure = runCatching { runOnce() }.exceptionOrNull()
+        assertTrue("Expected ${T::class.simpleName}, got $failure", failure is T)
+    }
 
     private class TestHandler : CommandHandler {
         override val type: String = "test.cmd"
@@ -138,6 +144,7 @@ class CheckInCoordinatorTest {
         config: ConfigApplier? = null,
         stateSource: DeviceStateSource = DeviceStateSource { null },
         telemetry: TelemetrySource = TelemetrySource { null },
+        performance: AgentPerformance = AgentPerformance { testScheduler.currentTime },
     ): CheckInCoordinator {
         val eventSink = events ?: object : com.mdmesh.core.telemetry.EventSink {
             override fun record(type: String, detail: String?) {}
@@ -159,6 +166,7 @@ class CheckInCoordinatorTest {
             stateSource = stateSource,
             config = config,
             telemetrySource = telemetry,
+            performance = performance,
             eventSink = eventSink,
             syncStatus = syncStatus,
             installIntegrity = installIntegrity,
@@ -267,7 +275,8 @@ class CheckInCoordinatorTest {
         com.mdmesh.core.telemetry.EventLog(store).record("boot")
         val api = FakeMdmApi().apply { checkInThrows = IOException("network down") }
 
-        runCatching { coordinator(api, PendingResults(), events = com.mdmesh.core.telemetry.EventLog(store)).runOnce() }
+        val events = com.mdmesh.core.telemetry.EventLog(store)
+        coordinator(api, PendingResults(), events = events).expectFailure<IOException>()
         api.checkInThrows = null
         coordinator(api, PendingResults(), events = com.mdmesh.core.telemetry.EventLog(store)).runOnce()
 
@@ -288,7 +297,7 @@ class CheckInCoordinatorTest {
         nowMs = FactoryResetWipeHold.MAX_HOLD_MS
         val api = FakeMdmApi().apply { checkInThrows = IOException("network down") }
 
-        runCatching { coordinator(api, PendingResults(), wipeHold = hold).runOnce() }
+        coordinator(api, PendingResults(), wipeHold = hold).expectFailure<IOException>()
 
         assertEquals(1, expired)
         assertFalse(hold.held)
@@ -405,7 +414,7 @@ class CheckInCoordinatorTest {
             add(listOf(CommandResult(commandId = "old", status = CommandStatus.DONE, completedAt = "t")))
         }
 
-        runCatching { coordinator(api, pending).runOnce() }
+        coordinator(api, pending).expectFailure<IOException>()
 
         // Acks must survive a failed delivery so they retry next cycle.
         assertEquals(1, pending.drain().size)
@@ -535,7 +544,7 @@ class CheckInCoordinatorTest {
             checkInThrows = IOException("network down")
         }
         val coordinator = coordinator(api, PendingResults())
-        val running = launch { runCatching { coordinator.runOnce() } }
+        val running = launch { coordinator.expectFailure<IOException>() }
         testScheduler.advanceUntilIdle()
         val waiter = async { coordinator.runOrHandOff() }
         testScheduler.advanceUntilIdle()
@@ -579,6 +588,94 @@ class CheckInCoordinatorTest {
         coordinator.mutex.unlock()
         assertEquals(CheckInOutcome.RAN, request.await())
         assertEquals(1, api.checkInRequests.size)
+    }
+
+    @Test
+    fun `heartbeat during telemetry shares the request and a command still gets a trailing ack`() = runTest {
+        for (commandReturned in listOf(false, true)) {
+            val api = FakeMdmApi()
+            val gate = GateHandler()
+            if (commandReturned) api.checkInResponse = ResponseEnvelope(
+                status = "OK",
+                data = AgentCheckInResponse(commands = listOf(command("c1").copy(type = "test.gate"))),
+            )
+            val ready = CompletableDeferred<Unit>()
+            val metrics = AgentPerformance { testScheduler.currentTime }
+            val sync = coordinator(api, PendingResults(), gate = gate, performance = metrics,
+                telemetry = TelemetrySource { ready.await(); null })
+            val running = launch { sync.runOnce() }
+            testScheduler.runCurrent()
+            val waiter = async { sync.runOrHandOff() }
+            testScheduler.runCurrent()
+            assertTrue(api.checkInRequests.isEmpty())
+            ready.complete(Unit)
+            testScheduler.runCurrent()
+            if (commandReturned) {
+                api.checkInResponse = ResponseEnvelope(status = "OK", data = AgentCheckInResponse())
+                gate.gate.complete(Unit)
+            }
+            running.join()
+            assertEquals(CheckInOutcome.SERVED, waiter.await())
+            assertEquals(if (commandReturned) 2 else 1, api.checkInRequests.size)
+            if (commandReturned) assertEquals("c1", api.checkInRequests.last().results.single().commandId)
+            val stats = metrics.snapshot()
+            assertEquals(1, stats.coalesced)
+            assertEquals(api.checkInRequests.size, stats.successes)
+            assertTrue(stats.httpMs != null && stats.stateMs != null && stats.telemetryMs != null)
+        }
+    }
+
+    @Test
+    fun `cancellation during collection restores both queues without claiming an HTTP attempt`() = runTest {
+        val api = FakeMdmApi()
+        val metrics = AgentPerformance { testScheduler.currentTime }
+        val pending = PendingResults()
+        pending.add(listOf(CommandResults.done(command("waiting"))))
+        val events = com.mdmesh.core.telemetry.EventLog(FakeEventStore())
+        events.record("boot")
+        val sync = coordinator(api, pending, events = events, performance = metrics,
+            telemetry = TelemetrySource { CompletableDeferred<Unit>().await(); null })
+        val running = launch { sync.runOnce() }
+        testScheduler.runCurrent()
+        val waiter = async { sync.runOrHandOff() }
+        testScheduler.runCurrent()
+        running.cancel()
+        running.join()
+        assertEquals(CheckInOutcome.NOT_SERVED, waiter.await())
+        assertTrue(api.checkInRequests.isEmpty())
+        assertEquals("waiting", pending.drain().single().commandId)
+        assertEquals("boot", events.drain().single().type)
+        assertEquals(0, metrics.snapshot().failures)
+        assertEquals(0, metrics.snapshot().coalesced)
+    }
+
+    @Test
+    fun `enrollment failure is counted even when no request was sent`() = runTest {
+        val api = FakeMdmApi().apply { enrollThrows = IOException("offline") }
+        val metrics = AgentPerformance { 0L }
+        val sync = coordinator(api, PendingResults(), identityId = null, performance = metrics)
+        assertTrue(runCatching { sync.runOnce() }.isFailure)
+        assertEquals(1, metrics.snapshot().failures)
+        assertTrue(api.checkInRequests.isEmpty())
+    }
+
+    @Test
+    fun `network failure after collection counts the attempted check-in and serves the joined heartbeat`() = runTest {
+        val api = FakeMdmApi().apply { checkInThrows = IOException("private address") }
+        val ready = CompletableDeferred<Unit>()
+        val metrics = AgentPerformance { testScheduler.currentTime }
+        val sync = coordinator(api, PendingResults(), performance = metrics,
+            telemetry = TelemetrySource { ready.await(); null })
+        val running = async { runCatching { sync.runOnce() }.exceptionOrNull() }
+        testScheduler.runCurrent()
+        val waiter = async { sync.runOrHandOff() }
+        testScheduler.runCurrent()
+        ready.complete(Unit)
+        assertTrue(running.await() is IOException)
+        assertEquals(CheckInOutcome.SERVED, waiter.await())
+        assertEquals(1, metrics.snapshot().failures)
+        assertEquals("IOException", metrics.snapshot().lastError)
+        assertEquals(0, metrics.snapshot().samples)
     }
 
     @Test
@@ -635,7 +732,7 @@ class CheckInCoordinatorTest {
             enrollResponse = ResponseEnvelope(status = "ERROR", message = "token used")
         }
         val coordinator = coordinator(api, PendingResults(), identityId = null)
-        val running = launch { runCatching { coordinator.runOnce() } }
+        val running = launch { coordinator.expectFailure<EnrollmentException>() }
         testScheduler.advanceUntilIdle()
         val waiter = async { coordinator.runOrHandOff() }
         testScheduler.advanceUntilIdle()
@@ -661,7 +758,7 @@ class CheckInCoordinatorTest {
         val syncStatus = SyncStatus()
         val coordinator = coordinator(api, PendingResults(), syncStatus = syncStatus)
 
-        runCatching { coordinator.runOnce() }
+        coordinator.expectFailure<IOException>()
         assertEquals("network down", syncStatus.lastError.value?.message)
         assertNotNull(syncStatus.lastError.value?.atMillis)
 
@@ -675,7 +772,7 @@ class CheckInCoordinatorTest {
         val api = FakeMdmApi().apply { checkInThrows = IOException("network down") }
         val last = InMemoryLastCheckIn()
         val coordinator = coordinator(api, PendingResults(), syncStatus = SyncStatus(last))
-        runCatching { coordinator.runOnce() }
+        coordinator.expectFailure<IOException>()
         assertNull("a failed check-in is not recorded", last.okAtMs)
         api.checkInThrows = null
         coordinator.runOnce()
@@ -687,10 +784,10 @@ class CheckInCoordinatorTest {
         val last = InMemoryLastCheckIn()
         val api = FakeMdmApi().apply { checkInResponse = ResponseEnvelope(status = "ERROR", message = "nope") }
         val coordinator = coordinator(api, PendingResults(), syncStatus = SyncStatus(last))
-        runCatching { coordinator.runOnce() }
+        coordinator.expectFailure<CheckInException>()
         assertNull("ERROR envelope", last.okAtMs)
         api.checkInResponse = ResponseEnvelope(status = "OK", data = null)
-        runCatching { coordinator.runOnce() }
+        coordinator.expectFailure<CheckInException>()
         assertNull("OK without data", last.okAtMs)
     }
 
@@ -717,7 +814,7 @@ class CheckInCoordinatorTest {
         PendingResults(backup).add(listOf(old))
         val api = FakeMdmApi().apply { checkInThrows = IOException("network down") }
 
-        runCatching { coordinator(api, PendingResults(backup)).runOnce() }
+        coordinator(api, PendingResults(backup)).expectFailure<IOException>()
         assertEquals("kept after a failed check-in", listOf("old"), PendingResults(backup).drain().map { it.commandId })
 
         api.checkInThrows = null
@@ -905,7 +1002,14 @@ class CheckInCoordinatorTest {
 
         assertEquals(2, api.checkInRequests.size)
         assertEquals("down", api.checkInRequests.first().telemetry?.wireGuard?.single()?.state)
+        val firstPerformance = requireNotNull(api.checkInRequests.first().telemetry?.performance)
+        assertEquals(0, firstPerformance.samples)
+        assertNull(firstPerformance.telemetryMs)
         val report = api.checkInRequests.last()
+        val completed = requireNotNull(report.telemetry?.performance)
+        assertEquals(1, completed.samples)
+        assertEquals(1, completed.successes)
+        assertTrue(completed.httpMs != null && completed.telemetryMs != null)
         assertEquals("up", report.telemetry?.wireGuard?.single()?.state)
         assertEquals(listOf("wireguard", "next"), report.results.map { it.commandId })
     }
@@ -1109,7 +1213,7 @@ class CheckInCoordinatorTest {
             api, PendingResults(), syncStatus = syncStatus, tokens = tokens, identity = identity,
             ioDispatcher = Dispatchers.IO,
         )
-        runCatching { coordinator.runOnce() }
+        coordinator.expectFailure<CheckInException>()
         api.checkInResponse = ResponseEnvelope(status = "OK", data = AgentCheckInResponse())
         val announced = async(Dispatchers.Unconfined) { syncStatus.successes.first() }
 
@@ -1210,7 +1314,22 @@ class CheckInCoordinatorTest {
 
     @Test fun `a batch's installs name their packages, and the rest of the batch names none`() {
         val batch = listOf(cmd("1", "app.install", "com.a"), cmd("2", "config.apply"), cmd("3", "app.install"))
-        assertEquals(listOf("com.a"), installPackages(batch))
+        assertEquals(listOf("com.a"), batch.mapNotNull { it.installPackage() })
+    }
+
+    @Test fun `interleaved retries keep each package pending until its last original index`() = runTest {
+        val installs = PendingInstalls()
+        val ran = mutableListOf<String>()
+        val batch = listOf(
+            cmd("1", "app.install", "a"), cmd("2", "config.apply"), cmd("3", "app.install", "b"),
+            cmd("4", "app.install"), cmd("5", "app.install", "a"), cmd("6", "app.install", "b"),
+        )
+        val handlers = listOf(
+            Recorder("config.apply", installs, ran), Recorder("app.install", installs, ran, setOf("a")),
+        )
+        batchCoordinator(batch, installs, handlers).runOnce()
+        assertEquals(listOf("1 [a, b]", "2 [a, b]", "3 [a, b]", "4 [a, b]", "5 [a, b]", "6 [b]"), ran)
+        assertTrue(installs.packages.value.isEmpty())
     }
 
     @Test fun `a batch's installs are on their way from its start until each ends, in the server's order`() = runTest {
@@ -1357,7 +1476,7 @@ class CheckInCoordinatorTest {
             override val type = "app.install"
             override suspend fun handle(command: CommandEnvelope): CommandResult {
                 if (installFails) return CommandResults.failed(command, "apk fetch failed: timeout")
-                val pkg = installPackages(listOf(command)).single()
+                val pkg = requireNotNull(command.installPackage())
                 installed += pkg
                 applier.applyAfterInstall(pkg)
                 return CommandResults.done(command)

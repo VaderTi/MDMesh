@@ -13,6 +13,7 @@ import android.net.Network
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -30,17 +31,20 @@ import com.mdmesh.core.sync.SyncStatus
 import com.mdmesh.core.telemetry.EventLog
 import com.mdmesh.core.transport.TransportManager
 import com.mdmesh.core.transport.WakeSignal
+import com.mdmesh.devicepolicy.bestEffort
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 private const val USERS_WAKE_TIMEOUT_MS = 30_000L
 
 private suspend fun CheckInService.syncOnWake(signal: WakeSignal) {
     if (signal.wakeId == null) return coordinator.runOnce()
-    val started = android.os.SystemClock.elapsedRealtime()
+    val started = SystemClock.elapsedRealtime()
     Log.i("CheckInService", "Users wake ${signal.wakeId} received")
     val lock = runCatching {
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -52,8 +56,8 @@ private suspend fun CheckInService.syncOnWake(signal: WakeSignal) {
     try {
         coordinator.runOnce()
     } finally {
-        runCatching { if (lock?.isHeld == true) lock.release() }
-        val elapsed = android.os.SystemClock.elapsedRealtime() - started
+        bestEffort { if (lock?.isHeld == true) lock.release() }
+        val elapsed = SystemClock.elapsedRealtime() - started
         Log.i("CheckInService", "Users wake ${signal.wakeId} finished in ${elapsed}ms")
     }
 }
@@ -85,21 +89,21 @@ class CheckInService : LifecycleService() {
     @Inject lateinit var dataStores: AgentDataStores
 
     @Volatile private var started = false
-    @Volatile private var interactiveUntil = 0L
+    private val interactiveWindow = ElapsedWindow()
     /** The credentials the wake socket dials with; built in onCreate, before any start reads the identity. */
     private lateinit var wake: CredentialsFollower
-    @Volatile private var fastSyncJob: Job? = null
+    private var fastSyncJob: Job? = null
     // Reachability grace: hold the socket for a window after service start even on idle
     // battery, so a device that just booted / self-updated is instantly commandable — a reboot
     // usually means an operator is acting on it. After the window, adaptive gating resumes.
     // Not when the service is revived after Android stopped it (see StartPlan.of).
-    @Volatile private var graceUntil = 0L
+    private val graceWindow = ElapsedWindow()
 
     @Suppress("DEPRECATION")
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             DeviceEvents.eventFor(intent?.action, isInitialStickyBroadcast)?.let { event ->
-                runCatching { eventLog.record(event) }
+                bestEffort { eventLog.record(event) }
             }
             wake.reevaluate() // also for the initial sticky one: brings the socket up as soon as the service starts
         }
@@ -162,7 +166,7 @@ class CheckInService : LifecycleService() {
             hasCredentials = wake.current != null,
         )
         if (plan.grace) {
-            graceUntil = System.currentTimeMillis() + REACHABILITY_GRACE_MS
+            graceWindow.start(REACHABILITY_GRACE_MS)
             lifecycleScope.launch {
                 delay(REACHABILITY_GRACE_MS + 1_000L)
                 wake.reevaluate() // drop back to adaptive gating once the grace window lapses
@@ -188,28 +192,24 @@ class CheckInService : LifecycleService() {
 
     /** Hold the socket when always-on, screen-on, or charging; otherwise drop it (heartbeat covers idle). */
     private fun socketWanted(): Boolean =
-        powerModeStore.isAlwaysOn() || isInteractive() || isCharging() || System.currentTimeMillis() < graceUntil
+        powerModeStore.isAlwaysOn() || isInteractive() || isCharging() || graceWindow.active()
 
     private suspend fun onWake(signal: WakeSignal) {
         when (signal.kind) {
-            "interactive" -> {
-                interactiveUntil = System.currentTimeMillis() + (signal.ttlSec ?: 120) * 1000L
-                startFastSync()
-            }
+            "interactive" -> startFastSync((signal.ttlSec ?: 120) * 1000L)
             else -> runCatching { syncOnWake(signal) }
                 .onFailure { Log.w(TAG, "wake check-in failed", it) }
         }
         wake.reevaluate() // a device.powerMode command may have just changed the mode
     }
 
-    /** Start the 2.5s fast-sync loop unless one is already running — repeat "interactive"
-     *  signals only extend [interactiveUntil], they must not stack extra loops. */
-    @Synchronized
-    private fun startFastSync() {
-        if (fastSyncJob?.isActive == true) return
+    /** Serialize wake-ups with the lifecycle loop's final deadline check to avoid losing a wake at expiry. */
+    private suspend fun startFastSync(durationMs: Long) = withContext(Dispatchers.Main.immediate) {
+        interactiveWindow.start(durationMs)
+        if (fastSyncJob?.isActive == true) return@withContext
         fastSyncJob = lifecycleScope.launch {
             var consecutiveFailures = 0
-            while (System.currentTimeMillis() < interactiveUntil) {
+            while (interactiveWindow.active()) {
                 runCatching { coordinator.runOnce() }
                     .onSuccess { consecutiveFailures = 0 }
                     .onFailure {
@@ -232,8 +232,8 @@ class CheckInService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(powerReceiver) }
-        runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
+        bestEffort { unregisterReceiver(powerReceiver) }
+        bestEffort { connectivity.unregisterNetworkCallback(networkCallback) }
         transport.stop()
         super.onDestroy()
     }
@@ -269,7 +269,6 @@ class CheckInService : LifecycleService() {
     }
 
     private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
@@ -289,7 +288,7 @@ class CheckInService : LifecycleService() {
          */
         fun start(context: Context, fromHeartbeat: Boolean = false) {
             val intent = Intent(context, CheckInService::class.java).putExtra(EXTRA_FROM_HEARTBEAT, fromHeartbeat)
-            runCatching { ContextCompat.startForegroundService(context, intent) }
+            bestEffort { ContextCompat.startForegroundService(context, intent) }
         }
 
         /** Started by the heartbeat to revive the service: see [StartPlan.of]. */
@@ -320,3 +319,14 @@ internal inline fun foregroundAllowed(start: () -> Unit, onRefused: (Exception) 
         onRefused(e)
         false
     }
+
+/** Service windows include device sleep and are independent of wall-clock corrections. */
+internal class ElapsedWindow(private val now: () -> Long = SystemClock::elapsedRealtime) {
+    @Volatile private var until = 0L
+
+    fun start(durationMs: Long) {
+        until = maxOf(until, now() + durationMs)
+    }
+
+    fun active(): Boolean = now() < until
+}

@@ -7,6 +7,7 @@ import com.mdmesh.proto.CommandStatus
 import com.mdmesh.proto.ProtocolJson
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.builtins.ListSerializer
+import java.util.IdentityHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import javax.inject.Inject
@@ -24,16 +25,18 @@ import javax.inject.Singleton
 @Singleton
 class PendingResults(private val backup: Backup = Backup.None) {
 
-    /** Where the buffer survives process death. [write]s must be applied in order. */
+    /** Each write replaces the whole backup. A newer snapshot can supersede an unstarted one. */
     interface Backup {
         fun read(): String?
         fun write(raw: String?)
+        fun writeSnapshot(encode: () -> String?) = write(encode())
         /** Returns once every earlier [write] is on disk. */
         fun flush() = Unit
 
         object None : Backup {
             override fun read(): String? = null
             override fun write(raw: String?) = Unit
+            override fun writeSnapshot(encode: () -> String?) = Unit
         }
     }
 
@@ -49,8 +52,20 @@ class PendingResults(private val backup: Backup = Backup.None) {
     ) : Backup {
         private val prefs by lazy { context.getSharedPreferences("mdm_pending_results", Context.MODE_PRIVATE) }
         override fun read(): String? = prefs.getString(KEY, null)
-        override fun write(raw: String?) {
+        private var queued: (() -> String?)? = null
+
+        override fun write(raw: String?) = writeSnapshot { raw }
+
+        // At most one snapshot is encoding/committing and one waits. Schedule under the same lock as
+        // replacement so a flush barrier always follows the task that owns the caller's snapshot.
+        @Synchronized
+        override fun writeSnapshot(encode: () -> String?) {
+            val scheduled = queued != null
+            queued = encode
+            if (scheduled) return
             writer.execute {
+                val latest = synchronized(this) { checkNotNull(queued).also { queued = null } }
+                val raw = latest()
                 val saved = prefs.edit().apply { if (raw == null) remove(KEY) else putString(KEY, raw) }.commit()
                 if (!saved) Log.w(TAG, "pending results not saved")
             }
@@ -72,8 +87,10 @@ class PendingResults(private val backup: Backup = Backup.None) {
     private var inFlight: List<CommandResult> = emptyList()
 
     private var loaded = false
-    /** Commands whose result [addNow] saved; [add] drops later ones for them (the server keeps the first). */
+    /** Suppress duplicate dispatcher results only while an [addNow] result awaits acknowledgement. */
     private val savedNow = mutableSetOf<String>()
+    /** Immutable results retain their encoded size across retries, even when priority changes. */
+    private val sizes = IdentityHashMap<CommandResult, Int>()
 
     /** Whatever a dead process left (in flight or not) is due on the next check-in. Read on first use, not at
      *  injection. */
@@ -87,6 +104,12 @@ class PendingResults(private val backup: Backup = Backup.None) {
     }
 
     @Synchronized
+    internal fun count(): Int {
+        load()
+        return inFlight.size + buffer.size
+    }
+
+    @Synchronized
     fun saved(id: String): CommandResult? {
         load()
         return buffer.lastOrNull { it.commandId == id }
@@ -95,9 +118,8 @@ class PendingResults(private val backup: Backup = Backup.None) {
     @Synchronized
     fun add(results: List<CommandResult>) {
         load()
-        if (results.isEmpty()) return
-        buffer.addAll(results.map(::bounded).filterNot { it.commandId in savedNow }) // addNow's result stands
-        persist()
+        val added = results.filterNot { it.commandId in savedNow }.map(::bounded)
+        if (buffer.addAll(added)) persist()
     }
 
     /** Saves [result] to disk before returning, in place of one buffered for its command, for a handler about to end
@@ -106,7 +128,12 @@ class PendingResults(private val backup: Backup = Backup.None) {
         synchronized(this) {
             load()
             val index = buffer.indexOfFirst { it.commandId == result.commandId }
-            if (index < 0) buffer += bounded(result) else buffer[index] = bounded(result)
+            if (index < 0) {
+                buffer += bounded(result)
+            } else {
+                sizes.remove(buffer[index])
+                buffer[index] = bounded(result)
+            }
             savedNow += result.commandId
             persist()
         }
@@ -128,10 +155,11 @@ class PendingResults(private val backup: Backup = Backup.None) {
         if (priority.isNotEmpty()) buffer.sortBy { it.commandId !in priority }
         val batch = mutableListOf<CommandResult>()
         var chars = 0
-        for (result in buffer) {
-            val size = ProtocolJson.json.encodeToString(CommandResult.serializer(), result).length
-            val full = batch.size >= MAX_BATCH_RESULTS || (batch.isNotEmpty() && chars + size > MAX_BATCH_CHARS)
-            if (full) break
+        for (result in buffer.subList(0, minOf(MAX_BATCH_RESULTS, buffer.size))) {
+            val size = sizes.getOrPut(result) {
+                ProtocolJson.json.encodeToString(CommandResult.serializer(), result).length
+            }
+            if (batch.isNotEmpty() && chars + size > MAX_BATCH_CHARS) break
             batch += result
             chars += size
         }
@@ -152,14 +180,17 @@ class PendingResults(private val backup: Backup = Backup.None) {
         if (batch.isEmpty()) return
         check(inFlight === batch) { "Acknowledgement for a different request" }
         val rest = if (accepted == null) emptyList() else batch.drop(accepted.coerceAtLeast(0))
+        repeat(batch.size - rest.size) { sizes.remove(batch[it]) }
         inFlight = emptyList()
         buffer.addAll(0, rest)
+        // A newer addNow for an acknowledged ID can already be waiting in the buffer.
+        if (savedNow.isNotEmpty()) savedNow.retainAll(buffer.mapTo(hashSetOf()) { it.commandId })
         persist()
     }
 
     private fun persist() {
         val all = inFlight + buffer
-        backup.write(if (all.isEmpty()) null else ProtocolJson.json.encodeToString(SERIALIZER, all))
+        backup.writeSnapshot { if (all.isEmpty()) null else ProtocolJson.json.encodeToString(SERIALIZER, all) }
     }
 
     companion object {

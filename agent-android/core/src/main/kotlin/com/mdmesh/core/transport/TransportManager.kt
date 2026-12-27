@@ -1,5 +1,8 @@
 package com.mdmesh.core.transport
 
+import com.mdmesh.core.store.AgentPerformance
+import com.mdmesh.devicepolicy.bestEffort
+
 import android.os.SystemClock
 import android.util.Log
 import com.mdmesh.core.config.ServerConfigStore
@@ -44,6 +47,7 @@ class TransportManager internal constructor(
     private val env: Env,
     /** Emits when a check-in reached the server: proof it is up, so a pending backoff is cut short. */
     serverReachable: Flow<Unit> = emptyFlow(),
+    private val performance: AgentPerformance? = null,
 ) {
     /** The clock, randomness and log the channel uses: real ones in production, controlled ones in tests. */
     internal class Env(
@@ -63,6 +67,7 @@ class TransportManager internal constructor(
         serverConfig: ServerConfigStore,
         @AgentScope scope: CoroutineScope,
         syncStatus: SyncStatus,
+        performance: AgentPerformance,
     ) : this(
         // Keepalive ping kept just under typical proxy idle timeouts (~100s) to hold the socket open
         // with the fewest radio wakeups. (When idle on battery in adaptive mode the socket is dropped
@@ -72,6 +77,7 @@ class TransportManager internal constructor(
         scope = scope,
         env = Env(clock = SystemClock::elapsedRealtime, log = { Log.i(TAG, it) }),
         serverReachable = syncStatus.successes,
+        performance = performance,
     )
 
     init {
@@ -117,6 +123,7 @@ class TransportManager internal constructor(
         this.secret = secret
         this.onWake = onWake
         if (changed) {
+            openedBefore = false
             failures = 0
             if (state != State.Stopped) {
                 log("credentials changed, reconnecting")
@@ -182,10 +189,14 @@ class TransportManager internal constructor(
         if (state === connecting) connecting.socket = socket else socket.cancel() // already failed meanwhile
     }
 
+    private var openedBefore = false
+
     @Synchronized
     private fun opened(gen: Int, socket: WebSocket) {
         val s = state
         if (s !is State.Connecting || s.gen != gen) return socket.cancel() // superseded
+        if (openedBefore) performance?.count(AgentPerformance.Counter.RECONNECT)
+        openedBefore = true
         moveTo(State.Connected(gen, socket, clock()), gen)
     }
 
@@ -197,7 +208,7 @@ class TransportManager internal constructor(
         val cb = onWake
         if (signal != null && cb != null) {
             // HTTP check-in is still the sole way to claim a command.
-            signal.receipt()?.let { runCatching { socket.send(it) } }
+            signal.receipt()?.let { bestEffort { socket.send(it) } }
             scope.launch {
                 runCatching { cb(signal) }
                     .onFailure { Log.w(TAG, "wake handler failed", it) }

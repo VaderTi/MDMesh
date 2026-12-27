@@ -21,6 +21,7 @@ import org.junit.rules.TemporaryFolder
 import com.mdmesh.core.install.DownloadCache
 import java.io.IOException
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class HeartbeatTest {
 
     @get:Rule val cacheDir = TemporaryFolder()

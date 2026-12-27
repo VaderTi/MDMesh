@@ -76,6 +76,7 @@ class TransportManagerTest {
     private val logs = mutableListOf<String>()
     private var baseUrl: () -> String = { "https://mdm.example" }
     private val checkInSucceeded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val metrics = com.mdmesh.core.store.AgentPerformance { 0L }
     private val transport = TransportManager(
         sockets = sockets,
         baseUrl = { baseUrl() },
@@ -86,11 +87,28 @@ class TransportManagerTest {
             log = { logs += it },
         ),
         serverReachable = checkInSucceeded,
+        performance = metrics,
     )
 
     private fun advance(ms: Long) { scope.advanceTimeBy(ms); scope.runCurrent() }
 
     private fun start() = transport.start("dev-1", "sek") { wakes += it }
+
+    @Test
+    fun `reconnect metrics ignore first opens and late callbacks`() {
+        start()
+        val first = sockets.opened.single()
+        first.open()
+        first.fail()
+        advance(lastRetryMs())
+        first.open()
+        assertEquals(0, metrics.snapshot().reconnects)
+        sockets.opened.last().open()
+        assertEquals(1, metrics.snapshot().reconnects)
+        transport.start("other", "secret") {}
+        sockets.opened.last().open()
+        assertEquals(1, metrics.snapshot().reconnects)
+    }
 
     @Test
     fun `a dropped socket reconnects after the backoff`() {
