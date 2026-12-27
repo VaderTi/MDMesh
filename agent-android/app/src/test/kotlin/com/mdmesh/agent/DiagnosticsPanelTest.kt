@@ -5,11 +5,13 @@ import android.content.ClipboardManager
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageButton
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import com.mdmesh.core.store.DiagnosticConfiguration
 import com.mdmesh.core.store.DiagnosticOperation
 import com.mdmesh.core.store.DiagnosticsSnapshot
+import com.mdmesh.core.store.PerformanceSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,6 +24,44 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35], application = Application::class)
 class DiagnosticsPanelTest {
+    @Test fun `performance is transient and available only after approval`() = withPanel { activity, panel ->
+        val card = activity.findViewById<View>(R.id.diagnostics_performance_card)
+        val rows = activity.findViewById<ViewGroup>(R.id.diagnostics_performance_rows)
+        fun detail(index: Int) = rows.getChildAt(index).findViewById<TextView>(R.id.diagnostics_entry_detail)
+        val empty = DiagnosticsSnapshot(null, null, emptyMap(), emptyList(), reportedStale = false)
+        val metrics = PerformanceSnapshot(
+            samples = 12, lastMs = 101, averageMs = 123, p95Ms = 145, stateMs = 11, telemetryMs = 22,
+            locationMs = null, vpnMs = 0, httpMs = 68, successes = 18, failures = 1, coalesced = 3,
+            reconnects = 4, vpnRestores = 2, lastError = "IOException", pssBytes = 8192,
+            apkBytes = null, results = 9, events = 15,
+        )
+        panel.starting()
+        panel.showCode("TEST-123", 60)
+        assertEquals(View.GONE, card.visibility)
+        assertEquals(0, rows.childCount)
+        panel.showSnapshot(empty.copy(performance = metrics))
+        assertEquals(View.VISIBLE, card.visibility)
+        assertEquals(4, rows.childCount)
+        assertFalse(detail(0).isSaveEnabled)
+        assertEquals("Latest: 101 ms · Average: 123 ms · P95: 145 ms", detail(0).text.toString())
+        assertTrue("Location: —" in detail(1).text)
+        assertTrue("VPN: 0 ms" in detail(1).text)
+        assertTrue("IOException" in detail(1).text)
+        assertEquals(activity.getString(R.string.diagnostics_performance_counts, 18, 1, 3, 4, 2), detail(2).text)
+        assertTrue("Temporary APKs: —" in detail(3).text)
+        assertTrue("Pending results: 9 · Events: 15" in detail(3).text)
+        panel.clear(expired = true)
+        assertEquals(View.GONE, card.visibility)
+        assertEquals(0, rows.childCount)
+
+        panel.showSnapshot(empty.copy(performance = PerformanceSnapshot()))
+        assertFalse("IOException" in detail(1).text)
+        panel.clear(expired = false)
+        assertEquals(0, rows.childCount)
+        panel.showSnapshot(empty)
+        assertEquals(View.GONE, card.visibility)
+    }
+
     @Test fun `access card shows the code only while waiting and lets the user retry`() = withPanel { activity, panel ->
         val request = activity.findViewById<Button>(R.id.diagnostics_request)
         val code = activity.findViewById<TextView>(R.id.diagnostics_code)
@@ -57,7 +97,11 @@ class DiagnosticsPanelTest {
         assertTrue(commands.isSelected)
         assertEquals(View.GONE, config.visibility)
         assertEquals(2, history.childCount)
-        history.getChildAt(1).findViewById<View>(R.id.diagnostics_entry_copy).performClick()
+        val close = activity.findViewById<ImageButton>(R.id.diagnostics_close)
+        val copy = history.getChildAt(1).findViewById<ImageButton>(R.id.diagnostics_entry_copy)
+        assertEquals(activity.getColor(R.color.mdm_ink), close.imageTintList?.defaultColor)
+        assertEquals(activity.getColor(R.color.mdm_control_border), copy.imageTintList?.defaultColor)
+        copy.performClick()
         val clipboard = activity.getSystemService(ClipboardManager::class.java)
         assertEquals("41", clipboard.primaryClip!!.getItemAt(0).text.toString())
 

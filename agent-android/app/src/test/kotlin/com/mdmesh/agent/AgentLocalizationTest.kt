@@ -26,6 +26,39 @@ class AgentLocalizationTest {
         assertEquals("Exit kiosk", resources("fr").getString(R.string.kiosk_exit_button))
     }
 
+    @Test
+    @Config(sdk = [28, 35])
+    fun diagnosticsUseTheDeviceLanguageAndFormatArguments() {
+        val english = resources("en")
+        for (language in listOf("ru", "uk")) {
+            val res = resources(language)
+            val value = res.getString(R.string.diagnostics_target_user, 37)
+            assertTrue(value.contains("37"))
+            assertTrue(value != english.getString(R.string.diagnostics_target_user, 37))
+            val configuration = res.getString(R.string.diagnostics_id_time, "123", "rev-2", "07:15")
+            assertTrue(listOf("123", "rev-2", "07:15").all { it in configuration })
+        }
+        assertTrue(resources("uk").getString(R.string.diagnostics_title).contains("Діагностика"))
+        assertTrue(resources("ru").getString(R.string.diagnostics_title).contains("Диагностика"))
+    }
+
+    @Test
+    @Config(sdk = [28, 35])
+    fun diagnosticsUseTheCorrectTimeUnit() {
+        val endings = mapOf(
+            "en" to listOf("second", "seconds", "seconds"),
+            "ru" to listOf("секунда", "секунды", "секунд"),
+            "uk" to listOf("секунду", "секунди", "секунд"),
+        )
+        for ((language, units) in endings) {
+            val res = resources(language)
+            for ((count, unit) in listOf(1, 2, 5).zip(units)) {
+                val message = res.getQuantityString(R.plurals.diagnostics_waiting, count, count)
+                assertTrue(message, message.endsWith("$count $unit."))
+            }
+        }
+    }
+
     @Test fun pinErrorsHavePluralForms() {
         for (language in listOf("ru", "uk")) {
             val res = resources(language)

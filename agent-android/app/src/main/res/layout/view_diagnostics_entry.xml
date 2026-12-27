@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -23,7 +24,7 @@
             android:saveEnabled="false"
             android:textAppearance="@style/TextAppearance.MdmAgent.TitleMedium" />
 
-        <ImageButton
+        <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/diagnostics_entry_copy"
             android:layout_width="@dimen/mdm_touch_target"
             android:layout_height="@dimen/mdm_touch_target"
@@ -34,7 +35,7 @@
             android:saveEnabled="false"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_v2_copy"
-            android:tint="@color/mdm_control_border"
+            app:tint="@color/mdm_control_border"
             android:visibility="gone" />
     </LinearLayout>
 

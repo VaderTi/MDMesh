@@ -53,7 +53,6 @@
     <string name="bootstrap_users_step_title">Set up additional users</string>
     <string name="bootstrap_users_title">Total additional users, up to 31 (excluding device owner)</string>
     <string name="bootstrap_users_device_limit">If the device user limit prevents the requested number, the agent will create as many as Android allows. Other errors, such as insufficient storage, may stop setup earlier.</string>
-    <string name="bootstrap_users_checking">Checking existing users…</string>
     <string name="bootstrap_users_unavailable">Existing users are available after setting Device Owner (Android 9 or later).</string>
     <string name="bootstrap_users_count">Existing additional users (including guest): %1$d. To create: %2$d.</string>
     <string name="users_setup_title">Additional users</string>
@@ -64,8 +63,7 @@
     <string name="users_setup_done">User setup is complete.</string>
     <string name="users_setup_complete">User setup is complete. Additional users: %1$d.</string>
     <string name="users_setup_progress">Additional users: %1$d of %2$d.</string>
-    <string name="users_setup_failed">Android could not create a user. Current: %1$d; requested: %2$d. Check the device limit and retry.</string>
-    <string name="users_setup_partial">Created during setup: %1$d. Total additional users: %2$d of %3$d requested. %4$s</string>
+    <string name="users_setup_partial">Created during setup: %1$d. Additional users: %2$d of %3$d. %4$s</string>
     <string name="users_setup_reason_max_users">Android reports that the user limit has been reached.</string>
     <string name="users_setup_reason_low_storage">Android reports insufficient storage.</string>
     <string name="users_setup_reason_unknown">Android could not create another user.</string>
@@ -77,9 +75,6 @@
     <string name="bootstrap_instructions">Scan an enrollment QR code or provide the settings through ADB. Check the server address before continuing.</string>
     <string name="bootstrap_scan">Scan enrollment QR code</string>
     <string name="bootstrap_invalid_qr">The QR code does not contain valid enrollment settings.</string>
-    <string name="bootstrap_server_label">Server URL</string>
-    <string name="bootstrap_token_label">Enrollment token</string>
-    <string name="bootstrap_show_token">Show enrollment token</string>
     <string name="bootstrap_connect">Save and enroll</string>
     <string name="bootstrap_owner_required">Set MDMesh as Device Owner first, then open this screen again.</string>
     <string name="bootstrap_invalid_server">Enter a valid HTTPS server address.</string>
@@ -92,7 +87,6 @@
     <string name="bootstrap_network_retry">Try again</string>
     <string name="bootstrap_network_settings">Open network settings</string>
     <string name="bootstrap_network_settings_unavailable">Cannot open network settings. Open Wi-Fi or mobile network settings manually, then return and try again.</string>
-    <string name="bootstrap_saved">Configuration saved. Enrollment has started.</string>
     <string name="bootstrap_save_failed">Could not save the enrollment configuration. Try again.</string>
     <string name="bootstrap_already_configured">This device is already configured. Enrollment settings are locked.</string>
     <string name="kiosk_return_failed_title">Couldn\'t return to the kiosk</string>
@@ -150,7 +144,10 @@
     <string name="bootstrap_wifi_use_current">Use current connection</string>
     <string name="users_setup_token_rejected">Enrollment did not finish. Scan a new MDMesh enrollment QR code to try again.</string>
     <string name="diagnostics_starting">Requesting approval…</string>
-    <string name="diagnostics_waiting">Show this code to an administrator and wait for approval. Expires in %1$d seconds.</string>
+    <plurals name="diagnostics_waiting">
+        <item quantity="one">Show this code to an administrator and wait for approval. Expires in %1$d second.</item>
+        <item quantity="other">Show this code to an administrator and wait for approval. Expires in %1$d seconds.</item>
+    </plurals>
     <string name="diagnostics_expired">The approval request or diagnostics session expired.</string>
     <string name="diagnostics_failed">Could not open diagnostics.</string>
     <string name="diagnostics_granted">Approval granted. Showing local read-only data.</string>
@@ -179,8 +176,6 @@
     <string name="diagnostics_too_long">The server returned an invalid approval duration.</string>
     <string name="diagnostics_loading_failed">Could not load local diagnostics.</string>
     <string name="diagnostics_id_time">Configuration ID %1$s | revision %2$s | recorded %3$s</string>
-    <string name="diagnostics_delivered_label">Delivered</string>
-    <string name="diagnostics_applied_label">Applied</string>
     <string name="diagnostics_received_label">Phone received</string>
     <string name="diagnostics_target_user">Target user %1$d</string>
     <string name="diagnostics_server_received">server received result</string>
@@ -211,7 +206,6 @@
     <string name="diagnostics_key_unsupported">Unsupported</string>
     <string name="diagnostics_key_waitingforinstall">Waiting for install</string>
     <string name="diagnostics_key_deferred">Deferred</string>
-    <string name="diagnostics_key_other_count">Other</string>
     <string name="diagnostics_kind_command">Command</string>
     <string name="diagnostics_kind_boot">Boot apply</string>
     <string name="diagnostics_kind_after_install">After-install apply</string>
@@ -255,4 +249,16 @@
     <string name="wireguard_error_conflict">Another VPN or managed profile prevents this change.</string>
     <string name="wireguard_error_checkin">The management server was unreachable through the tunnel. The previous VPN state was restored.</string>
     <string name="wireguard_error">Could not change the WireGuard connection.</string>
+    <string name="diagnostics_performance_missing" translatable="false">—</string>
+    <string name="diagnostics_performance_title">Performance</string>
+    <string name="diagnostics_performance_ms">%1$d ms</string>
+    <string name="diagnostics_performance_samples">Successful check-ins sampled: %1$d</string>
+    <string name="diagnostics_performance_times">Latest: %1$s · Average: %2$s · P95: %3$s</string>
+    <string name="diagnostics_performance_stages">Latest timings</string>
+    <string name="diagnostics_performance_breakdown">Device state: %1$s · Telemetry: %2$s\nLocation: %3$s · VPN: %4$s · HTTP: %5$s</string>
+    <string name="diagnostics_performance_period">Since startup (up to 24 hours)</string>
+    <string name="diagnostics_performance_counts">Successful check-ins: %1$d · Failed: %2$d\nCoalesced requests: %3$d\nReconnects: %4$d · VPN recoveries: %5$d</string>
+    <string name="diagnostics_performance_error">Last error: %1$s</string>
+    <string name="diagnostics_performance_resources">Resources and queues</string>
+    <string name="diagnostics_performance_usage">Memory (PSS): %1$s · Temporary APKs: %2$s\nPending results: %3$s · Events: %4$s</string>
 </resources>
