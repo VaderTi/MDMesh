@@ -372,10 +372,12 @@ public class AgentDeviceAccessTest {
         lp.setAccessible(true);
         lp.set(resource, new com.hmdm.persistence.DeviceLocationPolicyDAO(null) {
             @Override public com.hmdm.persistence.domain.DeviceLocationPolicy get(String number) { return locationOverrides.get(number); }
-            @Override public void save(String number, String services, String reporting, Integer intervalMinutes, String actor) {
+            @Override public void save(String number, String services, String reporting, Integer intervalMinutes,
+                                       Integer telemetryIntervalMinutes, String actor) {
                 locationSaves.add(number + ":" + services + ":" + reporting + ":" + actor);
                 com.hmdm.persistence.domain.DeviceLocationPolicy p = new com.hmdm.persistence.domain.DeviceLocationPolicy();
-                p.setServices(services); p.setReporting(reporting); p.setIntervalMinutes(intervalMinutes); locationOverrides.put(number, p);
+                p.setServices(services); p.setReporting(reporting); p.setIntervalMinutes(intervalMinutes);
+                p.setTelemetryIntervalMinutes(telemetryIntervalMinutes); locationOverrides.put(number, p);
             }
         });
         rollouts = construct(RolloutResource.class, deps);
@@ -516,6 +518,11 @@ public class AgentDeviceAccessTest {
         req.services = "inherit";
         req.reporting = "inherit";
         req.setIntervalMinutes(30);
+        req.setTelemetryIntervalMinutes(0);
+        assertEquals("error.telemetryPolicy.intervalInvalid", resource.putLocationPolicy(VISIBLE, req).getMessage());
+        req.setTelemetryIntervalMinutes(1441);
+        assertEquals("error.telemetryPolicy.intervalInvalid", resource.putLocationPolicy(VISIBLE, req).getMessage());
+        req.setTelemetryIntervalMinutes(1440);
         assertEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(VISIBLE, req).getStatus());
         assertEquals(Integer.valueOf(30), locationOverrides.get(VISIBLE).getIntervalMinutes());
 
@@ -524,9 +531,12 @@ public class AgentDeviceAccessTest {
         legacy.reporting = "inherit";
         assertEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(VISIBLE, legacy).getStatus());
         assertEquals(Integer.valueOf(30), locationOverrides.get(VISIBLE).getIntervalMinutes());
+        assertEquals(Integer.valueOf(1440), locationOverrides.get(VISIBLE).getTelemetryIntervalMinutes());
         legacy.setIntervalMinutes(null);
+        legacy.setTelemetryIntervalMinutes(null);
         assertEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(VISIBLE, legacy).getStatus());
         assertNull(locationOverrides.get(VISIBLE).getIntervalMinutes());
+        assertNull(locationOverrides.get(VISIBLE).getTelemetryIntervalMinutes());
     }
 
     @Test

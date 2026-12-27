@@ -287,12 +287,14 @@ public class DeviceAppPermissionsPgTest {
         enabled.reporting = "active";
         assertNotEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(a, enabled).getStatus());
         enabled.confirmTracking = true;
+        enabled.setTelemetryIntervalMinutes(30);
         assertEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(a, enabled).getStatus());
 
         com.hmdm.persistence.domain.DeviceLocationPolicy saved = DB.get(UnsecureDAO.class).getDeviceLocationPolicy(
                 DB.get(DeviceDAO.class).getAccessibleDeviceByNumber(a).getId());
         assertNotNull(saved);
         assertEquals("on", saved.getServices());
+        assertEquals(Integer.valueOf(30), saved.getTelemetryIntervalMinutes());
         assertEquals("active", saved.getReporting());
         assertEquals("active", document(a).getLocation().getMode());
         assertEquals("off", document(b).getLocation().getMode());
@@ -301,10 +303,12 @@ public class DeviceAppPermissionsPgTest {
 
         AgentAdminResource.LocationPolicyRequest inherited = new AgentAdminResource.LocationPolicyRequest();
         inherited.services = "inherit";
+        inherited.setTelemetryIntervalMinutes(null);
         inherited.reporting = "inherit";
         assertEquals(Response.ResponseStatus.OK, resource.putLocationPolicy(a, inherited).getStatus());
         saved = DB.get(UnsecureDAO.class).getDeviceLocationPolicy(DB.get(DeviceDAO.class).getAccessibleDeviceByNumber(a).getId());
         assertEquals("inherit", saved.getServices());
+        assertNull(saved.getTelemetryIntervalMinutes());
         assertEquals("inherit", saved.getReporting());
         assertEquals("off", document(a).getLocation().getMode());
         assertEquals("off", document(b).getLocation().getMode());

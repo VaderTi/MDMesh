@@ -5,6 +5,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hmdm.persistence.AgentCommandDAO;
 import com.hmdm.persistence.domain.AgentCommand;
 import com.hmdm.testsupport.LogCapture;
+import com.hmdm.rest.AgentWakeEndpoint;
+import com.hmdm.rest.json.Response;
+import com.hmdm.rest.json.agent.AgentCheckInRequest;
+import com.hmdm.rest.json.agent.AgentCheckInResponse;
+import com.hmdm.rest.resource.AgentResource;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.Map;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -77,7 +87,172 @@ public class AgentWakeHubTest {
             assertEquals(Collections.nCopies(pending ? 3 : 1, sent.get(0)), sent);
         }
     }
-    private boolean closed;
+    @Test
+    public void negotiatedPullRequiresCurrentSocketAndBoundDeviceAndHonoursAddressPolicy() throws IOException {
+        Session socket = session();
+        JsonNode vector = vector().get("exchange");
+        String pull = vector.get("pull").toString();
+        com.hmdm.rest.resource.AgentResource resource = new com.hmdm.rest.resource.AgentResource() {
+            @Override public com.hmdm.rest.json.Response socketCheckin(String number, String secret,
+                    com.hmdm.rest.json.agent.AgentCheckInRequest request) {
+                assertEquals(DEVICE, number);
+                assertEquals(DEVICE, request.getDeviceId());
+                assertEquals("secret", secret);
+                return com.hmdm.rest.json.Response.OK(vector.path("reply").path("response").path("data"));
+            }
+        };
+        AgentWakeHub hub = new AgentWakeHub(dao(false), () -> resource, "127.0.0.1");
+        hub.register(DEVICE, socket);
+        assertFalse(hub.supportsExchange());
+        assertEquals(null, hub.exchange(DEVICE, socket, "secret", pull));
+        hub = new AgentWakeHub(dao(false), () -> resource, "");
+        hub.register(DEVICE, socket);
+        assertEquals(null, hub.exchange(DEVICE, session(), "secret", pull));
+        assertEquals(null, hub.exchange(DEVICE, socket, "secret", pull.replace(DEVICE, "dev-2")));
+        assertEquals(null, hub.exchange(DEVICE, socket, "secret", pull.replace("true", "false")));
+        JsonNode reply = new ObjectMapper().readTree(hub.exchange(DEVICE, socket, "secret", pull));
+        assertEquals(vector.path("reply").path("sync"), reply.path("sync"));
+        assertEquals(vector.path("reply").path("response").path("data"), reply.path("response").path("data"));
+        assertEquals("OK", reply.path("response").path("status").asText());
+    }
+
+    @Test
+    public void progressCanOnlyUseTheBoundDevicesProgressEndpoint() throws IOException {
+        AgentResource resource = new AgentResource() {
+            @Override public Response configProgress(String authorization, AgentCheckInRequest request) {
+                assertEquals("Bearer secret", authorization);
+                assertEquals(DEVICE, request.getDeviceId());
+                assertEquals("9-1", request.getResults().get(0).getCommandId());
+                return Response.OK();
+            }
+            @Override public Response socketCheckin(String number, String secret, AgentCheckInRequest request) {
+                throw new AssertionError("progress claimed work");
+            }
+        };
+        AgentWakeHub hub = new AgentWakeHub(dao(false), () -> resource, "");
+        Session socket = session();
+        hub.register(DEVICE, socket);
+        String progress = vector().path("exchange").path("progress").toString();
+        assertEquals(null, hub.exchange(DEVICE, socket, "secret", progress.replace(DEVICE, "someone")));
+        JsonNode reply = new ObjectMapper().readTree(hub.exchange(DEVICE, socket, "secret", progress));
+        assertEquals("OK", reply.path("response").path("status").asText());
+    }
+
+    /** Exercise the real frame codec and session registry. Database calls and network IO are test doubles. */
+    @Test
+    public void fleetReconnectAndReceiptsStayBoundToEachSession() throws Exception {
+        JsonNode vector = vector().get("exchange");
+        String receipt = vector.get("receipt").asText();
+        String pull = vector.get("pull").toString();
+        String progress = vector.get("progress").toString();
+        Map<String, List<String>> confirmed = new ConcurrentHashMap<>();
+        AgentCommandDAO dao = new AgentCommandDAO(null, null, null, null) {
+            @Override public boolean hasPendingOrUnconfirmed(String number) { return false; }
+            @Override public void confirmSocket(String number, List<String> ids) {
+                assertEquals(null, confirmed.put(number, ids));
+            }
+        };
+        AgentResource resource = new AgentResource() {
+            @Override public Response configProgress(String authorization, AgentCheckInRequest request) {
+                return Response.OK();
+            }
+            @Override public Response socketCheckin(String number, String secret, AgentCheckInRequest request) {
+                assertEquals(number, request.getDeviceId());
+                com.hmdm.rest.json.agent.AgentCommand cmd = new com.hmdm.rest.json.agent.AgentCommand();
+                cmd.setType("device.lock");
+                cmd.setCommandId(number + "-1");
+                AgentCheckInResponse data = new AgentCheckInResponse(Collections.singletonList(cmd));
+                data.setSocketDelivery(true);
+                return Response.OK(data);
+            }
+        };
+        AgentWakeHub hub = new AgentWakeHub(dao, () -> resource, "") {
+            @Override public boolean validate(String number, String secret) { return number.equals(secret); }
+        };
+        ExecutorService workers = Executors.newFixedThreadPool(16);
+        try {
+            List<Future<?>> tasks = new ArrayList<>();
+            for (int i = 1; i <= 1000; i++) {
+                String number = Integer.toString(i);
+                Session socket = session();
+                hub.register(number, socket);
+                tasks.add(workers.submit(() -> {
+                    String text = pull.replace(DEVICE, number);
+                    assertTrue(hub.exchange(number, socket, number, text).contains(number + "-1"));
+                    assertTrue(hub.exchange(number, socket, number, progress.replace(DEVICE, number)).contains("OK"));
+                    hub.received(number, socket, "bad", receipt);
+                    hub.received(number, socket, number, "received:999");
+                    assertFalse(confirmed.containsKey(number));
+                    hub.received(number, socket, number, receipt);
+                    hub.received(number, socket, number, receipt);
+                    assertEquals(Collections.singletonList(number + "-1"), confirmed.get(number));
+                    Session next = session();
+                    hub.register(number, next);
+                    assertFalse(socket.isOpen());
+                    hub.unregister(number, socket);
+                    assertTrue(hub.isOnline(number));
+                    assertEquals(null, hub.exchange(number, socket, number, text));
+                }));
+            }
+            for (Future<?> task : tasks) task.get();
+            assertEquals(1000, confirmed.size());
+        } finally {
+            workers.shutdownNow();
+            hub.stop();
+        }
+    }
+
+    private final List<javax.websocket.SendHandler> writes = new ArrayList<>();
+    private boolean slow;
+
+    @Test
+    public void repeatedHintsKeepOneFollowUpAndDoNotCrowdOutTheReply() throws IOException {
+        slow = true;
+        AgentWakeHub hub = new AgentWakeHub(dao(false));
+        Session socket = session();
+        hub.register(DEVICE, socket);
+        for (int i = 0; i < 1000; i++) hub.wake(DEVICE, "commands");
+        hub.send(socket, DEVICE, "reply");
+        assertTrue(socket.isOpen());
+        assertEquals(1, sent.size());
+        while (!writes.isEmpty()) writes.remove(0).onResult(new javax.websocket.SendResult());
+        assertEquals(java.util.Arrays.asList(frame("commands"), frame("commands"), "reply"), sent);
+    }
+
+    @Test
+    public void failedChannelCannotDisplaceLiveSessionAndCallbackErrorsForceReconnect() throws IOException {
+        AgentWakeHub hub = new AgentWakeHub(dao(false));
+        Session live = session();
+        hub.register(DEVICE, live);
+        Session failed = session();
+        failed.close();
+        hub.register(DEVICE, failed);
+        assertTrue(hub.isOnline(DEVICE));
+        new AgentWakeEndpoint().onError(live, DEVICE, new IllegalStateException("callback failure"));
+        assertFalse(live.isOpen());
+        assertFalse(hub.isOnline(DEVICE));
+    }
+
+    @Test
+    public void simultaneousWritesWaitForCompletionAndSlowSocketsAreBounded() {
+        slow = true;
+        AgentWakeHub hub = new AgentWakeHub(dao(false));
+        Session socket = session();
+        hub.register(DEVICE, socket);
+        hub.send(socket, DEVICE, "hello");
+        hub.wake(DEVICE, "commands");
+        hub.send(socket, DEVICE, "reply");
+        assertEquals(Collections.singletonList("hello"), sent);
+        writes.remove(0).onResult(new javax.websocket.SendResult());
+        assertEquals(2, sent.size());
+        writes.remove(0).onResult(new javax.websocket.SendResult());
+        assertEquals("reply", sent.get(2));
+        for (int i = 0; i < 16; i++) hub.send(socket, DEVICE, "queued");
+        assertFalse(socket.isOpen());
+        writes.remove(0).onResult(new javax.websocket.SendResult());
+        assertEquals(3, sent.size());
+    }
+
     private LogCapture log;
 
     @Before
@@ -92,11 +267,16 @@ public class AgentWakeHubTest {
 
     /** An open session that records what is sent on it and whether it was closed. */
     private Session session() {
+        java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.Map<String, Object> properties = new java.util.HashMap<>();
         RemoteEndpoint.Async async = (RemoteEndpoint.Async) Proxy.newProxyInstance(
                 getClass().getClassLoader(), new Class<?>[]{RemoteEndpoint.Async.class},
                 (proxy, method, args) -> {
                     if ("sendText".equals(method.getName())) {
                         sent.add((String) args[0]);
+                        javax.websocket.SendHandler callback = (javax.websocket.SendHandler) args[1];
+                        if (slow) writes.add(callback);
+                        else callback.onResult(new javax.websocket.SendResult());
                     }
                     return null;
                 });
@@ -104,12 +284,15 @@ public class AgentWakeHubTest {
                 getClass().getClassLoader(), new Class<?>[]{Session.class},
                 (proxy, method, args) -> {
                     switch (method.getName()) {
+                        case "equals": return proxy == args[0];
+                        case "hashCode": return System.identityHashCode(proxy);
+                        case "getUserProperties": return properties;
                         case "isOpen":
-                            return !closed;
+                            return !closed.get();
                         case "getAsyncRemote":
                             return async;
                         case "close":
-                            closed = true;
+                            closed.set(true);
                             return null;
                         default:
                             return null;
@@ -123,6 +306,11 @@ public class AgentWakeHubTest {
      */
     private static AgentCommandDAO dao(Boolean pending) {
         return new AgentCommandDAO(null, null, null, null) {
+            @Override
+            public boolean hasPendingOrUnconfirmed(String deviceNumber) {
+                return hasPending(deviceNumber);
+            }
+
             @Override
             public boolean hasPending(String deviceNumber) {
                 if (pending == null) {
@@ -174,6 +362,17 @@ public class AgentWakeHubTest {
     }
 
     @Test
+    public void reconnectWakesAnUnconfirmedDeliveryEvenWithNoPendingRows() throws IOException {
+        AgentCommandDAO dao = new AgentCommandDAO(null, null, null, null) {
+            @Override public boolean hasPending(String number) { return false; }
+            @Override public boolean hasPendingOrUnconfirmed(String number) { return true; }
+        };
+        AgentWakeHub hub = new AgentWakeHub(dao);
+        hub.register(DEVICE, session());
+        assertEquals(Collections.singletonList(frame("commands")), sent);
+    }
+
+    @Test
     public void registerWithPendingCommandsSendsOneCommandsWake() throws IOException {
         AgentWakeHub hub = new AgentWakeHub(dao(true));
 
@@ -199,7 +398,6 @@ public class AgentWakeHubTest {
 
         hub.register(DEVICE, session());
 
-        assertFalse("the session was closed", closed);
         assertTrue("the device is no longer registered", hub.isOnline(DEVICE));
         assertTrue("unexpected wake: " + sent, sent.isEmpty());
         assertEquals("warnings logged", 1, log.warnings().size());

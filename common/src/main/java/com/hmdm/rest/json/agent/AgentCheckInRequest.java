@@ -42,6 +42,9 @@ public class AgentCheckInRequest {
 
     /** Full device census (opaque JSON tree, stored as-is). */
     private com.fasterxml.jackson.databind.JsonNode telemetry;
+    private Boolean telemetryDeferred;
+    /** A fix due between full telemetry reports. */
+    private com.fasterxml.jackson.databind.JsonNode location;
 
     /** Buffered lifecycle events flushed on this check-in. */
     private List<AgentTelemetryEvent> events;

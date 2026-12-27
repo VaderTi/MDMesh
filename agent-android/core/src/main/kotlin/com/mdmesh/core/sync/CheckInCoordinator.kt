@@ -18,6 +18,7 @@ import com.mdmesh.core.store.DeviceIdentity
 import com.mdmesh.core.telemetry.EventLog
 import com.mdmesh.core.telemetry.EventSink
 import com.mdmesh.core.telemetry.TelemetrySource
+import com.mdmesh.core.transport.TransportManager
 import com.mdmesh.core.users.UserAppCommands
 import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.proto.AgentCheckInRequest
@@ -100,6 +101,8 @@ class CheckInCoordinator @Inject constructor(
     private val diagnostics: AgentDiagnostics? = null,
     private val performance: AgentPerformance = AgentPerformance { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
     private val localNetwork: LocalNetworkAccess? = null,
+    private val transport: TransportManager? = null,
+    private val telemetrySchedule: TelemetrySchedule = TelemetrySchedule({ null }),
 ) {
 
     @VisibleForTesting
@@ -121,10 +124,28 @@ class CheckInCoordinator @Inject constructor(
     private val current = mutableListOf<CompletableDeferred<Boolean>>()
     private val handOff = mutableListOf<CompletableDeferred<Boolean>>()
 
-    suspend fun runOnce(afterNetworkChange: Boolean = false): Unit = withContext(ioDispatcher) {
+    enum class Trigger { REGULAR, FULL_SYNC, COMMAND, POWER, NETWORK }
+
+    val reportsChanges: Boolean get() = telemetrySchedule.active
+
+    // Guarded by mutex. Avoid waiting for a GPS fix both on a command wake and when returning its results.
+    private var compact = false
+
+    suspend fun runOnce(afterNetworkChange: Boolean = false, trigger: Trigger = Trigger.REGULAR) =
+        withContext(ioDispatcher) {
+            mutex.withLock {
+                if ((trigger == Trigger.POWER || trigger == Trigger.NETWORK) && !reportsChanges) return@withLock
+                if (afterNetworkChange || trigger == Trigger.NETWORK) freshConnectionNeeded = true
+                if (trigger == Trigger.FULL_SYNC) telemetrySchedule.request()
+                holderCycles(trigger)
+            }
+        }
+
+    /** Foreground service only. Its timer can coincide with a wake, a worker or a heartbeat. */
+    suspend fun runScheduledReport() = withContext(ioDispatcher) {
+        val due = telemetrySchedule.waitUntilDue()
         mutex.withLock {
-            if (afterNetworkChange) freshConnectionNeeded = true
-            holderCycles()
+            if (telemetrySchedule.claim(due)) holderCycles()
         }
     }
 
@@ -174,7 +195,8 @@ class CheckInCoordinator @Inject constructor(
      * whole batch first: a check-in can claim new work and would interrupt an outstanding config.apply.
      * Bound both triggers together, even if every response delivers more commands.
      */
-    private suspend fun holderCycles() {
+    private suspend fun holderCycles(trigger: Trigger = Trigger.REGULAR) {
+        compact = trigger == Trigger.COMMAND || trigger == Trigger.POWER
         synchronized(handOffLock) {
             holderOpen = true
             currentSent = false
@@ -185,7 +207,7 @@ class CheckInCoordinator @Inject constructor(
             while (true) {
                 val proceed = synchronized(handOffLock) {
                     when {
-                        handOff.isEmpty() && priority.isEmpty() -> false
+                        handOff.isEmpty() && priority.isEmpty() && !telemetrySchedule.requested -> false
                         trailing >= MAX_TRAILING_CYCLES -> false // let go: the finally releases them unserved
                         else -> {
                             current += handOff // the next cycle serves them, and anyone who asks before it sends
@@ -218,10 +240,10 @@ class CheckInCoordinator @Inject constructor(
         var made = false
         var ranCommands = false
         try {
-            val commands = cycle(priority)
-            ranCommands = commands.isNotEmpty()
+            val response = cycle(priority)
+            ranCommands = response.commands.isNotEmpty()
             made = true
-            return immediateResults(commands)
+            return immediateResults(response.commands, response.telemetryIntervalSupported)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -250,30 +272,12 @@ class CheckInCoordinator @Inject constructor(
     // A normal check-in would abandon the in-flight configuration and claim more commands.
     // Keep the durable result for the next normal check-in, even when the server got this update.
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun reportProgress(authorization: String, request: AgentCheckInRequest) {
-        try {
-            withTimeoutOrNull(PROGRESS_TIMEOUT_MS) {
-                api.configProgress(authorization, request.copy(state = stateSource.snapshot()))
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Offline, server rollback or unreadable response. Continue installing the batch.
-        }
-    }
-
-    // Only the normal check-in consumes the durable copy. A rollback or a lost response is harmless.
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun earlyResult(auth: String, request: AgentCheckInRequest) {
-        val start = System.nanoTime()
-        try {
-            val ok = withTimeoutOrNull(PROGRESS_TIMEOUT_MS) { api.userResult(auth, request).isOk }
-            timing(if (ok == true) "resultResponse" else "resultFallback", start)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            timing("resultFallback", start)
-        }
+    private suspend fun earlyReport(send: suspend () -> Boolean): Boolean = try {
+        withTimeoutOrNull(PROGRESS_TIMEOUT_MS) { send() } == true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false // Offline, server rollback or unreadable response. Continue installing the batch.
     }
 
     private suspend fun collectRequest(
@@ -285,18 +289,25 @@ class CheckInCoordinator @Inject constructor(
         val started = System.nanoTime()
         val state = performance.measure(Phase.STATE) { runCatching { stateSource.snapshot() }.getOrNull() }
         currentCoroutineContext().ensureActive()
-        val telemetry = performance.measure(Phase.TELEMETRY) {
+        val deferred = !freshConnectionNeeded && telemetrySchedule.defer(base, compact)
+        val telemetry = if (deferred) null else performance.measure(Phase.TELEMETRY) {
             runCatching {
                 if (freshConnectionNeeded) telemetrySource.snapshotAfterNetworkChange() else telemetrySource.snapshot()
             }.getOrNull()
         }
         currentCoroutineContext().ensureActive()
-        val hardwareId = runCatching { hardwareIdSource.get() }.getOrNull()
+        val location = if (deferred && !compact) {
+            runCatching { telemetrySource.locationOnly() }.getOrNull()
+        } else null
+        currentCoroutineContext().ensureActive()
+        val hardwareId = if (deferred) null else runCatching { hardwareIdSource.get() }.getOrNull()
         timing("collect", started)
         return base.copy(
             state = state,
             permissionOutcomes = permissions?.takeIf { it.revision == state?.appliedConfigRevision },
             telemetry = telemetry?.copy(performance = previous),
+            telemetryDeferred = deferred,
+            location = location,
             hardwareId = hardwareId,
         )
     }
@@ -328,7 +339,8 @@ class CheckInCoordinator @Inject constructor(
             val http = System.nanoTime()
             val response = performance.measure(Phase.HTTP) {
                 val connection = if (freshConnectionNeeded) CheckInConnection.FRESH else CheckInConnection.POOLED
-                api.checkIn(authorization, request, connection = connection)
+                val socket = if (freshConnectionNeeded) null else transport?.exchange(authorization, request)
+                socket ?: api.checkIn(authorization, request, connection = connection)
             }
             timing("checkIn", http)
             response.data?.takeIf { response.isOk }
@@ -341,7 +353,7 @@ class CheckInCoordinator @Inject constructor(
         return Exchange(authorization, base, request, data)
     }
 
-    private suspend fun cycle(priority: Set<String>): List<CommandEnvelope> {
+    private suspend fun cycle(priority: Set<String>): AgentCheckInResponse {
         val start = System.nanoTime()
         val exchange = try {
             exchange(priority)
@@ -359,6 +371,11 @@ class CheckInCoordinator @Inject constructor(
         pending.delivered(acks, data.resultsAccepted)
         diagnostics?.serverReceived(acks, data.resultsAccepted)
         request.telemetry?.let { bestEffort { telemetrySource.delivered(it) } }
+        telemetrySchedule.accepted(request, data)
+        if (request.location != null && data.telemetryIntervalSupported) {
+            bestEffort { telemetrySource.locationReported() }
+        }
+        if (data.commands.any { it.type in IMMEDIATE_RESULT_COMMANDS }) telemetrySchedule.request()
         // The server answered: recorded now, not after the commands (an app.install can download for minutes).
         syncStatus.recordSuccess()
         eventSink.delivered(data.eventsAccepted)
@@ -368,19 +385,29 @@ class CheckInCoordinator @Inject constructor(
         // Before this batch runs: its installs are judged by what this server guarantees.
         installIntegrity.update(data.installIntegrity)
 
-        runCommands(data.commands, early = { id ->
-            if (data.userResults) pending.saved(id)?.let { earlyResult(authorization, base.copy(results = listOf(it))) }
+        val batch = PreparedBatch(data, pending, transport)
+        runCommands(batch.commands, persist = batch::save, early = { id ->
+            if (data.userResults) pending.saved(id)?.let {
+                val start = System.nanoTime()
+                val ok = earlyReport { api.userResult(authorization, base.copy(results = listOf(it))).isOk }
+                timing(if (ok) "resultResponse" else "resultFallback", start)
+            }
         }) { progress ->
-            if (data.configProgress) reportProgress(authorization, base.copy(results = listOf(progress)))
+            if (data.configProgress) earlyReport {
+                val request = base.copy(results = listOf(progress), state = stateSource.snapshot())
+                api.sendConfigProgress(transport.takeIf { reportsChanges }, authorization, request)
+            }
         }
         // A new document or an install may have superseded the report while the request was in flight.
         val report = request.permissionOutcomes
         if (report != null && data.permissionOutcomesAccepted != false) config?.acknowledgePermissions(report)
-        return data.commands
+        telemetrySchedule.schedule()
+        return data
     }
 
     private suspend fun runCommands(
         commands: List<CommandEnvelope>,
+        persist: (CommandResult) -> Unit,
         early: suspend (String) -> Unit,
         report: suspend (CommandResult) -> Unit,
     ) = coroutineScope {
@@ -399,7 +426,7 @@ class CheckInCoordinator @Inject constructor(
                 val result = queue.step { dispatcher.dispatch(command, commands.getOrNull(i + 1), queue) }
                 // Saved one by one: a later command can end the process (an agent self-update does), and the results
                 // before it must still reach the server.
-                pending.add(listOf(result))
+                persist(result)
                 diagnostics?.completed(result)
                 // Record each command outcome as a timeline event (flushed next cycle).
                 eventSink.record(EventType.COMMAND_RESULT, "${result.commandId}:${result.status}")
@@ -445,6 +472,30 @@ enum class CheckInOutcome {
     NOT_SERVED,
 }
 
+/** A recovered delivery may have a durable result behind the current request's size limit. */
+private class PreparedBatch(
+    data: AgentCheckInResponse,
+    private val pending: PendingResults,
+    transport: TransportManager?,
+) {
+    val commands = data.commands.distinctBy { it.commandId }.filterNot { pending.saved(it.commandId) != null }
+    private val marked = if (data.socketDelivery) {
+        pending.registerSocket(commands).also { transport?.receipt(data) }
+    } else emptySet()
+
+    fun save(result: CommandResult) {
+        if (result.commandId in marked) pending.addNow(result) else pending.add(listOf(result))
+    }
+}
+
+/** Progress during an install must not enter reconciliation or claim another command. */
+private suspend fun MdmApi.sendConfigProgress(
+    transport: TransportManager?,
+    authorization: String,
+    request: AgentCheckInRequest,
+): Boolean = transport?.exchange(authorization, request, progress = true)?.isOk
+    ?: configProgress(authorization, request).isOk
+
 private fun CommandResult.waitsForInstall() = detail.orEmpty().contains(AppPermissionsSection.INSTALL_PENDING)
 
 /** Unreadable install payloads do not keep the kiosk waiting. */
@@ -454,11 +505,12 @@ internal fun CommandEnvelope.installPackage(): String? =
 private val USER_COMMANDS = UserAppCommands.TYPES + setOf(DeviceAction.USERS_CREATE, DeviceAction.USERS_REMOVE)
 private val IMMEDIATE_RESULT_COMMANDS = USER_COMMANDS + WireGuardCommand.types
 
-private fun immediateResults(commands: List<CommandEnvelope>): Set<String> {
-    if (commands.none { it.type in IMMEDIATE_RESULT_COMMANDS }) return emptySet()
+private fun immediateResults(commands: List<CommandEnvelope>, reportBatch: Boolean): Set<String> {
+    if (!reportBatch && commands.none { it.type in IMMEDIATE_RESULT_COMMANDS }) return emptySet()
     // Never displace this batch's config.apply behind a backlog: the server could mark it interrupted.
-    return commands.filter { it.type in IMMEDIATE_RESULT_COMMANDS || it.type == DeviceAction.CONFIG_APPLY }
-        .mapTo(mutableSetOf()) { it.commandId }
+    return commands.filter {
+        reportBatch || it.type in IMMEDIATE_RESULT_COMMANDS || it.type == DeviceAction.CONFIG_APPLY
+    }.mapTo(mutableSetOf()) { it.commandId }
 }
 
 private fun timing(phase: String, start: Long) {

@@ -159,9 +159,10 @@ public final class DesiredConfigBuilder {
         loc.setIntervalMinutes(wireLocationInterval(cfg.getLocationIntervalMinutes()));
         d.setLocation(loc);
         String connectivity = connectivityMode(cfg.getConnectivityMode());
-        if (connectivity != null) {
+        if (connectivity != null || cfg.getTelemetryIntervalMinutes() != null) {
             DesiredConnectivity c = new DesiredConnectivity();
             c.setMode(connectivity);
+            c.setTelemetryIntervalMinutes(cfg.getTelemetryIntervalMinutes());
             d.setConnectivity(c);
         }
         Map<Integer, String> installed = installedPackages(appList);
@@ -192,6 +193,10 @@ public final class DesiredConfigBuilder {
             if ("user".equals(services)) doc.getPolicies().remove("locationServices");
             else doc.getPolicies().put("locationServices", "on".equals(services));
             doc.getLocation().setMode(resolveReporting(base.getLocation().getMode(), location));
+            if (location.getTelemetryIntervalMinutes() != null) {
+                if (doc.getConnectivity() == null) doc.setConnectivity(new DesiredConnectivity());
+                doc.getConnectivity().setTelemetryIntervalMinutes(location.getTelemetryIntervalMinutes());
+            }
             if (location.getIntervalMinutes() != null) {
                 doc.getLocation().setIntervalMinutes(wireLocationInterval(location.getIntervalMinutes()));
             }
@@ -233,6 +238,12 @@ public final class DesiredConfigBuilder {
         return cfg == null ? "off" : locationMode(cfg.getRequestUpdates());
     }
 
+    public static final String TELEMETRY_INTERVAL_CAPABILITY = "device.telemetryInterval";
+
+    public static boolean validTelemetryInterval(Integer minutes) {
+        return minutes == null || (minutes >= 1 && minutes <= 1440);
+    }
+
     public static boolean validLocationInterval(Integer minutes) {
         return minutes == null || (minutes >= 0 && minutes <= 1440);
     }
@@ -252,11 +263,16 @@ public final class DesiredConfigBuilder {
     }
 
     /** Capability filtering must leave the full document available to status and permission checks. */
-    public static DesiredConfig withoutSections(DesiredConfig full, boolean permissions, boolean access, boolean uninstall) {
+    public static DesiredConfig withoutSections(DesiredConfig full, boolean permissions, boolean access, boolean uninstall,
+                                                boolean telemetryInterval) {
         DesiredConfig doc = PLAIN.convertValue(full, DesiredConfig.class);
         if (permissions) doc.setAppPermissions(null);
         if (access) doc.setAppAccess(null);
         if (uninstall) doc.setAppUninstallPackages(null);
+        if (telemetryInterval && doc.getConnectivity() != null) {
+            doc.getConnectivity().setTelemetryIntervalMinutes(null);
+            if (doc.getConnectivity().getMode() == null) doc.setConnectivity(null);
+        }
         doc.setRevision(revision(doc));
         return doc;
     }

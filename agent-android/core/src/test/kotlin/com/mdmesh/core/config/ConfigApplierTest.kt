@@ -1122,6 +1122,21 @@ class ConfigPolicyReleaseTest : ConfigApplierTestFixtures() {
 }
 
 class ConfigConnectivityTest : ConfigApplierTestFixtures() {
+    @Test fun `telemetry alone preserves the power mode and rejects out of range values`() = runTest {
+        val store = InMemoryConfigStateStore()
+        val modes = mutableListOf<String>()
+        val applier = ConfigApplier(fixedToggles(), kiosk(FakeController()), {}, store, setPowerMode = { modes += it })
+        fun document(minutes: Int) = ConfigApplyPayload(
+            revision = "r$minutes", connectivity = ConfigConnectivity(telemetryIntervalMinutes = minutes),
+        )
+        for (minutes in listOf(1, 1440)) assertTrue(ConfigApplier.succeeded(applier.apply(document(minutes))))
+        for (minutes in listOf(0, 1441)) assertFalse(ConfigApplier.succeeded(applier.apply(document(minutes))))
+        assertEquals(1440, store.load()?.connectivity?.telemetryIntervalMinutes)
+        assertTrue(modes.isEmpty())
+        applier.apply(ConfigApplyPayload(revision = "legacy", connectivity = ConfigConnectivity()))
+        assertEquals(listOf("adaptive"), modes)
+    }
+
     @Test fun `a connectivity mode that can't be set fails and the document is not saved`() = runTest {
         val store = InMemoryConfigStateStore()
         val r = ConfigApplier(fixedToggles(), kiosk(FakeController()), {}, store, setPowerMode = { error("prefs") })

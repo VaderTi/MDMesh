@@ -259,6 +259,9 @@ public class ConfigurationResource {
             throw badRequest("a configuration is required");
         }
         trimName(configuration);
+        if (!DesiredConfigBuilder.validTelemetryInterval(configuration.getTelemetryIntervalMinutes())) {
+            throw badRequest("error.telemetryPolicy.intervalInvalid");
+        }
         if (!DesiredConfigBuilder.validLocationInterval(configuration.getLocationIntervalMinutes())) {
             throw badRequest("error.locationPolicy.intervalInvalid");
         }

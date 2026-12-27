@@ -27,11 +27,17 @@ class ConnectivitySection(private val setPowerMode: (String) -> Unit) :
     override fun desired(doc: ConfigApplyPayload): ConfigConnectivity? = doc.connectivity
 
     /** A mode from a newer server is not set as Battery-saver: unsupported, like a policy key this agent lacks. */
-    override fun set(value: ConfigConnectivity): PolicyOutcome = if (value.mode !in POWER_MODES) {
-        PolicyOutcome.Unsupported
-    } else {
-        runCatching { setPowerMode(value.mode); PolicyOutcome.Applied }
-            .getOrElse { PolicyOutcome.Failed(it.message ?: "connectivity mode") }
+    override fun set(value: ConfigConnectivity): PolicyOutcome {
+        val mode = value.managedMode
+        val minutes = value.telemetryIntervalMinutes
+        return when {
+            minutes != null && minutes !in ConfigConnectivity.TELEMETRY_MINUTES ->
+                PolicyOutcome.Failed("Invalid telemetry interval")
+            mode == null -> PolicyOutcome.Applied
+            mode !in POWER_MODES -> PolicyOutcome.Unsupported
+            else -> runCatching { setPowerMode(mode); PolicyOutcome.Applied }
+                .getOrElse { PolicyOutcome.Failed(it.message ?: "connectivity mode") }
+        }
     }
 }
 

@@ -617,7 +617,9 @@ public class AgentAdminResource {
         if (!deviceDAO.isAccessibleToUser(device)) {
             return Response.PERMISSION_DENIED();
         }
-        return Response.OK(commandDAO.getState(deviceId));
+        DeviceState state = commandDAO.getState(deviceId);
+        if (state != null) state.setWakeConnected(wakeHub.isOnline(deviceId));
+        return Response.OK(state);
     }
 
     /** The most devices one "enrolled since" answer lists (the Enroll page shows the newest). */
@@ -1133,6 +1135,14 @@ public class AgentAdminResource {
         public Boolean confirmTracking;
         private Integer intervalMinutes;
         private boolean intervalProvided;
+        private Integer telemetryIntervalMinutes;
+        private boolean telemetryIntervalProvided;
+
+        @com.fasterxml.jackson.annotation.JsonSetter("telemetryIntervalMinutes")
+        public void setTelemetryIntervalMinutes(Integer value) {
+            telemetryIntervalMinutes = value;
+            telemetryIntervalProvided = true;
+        }
 
         @com.fasterxml.jackson.annotation.JsonSetter("intervalMinutes")
         public void setIntervalMinutes(Integer value) {
@@ -1153,6 +1163,9 @@ public class AgentAdminResource {
                 || !java.util.Arrays.asList("inherit", "off", "passive", "active").contains(request.reporting)) {
             return Response.ERROR("error.locationPolicy.invalid");
         }
+        if (!DesiredConfigBuilder.validTelemetryInterval(request.telemetryIntervalMinutes)) {
+            return Response.ERROR("error.telemetryPolicy.intervalInvalid");
+        }
         if (!DesiredConfigBuilder.validLocationInterval(request.intervalMinutes)) {
             return Response.ERROR("error.locationPolicy.intervalInvalid");
         }
@@ -1170,7 +1183,10 @@ public class AgentAdminResource {
             }
             Actor actor = Actor.current();
             Integer interval = request.intervalProvided || previous == null ? request.intervalMinutes : previous.getIntervalMinutes();
-            locationPolicyDAO.save(deviceId, request.services, request.reporting, interval, actor.getOrigin() + "/" + actor.getUserId());
+            Integer telemetryInterval = request.telemetryIntervalProvided || previous == null
+                    ? request.telemetryIntervalMinutes : previous.getTelemetryIntervalMinutes();
+            locationPolicyDAO.save(deviceId, request.services, request.reporting, interval, telemetryInterval,
+                    actor.getOrigin() + "/" + actor.getUserId());
             return Response.OK(locationPolicyView(cfg, locationPolicyDAO.get(deviceId), deviceId));
         });
         if (saved.getStatus() == Response.ResponseStatus.OK) {
@@ -1257,8 +1273,14 @@ public class AgentAdminResource {
         m.put("intervalMinutes", interval);
         m.put("profileIntervalMinutes", profileInterval);
         m.put("effectiveIntervalMinutes", interval == null ? profileInterval : interval);
-        m.put("intervalSupported", AgentCapabilityTokens.flatten(commandDAO.getDeviceCapabilities(number))
-                .contains("device.locationInterval"));
+        Integer telemetry = p == null ? null : p.getTelemetryIntervalMinutes();
+        Integer profileTelemetry = cfg == null ? null : cfg.getTelemetryIntervalMinutes();
+        m.put("telemetryIntervalMinutes", telemetry);
+        m.put("profileTelemetryIntervalMinutes", profileTelemetry);
+        m.put("effectiveTelemetryIntervalMinutes", telemetry == null ? profileTelemetry : telemetry);
+        Set<String> capabilities = AgentCapabilityTokens.flatten(commandDAO.getDeviceCapabilities(number));
+        m.put("intervalSupported", capabilities.contains("device.locationInterval"));
+        m.put("telemetryIntervalSupported", capabilities.contains(DesiredConfigBuilder.TELEMETRY_INTERVAL_CAPABILITY));
         DeviceState state = commandDAO.getState(number);
         if (state != null) {
             if (state.getLocationServicesEnabled() != null) m.put("actualServices", state.getLocationServicesEnabled());
@@ -1358,7 +1380,7 @@ public class AgentAdminResource {
         }
         // The wake is dropped without a live socket: say so, so the console doesn't report a sync that can't happen.
         Map<String, Object> reach = reach(deviceId);
-        wakeHub.wake(deviceId, "commands");
+        wakeHub.wake(deviceId, "fullSync");
         return Response.OK(reach);
     }
 

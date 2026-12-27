@@ -68,6 +68,28 @@ time Sync now and new commands wait for its next check-in, usually within 10 min
 
 Set Always-on here for devices that must take commands at once.
 
+### Full telemetry interval
+
+Set **Network → Command delivery → Full telemetry interval (minutes)** to a whole number from
+1 through 1440. For example, 30 requests a full report every half hour. A blank configuration
+keeps reporting on each check-in. In **Devices → Control → Location and telemetry**, an individual
+value overrides the configuration. Clear the device field to inherit it again.
+
+The timer runs while the service is active. The first scheduled report has a random delay of up
+to 10% of the interval, capped at one minute. Sleep and network loss can delay a report. A process
+start, **Sync now** on a connected device, an active network change or a change to users or installed
+apps may bring a full report forward. A Wi-Fi change behind the same active VPN may only appear
+in the next full report. Power and low battery events trigger a compact update. The service groups
+changes for two seconds and waits 30 seconds after each event report before sending another one.
+
+The device status shows WebSocket connectivity and the age
+of the full report separately from last contact. A newer contact can update compact state such
+as battery and kiosk status while the previous full report remains visible.
+
+Commands and location retain their own schedules. An ordinary command wake can skip a GPS fix.
+The next eligible check-in will collect it. The idle heartbeat and WorkManager still run even
+with a long reporting interval.
+
 ## Enrollment
 
 Enter **Setup Wi-Fi name (SSID)**, then **Setup Wi-Fi security** and the password if required. The default

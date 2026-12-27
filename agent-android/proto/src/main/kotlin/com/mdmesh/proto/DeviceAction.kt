@@ -40,6 +40,7 @@ object DeviceAction {
     /** Device key advertised when the agent honours [LOCATION_OFF] (protocol 1.4). */
     const val LOCATION_OFF_KEY = "locationOff"
     const val LOCATION_INTERVAL_KEY = "locationInterval"
+    const val TELEMETRY_INTERVAL_KEY = "telemetryInterval"
 
     /** Desired-state document push (see ConfigApplyPayload). Advertised as device key [CONFIG_APPLY_KEY]. */
     const val CONFIG_APPLY = "config.apply"
@@ -70,6 +71,6 @@ object DeviceAction {
     val ADVERTISED_KEYS: List<String> = listOf(
         "lock", "reboot", "lockscreenMessage", "alert", "ring", "ringStop",
         "passcodeReset", "wipe", "powerMode", "locationMode", "configApply", LOCATION_OFF_KEY,
-        KIOSK_CLEAR_PIN_LOCKOUT_KEY, LOCATION_INTERVAL_KEY,
+        KIOSK_CLEAR_PIN_LOCKOUT_KEY, LOCATION_INTERVAL_KEY, TELEMETRY_INTERVAL_KEY,
     )
 }

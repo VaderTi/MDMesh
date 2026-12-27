@@ -37,6 +37,11 @@ class DynamicStateCollector @Inject constructor(
 ) {
     fun locationDelivered() = locationCollector.reportDelivered()
 
+    fun locationOnly(deferred: Boolean = locationCollector.reportDeferred()) =
+        if (deferred) null else performance.measure(AgentPerformance.Phase.LOCATION) {
+            runCatching { locationCollector.collect() }.getOrNull()
+        }
+
     @Suppress("DEPRECATION")
     fun collect(deferFreshLocation: Boolean = false): DynamicState {
         val batt = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -78,9 +83,7 @@ class DynamicStateCollector @Inject constructor(
             foregroundApp = foregroundApp(),
             uptimeMs = SystemClock.elapsedRealtime(),
             lastBootAt = System.currentTimeMillis() - SystemClock.elapsedRealtime(),
-            location = if (locationDeferred) null else performance.measure(AgentPerformance.Phase.LOCATION) {
-                runCatching { locationCollector.collect() }.getOrNull()
-            },
+            location = locationOnly(locationDeferred),
             locationDeferred = locationDeferred,
             kioskWaitsFor = kioskWaitsFor(lockTask, userSetup::waitsNow),
         )

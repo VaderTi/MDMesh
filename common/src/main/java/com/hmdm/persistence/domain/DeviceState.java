@@ -18,6 +18,13 @@ public class DeviceState implements Serializable {
     private Boolean locationServicesEnabled;
     private String locationReportingMode;
     private String telemetry;
+    @lombok.Getter @lombok.Setter
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Boolean wakeConnected;
+    @com.fasterxml.jackson.annotation.JsonIgnore @lombok.Getter @lombok.Setter
+    private String deferredLocation;
+    @com.fasterxml.jackson.annotation.JsonIgnore @lombok.Getter @lombok.Setter
+    private boolean telemetryDeferred;
     /** Last complete inventory, its receipt time and local console names. Read via the scoped Android users route. */
     @com.fasterxml.jackson.annotation.JsonIgnore @lombok.Getter @lombok.Setter
     private String androidUsers;

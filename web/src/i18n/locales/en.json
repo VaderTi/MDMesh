@@ -29,6 +29,9 @@
   "api.error.refused": {
     "defaultMessage": "The server turned the request down."
   },
+  "api.error.telemetryIntervalInvalid": {
+    "defaultMessage": "Enter a whole number from 1 to 1440 minutes."
+  },
   "api.error.unknownKey": {
     "defaultMessage": "The server couldn’t do this."
   },
@@ -145,6 +148,18 @@
   },
   "config.restrictAppUseToAssigned.label": {
     "defaultMessage": "Allow only assigned apps to run"
+  },
+  "config.telemetryInterval.help": {
+    "defaultMessage": "Leave blank to use the configuration. Commands keep their usual schedule."
+  },
+  "config.telemetryInterval.invalid": {
+    "defaultMessage": "Enter a whole number from 1 to 1440 minutes."
+  },
+  "config.telemetryInterval.label": {
+    "defaultMessage": "Full telemetry interval (minutes)"
+  },
+  "config.telemetryInterval.profileHelp": {
+    "defaultMessage": "Enter 1 to 1440 minutes. Leave blank for every check-in. Older agents report at every check-in."
   },
   "config.wifiRadio.help": {
     "defaultMessage": "Keep Wi-Fi on restores it at startup and in the background, even offline."
@@ -1241,6 +1256,21 @@
   "device.refresh.stale": {
     "defaultMessage": "Data may be out of date. Last loaded {time} ({age})."
   },
+  "device.reporting.preview": {
+    "defaultMessage": "Full telemetry after applying · {interval}"
+  },
+  "device.reporting.saved": {
+    "defaultMessage": "Reporting settings saved"
+  },
+  "device.reporting.telemetrySummary": {
+    "defaultMessage": "Full telemetry · Configuration: {profile} · Effective: {effective}"
+  },
+  "device.reporting.title": {
+    "defaultMessage": "Location and telemetry"
+  },
+  "device.reporting.unsupported": {
+    "defaultMessage": "Update the agent to apply the full telemetry interval."
+  },
   "device.retryApply.appAccessUnsupported": {
     "defaultMessage": "The device agent cannot suspend apps outside the allowlist. Sending the configuration again changes nothing; update the agent."
   },
@@ -1256,6 +1286,15 @@
   },
   "device.retryApply.notSent": {
     "defaultMessage": "Not sent"
+  },
+  "device.socket.connected": {
+    "defaultMessage": "Connected"
+  },
+  "device.socket.disconnected": {
+    "defaultMessage": "Disconnected"
+  },
+  "device.socket.label": {
+    "defaultMessage": "WebSocket"
   },
   "device.sync.failed": {
     "defaultMessage": "Sync failed"
@@ -1292,6 +1331,9 @@
   },
   "device.tabs.current": {
     "defaultMessage": "{label} · Current section"
+  },
+  "device.telemetry.age": {
+    "defaultMessage": "Telemetry age"
   },
   "device.telemetry.lastObservedWifi": {
     "defaultMessage": "Last observed Wi-Fi"

@@ -2,8 +2,8 @@
  * MDMesh agent wake channel — JSR-356 WebSocket endpoint.
  *
  * The device holds one wss connection here (over the same tunnel as the REST API); the server
- * pushes a tiny "sync now" signal when work is queued. The device then pulls + acks over the
- * authenticated /checkin endpoint. Container-managed (not Guice) — it reaches the session registry
+ * sends a "sync now" signal when work is queued. Lightweight pulls and result reports may use
+ * this socket after negotiation. Container-managed (not Guice) — it reaches the session registry
  * via AgentWakeHub.INSTANCE.
  *
  * Auth: the per-device secret is presented as an {@code Authorization: Bearer} header on the
@@ -35,12 +35,14 @@ import java.util.Map;
 public class AgentWakeEndpoint {
 
     private static final Logger log = LoggerFactory.getLogger(AgentWakeEndpoint.class);
+    private static final String EXCHANGE = "mdm.exchange";
     private static final String SECRET_PROP = "mdm.wake.secret";
 
     /** Copies the Authorization bearer token off the handshake into the session's user properties. */
     public static final class AuthConfigurator extends ServerEndpointConfig.Configurator {
         @Override
         public void modifyHandshake(ServerEndpointConfig config, HandshakeRequest request, HandshakeResponse response) {
+            config.getUserProperties().put(EXCHANGE, "1".equals(headerIgnoreCase(request.getHeaders(), "X-MDMesh-Sync")));
             String bearer = bearer(headerIgnoreCase(request.getHeaders(), "Authorization"));
             // Per-connection: the new session's user properties are seeded from this map.
             if (bearer != null) {
@@ -61,13 +63,40 @@ public class AgentWakeEndpoint {
             closeQuietly(session, CloseReason.CloseCodes.VIOLATED_POLICY, "unauthorized");
             return;
         }
+        boolean enabled = hub.supportsExchange() && Boolean.TRUE.equals(session.getUserProperties().get(EXCHANGE));
+        session.getUserProperties().put(EXCHANGE, enabled);
+        session.getAsyncRemote().setSendTimeout(10000);
+        if (enabled) hub.send(session, deviceNumber, "{\"syncReady\":1}");
         hub.register(deviceNumber, session);
     }
 
-    @OnMessage(maxMessageSize = 64)
+    @OnMessage(maxMessageSize = 65536)
     public void receipt(Session session, @PathParam("deviceNumber") String number, String text) {
         AgentWakeHub hub = AgentWakeHub.INSTANCE;
-        if (hub != null) hub.receipt(number, session, text);
+        if (hub == null) return;
+        if (text.startsWith("ack:") && text.length() <= 64) {
+            hub.receipt(number, session, text);
+            return;
+        }
+        if (!Boolean.TRUE.equals(session.getUserProperties().get(EXCHANGE))) {
+            closeQuietly(session, CloseReason.CloseCodes.VIOLATED_POLICY, "unsupported frame");
+            return;
+        }
+        String secret = (String) session.getUserProperties().get(SECRET_PROP);
+        if (text.startsWith("received:") && text.length() <= 32) {
+            try {
+                hub.received(number, session, secret, text);
+            } catch (RuntimeException e) {
+                onError(session, number, e);
+            }
+            return;
+        }
+        String reply = hub.exchange(number, session, secret, text);
+        if (reply == null) {
+            closeQuietly(session, CloseReason.CloseCodes.CANNOT_ACCEPT, "use HTTPS");
+        } else {
+            hub.send(session, number, reply);
+        }
     }
 
     @OnClose
@@ -83,6 +112,9 @@ public class AgentWakeEndpoint {
         if (AgentWakeHub.INSTANCE != null) {
             AgentWakeHub.INSTANCE.unregister(deviceNumber, session);
         }
+        // A callback failure need not close the underlying connection. Force the agent to reconnect
+        // rather than leave a healthy-looking channel that can no longer receive wakes.
+        if (session.isOpen()) closeQuietly(session, CloseReason.CloseCodes.UNEXPECTED_CONDITION, "callback failed");
     }
 
     private static String headerIgnoreCase(Map<String, List<String>> headers, String name) {
@@ -113,7 +145,7 @@ public class AgentWakeEndpoint {
     private static void closeQuietly(Session session, CloseReason.CloseCodes code, String reason) {
         try {
             session.close(new CloseReason(code, reason));
-        } catch (IOException ignored) {
+        } catch (IOException | IllegalStateException ignored) {
         }
     }
 }

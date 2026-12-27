@@ -20,4 +20,5 @@ import lombok.Setter;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class DesiredConnectivity {
     private String mode;
+    private Integer telemetryIntervalMinutes;
 }

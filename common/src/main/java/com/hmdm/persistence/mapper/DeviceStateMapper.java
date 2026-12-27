@@ -35,11 +35,15 @@ public interface DeviceStateMapper {
             // An oversized snapshot's IMEIs (AgentResource reads them before dropping it) replace them. One that names
             // none looks here like a check-in without a snapshot, so the stored IMEIs stay. Stored telemetry without
             // IMEIs clears them.
-            "telemetry = COALESCE(EXCLUDED.telemetry, device_state.telemetry), " +
+            // A fix between reports updates only dynamic.location, never the age of the full snapshot.
+            "telemetry = CASE WHEN #{deferredLocation,jdbcType=VARCHAR} IS NOT NULL AND device_state.telemetry IS NOT NULL " +
+            "THEN jsonb_set(device_state.telemetry::jsonb, '{dynamic,location}', CAST(#{deferredLocation,jdbcType=VARCHAR} AS jsonb))::text " +
+            "ELSE COALESCE(EXCLUDED.telemetry, device_state.telemetry) END, " +
             // Only a complete snapshot may replace the inventory or retire a console alias.
             "androidUsers = COALESCE(EXCLUDED.androidUsers, device_state.androidUsers), " +
             "androidUsersAt = COALESCE(EXCLUDED.androidUsersAt, device_state.androidUsersAt), " +
-            "androidUsersComplete = EXCLUDED.androidUsersComplete, " +
+            "androidUsersComplete = CASE WHEN #{telemetryDeferred} THEN device_state.androidUsersComplete " +
+            "ELSE EXCLUDED.androidUsersComplete END, " +
             "androidUserAliases = CASE WHEN EXCLUDED.androidUsers IS NULL OR device_state.androidUserAliases = '{}'::jsonb " +
             "THEN device_state.androidUserAliases ELSE COALESCE((SELECT jsonb_object_agg(a.key, a.value) " +
             "FROM jsonb_each_text(device_state.androidUserAliases) a JOIN jsonb_array_elements(EXCLUDED.androidUsers -> 'users') u " +

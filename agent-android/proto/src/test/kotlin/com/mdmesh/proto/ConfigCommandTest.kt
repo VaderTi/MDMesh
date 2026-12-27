@@ -1,12 +1,28 @@
 package com.mdmesh.proto
 
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.jsonObject
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConfigCommandTest {
+    @Test
+    fun `deferred reporting preserves unmanaged connectivity and understands requests for a full report`() {
+        val json = ProtocolJson.json
+        val vector = json.parseToJsonElement(File("../../proto/vectors/telemetry-interval.json").readText()).jsonObject
+        val policy = json.decodeFromJsonElement(ConfigConnectivity.serializer(), vector.getValue("connectivity"))
+        assertNull(policy.managedMode)
+        assertEquals(30, policy.telemetryIntervalMinutes)
+        val request = AgentCheckInRequest(deviceId = "id", capabilities = Capabilities(), telemetryDeferred = true)
+        val encoded = json.encodeToJsonElement(AgentCheckInRequest.serializer(), request).jsonObject
+        assertEquals(vector.getValue("deferred").jsonObject.getValue("telemetryDeferred"), encoded["telemetryDeferred"])
+        val answer = json.decodeFromJsonElement(AgentCheckInResponse.serializer(), vector.getValue("requestFull"))
+        assertTrue(answer.telemetryIntervalSupported && answer.telemetryRequested)
+    }
+
     @Test
     fun `decodes a full document and tolerates unknown keys`() {
         val json = """{"revision":"r1","configurationId":12,"policies":{"wifi":true,"screenshots":false},
@@ -71,6 +87,6 @@ class ConfigCommandTest {
                 """{"revision":"r","appPermissions":[]}""",
             ).appPermissions,
         )
-        assertEquals("1.35", ProtocolJson.PROTOCOL_VERSION)
+        assertEquals("1.36", ProtocolJson.PROTOCOL_VERSION)
     }
 }

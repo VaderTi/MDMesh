@@ -41,7 +41,19 @@ data class ConfigAppAccess(
 data class ConfigLocation(val mode: String = DeviceAction.LOCATION_PASSIVE, val intervalMinutes: Int = 0)
 
 @Serializable
-data class ConfigConnectivity(val mode: String = DeviceAction.POWER_ADAPTIVE)
+data class ConfigConnectivity(
+    val mode: String? = null,
+    val telemetryIntervalMinutes: Int? = null,
+) {
+    // Older persisted documents omit adaptive (the previous serialization default).
+    // An interval-only document leaves the power mode unmanaged.
+    val managedMode: String?
+        get() = mode ?: DeviceAction.POWER_ADAPTIVE.takeIf { telemetryIntervalMinutes == null }
+
+    companion object {
+        val TELEMETRY_MINUTES = 1..(24 * 60)
+    }
+}
 
 @Serializable
 data class ConfigAppPermissions(

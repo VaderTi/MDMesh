@@ -11,4 +11,5 @@ public class DeviceLocationPolicy {
     private String services;
     private String reporting;
     private Integer intervalMinutes;
+    private Integer telemetryIntervalMinutes;
 }

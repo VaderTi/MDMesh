@@ -134,6 +134,10 @@ public class AgentCommandDAO {
         return mapper.hasPending(deviceNumber);
     }
 
+    public boolean hasPendingOrUnconfirmed(String deviceNumber) {
+        return mapper.hasPendingOrUnconfirmed(deviceNumber);
+    }
+
     /**
      * Record a result status + detail + the completion timestamp (epoch millis). Ownership-scoped:
      * the row is only touched when it belongs to {@code deviceNumber}, and a genuinely terminal
@@ -216,6 +220,27 @@ public class AgentCommandDAO {
 
     protected AgentCommand claimChecked(AgentCommand command, long deliveredAt, String payload) {
         return mapper.claimChecked(command, deliveredAt, payload);
+    }
+
+    /** Only repeatable operations may use the recoverable socket claim. */
+    public static boolean repeatableOnSocket(String type) {
+        return "device.lock".equals(type) || "device.powerMode".equals(type) || "device.locationMode".equals(type)
+                || "device.lockscreenMessage".equals(type) || "device.ringStop".equals(type);
+    }
+
+    public AgentCommand claimSocket(AgentCommand command, long now) {
+        if (!repeatableOnSocket(command.getType())) throw new IllegalArgumentException("Invalid socket command");
+        return mapper.claimSocket(command.getDeviceNumber(), command.getId(), command.getType(), now);
+    }
+
+    /** A receipt only stops transport retries. The result remains outstanding until the agent reports it. */
+    public void confirmSocket(String number, List<String> wireIds) {
+        if (wireIds == null || wireIds.isEmpty()) return;
+        mapper.confirmSocket(number, wireIds.toArray(new String[0]));
+    }
+
+    public void recoverSocket(String number, long before) {
+        mapper.recoverSocket(number, before);
     }
 
     public void supersedeConfig(AgentCommand command, long now) {

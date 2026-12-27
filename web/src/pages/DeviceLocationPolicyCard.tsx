@@ -8,8 +8,8 @@ import {
   type LocationServicesPolicy,
 } from '../api/deviceLocations';
 import { apiErrorText } from '../api/errorText';
-import { LOCATION_INTERVAL_MESSAGES } from '../data/configFields';
-import { validLocationInterval } from '../data/configurationRules';
+import { LOCATION_INTERVAL_MESSAGES, TELEMETRY_INTERVAL_MESSAGES } from '../data/configFields';
+import { validLocationInterval, validTelemetryInterval } from '../data/configurationRules';
 import { Button, Callout, Card, CardHeader, ErrorState, Field, Input, KeyValueList, Select, useToast } from '../ui';
 import { revealAndFocus } from '../ui/scrollToProblem';
 import './DeviceLocationPolicyCard.css';
@@ -20,9 +20,16 @@ const messages = defineMessages<{
   actual: { services: string; reporting: string };
   preview: { services: string; reporting: string; interval: string };
   intervalSummary: { profile: string; effective: string };
+  telemetrySummary: { profile: string; effective: string };
+  telemetryPreview: { interval: string };
   minutes: { count: number };
   [key: string]: NoMessageValues | { services: string; reporting: string } | { profile: string; effective: string } | { count: number };
 }>({
+  reportingTitle: { id: 'device.reporting.title', defaultMessage: 'Location and telemetry' },
+  reportingSaved: { id: 'device.reporting.saved', defaultMessage: 'Reporting settings saved' },
+  telemetryPreview: { id: 'device.reporting.preview', defaultMessage: 'Full telemetry after applying · {interval}' },
+  telemetrySummary: { id: 'device.reporting.telemetrySummary', defaultMessage: 'Full telemetry · Configuration: {profile} · Effective: {effective}' },
+  telemetryUnsupported: { id: 'device.reporting.unsupported', defaultMessage: 'Update the agent to apply the full telemetry interval.' },
   title: { id: 'device.locationPolicy.title', defaultMessage: 'Location' },
   services: { id: 'device.locationPolicy.services', defaultMessage: 'Location services' },
   reporting: { id: 'device.locationPolicy.reporting', defaultMessage: 'Location reporting' },
@@ -56,12 +63,15 @@ const messages = defineMessages<{
   intervalUnsupported: { id: 'device.locationPolicy.intervalUnsupported', defaultMessage: 'The current agent must be updated to apply this interval.' },
 });
 
-type Draft = { services: LocationServicesPolicy; reporting: LocationReportingPolicy; intervalMinutes: number | null };
-const inherited: Draft = { services: 'inherit', reporting: 'inherit', intervalMinutes: null };
+type Draft = { services: LocationServicesPolicy; reporting: LocationReportingPolicy; intervalMinutes: number | null; telemetryIntervalMinutes: number | null };
+const inherited: Draft = { services: 'inherit', reporting: 'inherit', intervalMinutes: null, telemetryIntervalMinutes: null };
 const draftOf = (policy: DeviceLocationPolicy): Draft =>
-  ({ services: policy.services, reporting: policy.reporting, intervalMinutes: policy.intervalMinutes ?? null });
-const hasChanges = (draft: Draft, policy: DeviceLocationPolicy) =>
+  ({ services: policy.services, reporting: policy.reporting, intervalMinutes: policy.intervalMinutes ?? null,
+    telemetryIntervalMinutes: policy.telemetryIntervalMinutes ?? null });
+const locationChanged = (draft: Draft, policy: DeviceLocationPolicy) =>
   draft.services !== policy.services || draft.reporting !== policy.reporting || draft.intervalMinutes !== (policy.intervalMinutes ?? null);
+const hasChanges = (draft: Draft, policy: DeviceLocationPolicy) =>
+  locationChanged(draft, policy) || draft.telemetryIntervalMinutes !== (policy.telemetryIntervalMinutes ?? null);
 
 function useLocationLabels() {
   const intl = useIntl();
@@ -76,7 +86,7 @@ function useLocationLabels() {
       default: return '—';
     }
   };
-  const intervalLabel = (minutes?: number) => minutes
+  const intervalLabel = (minutes?: number | null) => minutes
     ? intl.formatMessage(messages.minutes, { count: minutes })
     : intl.formatMessage(messages.eachCheckIn);
   return { label, intervalLabel };
@@ -158,7 +168,7 @@ export function useDeviceLocationPolicy(number: number | string | undefined, rep
 
   async function apply() {
     const next = draft;
-    if (number == null || !policy || !validLocationInterval(next.intervalMinutes)) return;
+    if (number == null || !policy || !validLocationInterval(next.intervalMinutes) || !validTelemetryInterval(next.telemetryIntervalMinutes)) return;
     const effectiveNext = next.reporting === 'inherit' ? policy?.profileReporting : next.reporting;
     const tracking = next.reporting !== policy?.reporting && next.reporting !== 'off' && (
       (effectiveNext !== 'off' && (policy?.effectiveReporting === 'off' || policy?.effectiveReporting === undefined)) ||
@@ -168,17 +178,19 @@ export function useDeviceLocationPolicy(number: number | string | undefined, rep
     const request = ++requestId.current;
     setBusy(true);
     try {
-      const { intervalMinutes, services, reporting } = next;
+      const { intervalMinutes, telemetryIntervalMinutes, services, reporting } = next;
+      const telemetryChanged = telemetryIntervalMinutes !== (policy.telemetryIntervalMinutes ?? null);
       const result = await updateDeviceLocationPolicy(number, {
         services, reporting,
         ...(intervalMinutes !== (policy?.intervalMinutes ?? null) ? { intervalMinutes } : {}),
+        ...(telemetryChanged ? { telemetryIntervalMinutes } : {}),
         ...(tracking ? { confirmTracking: true as const } : {}),
       });
       if (request !== requestId.current) return;
       setPolicy(result);
       setDraft(draftOf(result));
       setError(null);
-      toast.push('ok', intl.formatMessage(messages.saved), '');
+      toast.push('ok', intl.formatMessage(telemetryChanged ? messages.reportingSaved : messages.saved), '');
       setBusy(false);
       void load(true);
     } catch (e) {
@@ -207,9 +219,11 @@ export function DeviceLocationPolicyCard({ editor, canEdit, focusReporting }: {
   }, [policy, canEdit]);
   const { label, intervalLabel } = useLocationLabels();
   const invalidInterval = !validLocationInterval(draft.intervalMinutes);
+  const invalidTelemetry = !validTelemetryInterval(draft.telemetryIntervalMinutes);
+  const showTelemetry = typeof policy?.telemetryIntervalSupported === 'boolean';
   return (
     <Card aria-labelledby={titleId} gap={12}>
-      <CardHeader title={intl.formatMessage(messages.title)} titleId={titleId} />
+      <CardHeader title={intl.formatMessage(showTelemetry ? messages.reportingTitle : messages.title)} titleId={titleId} />
       {error ? <ErrorState thing={intl.formatMessage(messages.title)} detail={error} onRetry={() => void load(true)} retrying={busy} /> : null}
       {policy ? <>
         <div className="v2-device-location-policy__fields">
@@ -229,7 +243,19 @@ export function DeviceLocationPolicyCard({ editor, canEdit, focusReporting }: {
               placeholder={intl.formatMessage(messages.useConfiguration)} value={draft.intervalMinutes ?? ''} disabled={!canEdit || busy}
               onChange={(e) => setDraft((d) => ({ ...d, intervalMinutes: e.target.value === '' ? null : Number(e.target.value) }))} />
           </Field>
+          {showTelemetry && <Field label={intl.formatMessage(TELEMETRY_INTERVAL_MESSAGES.label)} help={intl.formatMessage(TELEMETRY_INTERVAL_MESSAGES.help)}
+            error={invalidTelemetry ? intl.formatMessage(TELEMETRY_INTERVAL_MESSAGES.invalid) : undefined}>
+            <Input type="number" min={1} max={1440} aria-label={intl.formatMessage(TELEMETRY_INTERVAL_MESSAGES.label)}
+              placeholder={intl.formatMessage(messages.useConfiguration)} value={draft.telemetryIntervalMinutes ?? ''} disabled={!canEdit || busy}
+              onChange={(e) => setDraft((d) => ({ ...d, telemetryIntervalMinutes: e.target.value === '' ? null : Number(e.target.value) }))} />
+          </Field>}
         </div>
+        {showTelemetry && <p>{intl.formatMessage(messages.telemetrySummary, {
+          profile: intervalLabel(policy.profileTelemetryIntervalMinutes),
+          effective: intervalLabel(policy.effectiveTelemetryIntervalMinutes),
+        })}</p>}
+        {policy.telemetryIntervalSupported === false && !!(draft.telemetryIntervalMinutes ?? policy.profileTelemetryIntervalMinutes)
+          && <Callout tone="info">{intl.formatMessage(messages.telemetryUnsupported)}</Callout>}
         <p>{intl.formatMessage(messages.profile, { services: label(policy.profileServices), reporting: label(policy.profileReporting) })}</p>
         <p>{intl.formatMessage(messages.effective, { services: label(policy.effectiveServices), reporting: label(policy.effectiveReporting) })}</p>
         <p>{intl.formatMessage(messages.intervalSummary, {
@@ -240,7 +266,12 @@ export function DeviceLocationPolicyCard({ editor, canEdit, focusReporting }: {
           ? <Callout tone="info">{intl.formatMessage(messages.intervalUnsupported)}</Callout> : null}
         {policy.actualServices !== undefined || policy.actualReporting !== undefined ? <p>{intl.formatMessage(messages.actual, { services: policy.actualServices === undefined ? '—' : label(policy.actualServices ? 'on' : 'off'), reporting: policy.actualReporting ? label(policy.actualReporting) : '—' })}</p> : null}
         {policy.effectiveReporting === 'off' ? <Callout tone="info">{intl.formatMessage(messages.doNotTrackEffective)}</Callout> : null}
-        {changed && !invalidInterval && (
+        {showTelemetry && !invalidTelemetry && draft.telemetryIntervalMinutes !== (policy.telemetryIntervalMinutes ?? null) && (
+          <Callout tone="info" role="status">{intl.formatMessage(messages.telemetryPreview, {
+            interval: intervalLabel(draft.telemetryIntervalMinutes ?? policy.profileTelemetryIntervalMinutes),
+          })}</Callout>
+        )}
+        {!invalidInterval && locationChanged(draft, policy) && (
           <Callout tone="info" role="status">{intl.formatMessage(messages.preview, {
             services: label(draft.services === 'inherit' ? policy.profileServices : draft.services),
             reporting: label(draft.reporting === 'inherit' ? policy.profileReporting : draft.reporting),
@@ -250,9 +281,9 @@ export function DeviceLocationPolicyCard({ editor, canEdit, focusReporting }: {
         <div className="v2-device-location-policy__actions">
           {canEdit ? <>
             <Button size="sm" disabled={busy || !changed} onClick={() => setDraft(draftOf(policy))}>{intl.formatMessage(messages.discard)}</Button>
-            <Button size="sm" disabled={busy || (draft.services === 'inherit' && draft.reporting === 'inherit' && draft.intervalMinutes === null)}
+            <Button size="sm" disabled={busy || (draft.services === 'inherit' && draft.reporting === 'inherit' && draft.intervalMinutes === null && draft.telemetryIntervalMinutes === null)}
               onClick={() => setDraft(inherited)}>{intl.formatMessage(messages.useConfiguration)}</Button>
-            <Button size="sm" variant="primary" disabled={busy || !changed || invalidInterval} pending={busy} onClick={() => void apply()}>{intl.formatMessage(messages.apply)}</Button>
+            <Button size="sm" variant="primary" disabled={busy || !changed || invalidInterval || invalidTelemetry} pending={busy} onClick={() => void apply()}>{intl.formatMessage(messages.apply)}</Button>
           </> : null}
           <Button size="sm" disabled={busy} onClick={() => void load(true)}>{intl.formatMessage(messages.refresh)}</Button>
         </div>

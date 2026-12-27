@@ -58,6 +58,8 @@ readers disagree, a reader's test fails.
 | `vectors/user-permission-inventory.json` | server `UserPermissionInventoryTest`, agent `UserAppCommandsTest`, console `UserPermissionInventoryView.test.tsx` |
 | `vectors/server-addresses.json` | server `AgentAddressesTest`, agent `ServerUrlsTest`, `tests/installer-answers/run.sh` |
 | `vectors/kiosk-scrim.json` | console `kioskScrim.test.ts` and `kioskLabelLines.test.ts`; agent `KioskScrimVectorsTest`, `LabelLineVectorsTest` and `LabelViewTest` |
+| `vectors/telemetry-interval.json` | server `AgentCheckInConfigResyncTest`, agent `ConfigCommandTest` |
+| `vectors/apk-download-retry.json` | server `DownloadFilesServletThrottleTest`, agent `InstallManagerDownloadTest` |
 | `vectors/wake-signal.json` | server `AgentWakeHubTest`, agent `WakeSignalTest` |
 
 The console's `configFields.test.ts` also reads `payloads/config-apply.schema.json`. The rules behind
@@ -68,14 +70,12 @@ edit and its verified report. The Android, server and console tests read the sam
 
 ## Transport
 
-Commands are delivered in the `/checkin` response (see `endpoints.md`). To get them there quickly,
-the agent holds a WebSocket wake channel, `/agent/ws/{deviceNumber}` (`AgentWakeEndpoint` on the
-server, `TransportManager` in the agent): when a command is queued the server sends a small wake
-signal and the agent checks in. The socket carries no commands. A periodic WorkManager check-in is
-the fallback when it is down. The matrix is posted on the enrollment and check-in calls. Nothing here
-assumes the wake channel is reliable; it is an optimization, the check-in loop is the source of truth.
+Every agent can check in over HTTPS. On `/agent/ws/{deviceNumber}` a wake tells the agent to start
+its serial sync loop. WorkManager and the idle heartbeat cover missed signals. From protocol 1.36
+a negotiated socket can also carry lightweight check-ins, commands and results. See
+[lightweight exchanges](endpoints.md#lightweight-exchanges). Full reports, enrollment and downloads use HTTP.
 
-A wake signal is one JSON text frame: `{"wake":"commands"}` (check in now) or
+A wake signal is one JSON text frame: `{"wake":"commands"}` (check in now), `{"wake":"fullSync"}` (request a full report) or
 `{"wake":"interactive","ttlSec":120}` (a console is open: check in every few seconds for `ttlSec` seconds). The agent
 ignores keys it doesn't know, treats a kind it doesn't know like `commands`, and drops a frame without `wake`.
 For a Users action the server may include a positive integer `wakeId` in a commands frame. The agent

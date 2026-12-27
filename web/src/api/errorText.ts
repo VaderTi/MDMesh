@@ -49,6 +49,10 @@ const common = defineMessages({
     id: 'api.error.wifiRadioPolicyInvalid',
     defaultMessage: 'Choose a valid Wi-Fi radio mode.',
   },
+  'error.telemetryPolicy.intervalInvalid': {
+    id: 'api.error.telemetryIntervalInvalid',
+    defaultMessage: 'Enter a whole number from 1 to 1440 minutes.',
+  },
   'error.locationPolicy.intervalInvalid': {
     id: 'api.error.locationIntervalInvalid',
     defaultMessage: 'Enter a whole number from 0 to 1440 minutes.',

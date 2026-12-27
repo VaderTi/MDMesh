@@ -84,6 +84,8 @@ public interface ConfigurationMapper {
             "displayStatus=#{displayStatus}, " +
             "requestUpdates=#{requestUpdates}, " +
             "locationIntervalMinutes=COALESCE(#{locationIntervalMinutes,jdbcType=INTEGER}, locationIntervalMinutes), " +
+            "telemetryIntervalMinutes=CASE WHEN #{telemetryIntervalProvided} THEN #{telemetryIntervalMinutes,jdbcType=INTEGER} " +
+            "ELSE telemetryIntervalMinutes END, " +
             "disableLocation=#{disableLocation}, " +
             "appPermissions=#{appPermissions}, " +
             "pushOptions=#{pushOptions}, " +

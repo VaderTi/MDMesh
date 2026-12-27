@@ -33,7 +33,7 @@
         "intervalMinutes": { "type": "integer", "minimum": 0, "maximum": 1440, "default": 0, "description": "1.32: minimum time between delivered location reports; 0 or omitted reports at each check-in" }
       }
     },
-    "connectivity": { "type": "object", "properties": { "mode": { "enum": ["adaptive", "alwaysOn"], "description": "1.5: the live-connection mode, the same modes as device.powerMode. adaptive = hold the wake socket only while the screen is on or charging (battery-saver, the agent default); alwaysOn = hold it 24/7. Absent = not managed (the device keeps its mode). Older agents ignore it." } } },
+    "connectivity": { "type": "object", "properties": { "telemetryIntervalMinutes": { "type": "integer", "minimum": 1, "maximum": 1440 }, "mode": { "enum": ["adaptive", "alwaysOn"], "description": "1.5: the live-connection mode, the same modes as device.powerMode. adaptive = hold the wake socket only while the screen is on or charging (battery-saver, the agent default); alwaysOn = hold it 24/7. Absent = not managed (the device keeps its mode). Older agents ignore it." } } },
     "appPermissions": {
       "type": "array",
       "description": "Optional per-application runtime permission overrides. Omitted means an older server does not manage this section; an empty list releases every prior MDMesh override.",

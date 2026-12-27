@@ -18,7 +18,7 @@ export interface ConfigurationSummary {
 
 /**
  * When a configuration change reaches its devices, said where the console makes one. A save, or an app added to the
- * configuration, wakes each device with a live connection 1.5 s later (AgentConfigUpdatedListener.WAKE_DELAY_MS);
+ * configuration, schedules staggered wakes for connected devices (AgentConfigUpdatedListener);
  * the others pick it up at their next check-in, the agent's 10-minute heartbeat (WakeKeepAlive.INTERVAL_MS).
  */
 export const configReachMessages = defineMessages<{

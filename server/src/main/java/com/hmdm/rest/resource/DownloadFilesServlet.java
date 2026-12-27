@@ -30,6 +30,8 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLDecoder;
+import java.util.Locale;
+import java.util.concurrent.Semaphore;
 import javax.servlet.ServletException;
 import javax.servlet.ServletOutputStream;
 import javax.servlet.http.HttpServlet;
@@ -57,6 +59,8 @@ public class DownloadFilesServlet extends HttpServlet {
 
     private static final String HEADER_ENROLLMENT_SIGNATURE = "X-Request-Signature";
     private static final String CONTENT_TYPE_APK = "application/vnd.android.package-archive";
+    private static final String RETRY_HEADER = "X-MDMesh-Download-Retry";
+    private final Semaphore apkTransfers = new Semaphore(20);
 
     private static final Logger log = LoggerFactory.getLogger(DownloadFilesServlet.class);
 
@@ -116,6 +120,25 @@ public class DownloadFilesServlet extends HttpServlet {
                 return;
             }
 
+            sendDownload(file, req, resp);
+        } else {
+            log.debug("Not found: {}", path);
+            resp.sendError(404);
+        }
+    }
+
+    /** Older agents and Android provisioning don't retry a busy response. Never queue servlet threads. */
+    void sendDownload(File file, HttpServletRequest req, HttpServletResponse resp) {
+        boolean limited = file.getName().toLowerCase(Locale.ROOT).endsWith(".apk")
+                && "1".equals(req.getHeader(RETRY_HEADER));
+        if (limited && !apkTransfers.tryAcquire()) {
+            resp.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+            resp.setHeader(RETRY_HEADER, "1");
+            resp.setHeader("Retry-After", "5");
+            resp.setHeader("Cache-Control", "no-store");
+            return;
+        }
+        try {
             // XSS: never let a hosted file open as a page on the server's domain (full and partial responses)
             resp.addHeader("Content-Disposition", "attachment; filename=\"" + file.getName() + "\"");
             String range = singleRange(req.getHeader("Range"));
@@ -138,14 +161,19 @@ public class DownloadFilesServlet extends HttpServlet {
 
                 IOUtils.copyLarge(input, outputStream);
                 outputStream.flush();
-            } catch (Exception e) {
-                e.printStackTrace();
             }
-        } else {
-            log.debug("Not found: {}", path);
-            resp.sendError(404);
+        } catch (IOException failure) {
+            // A client can disappear mid-transfer. Never log the APK URL or dump a stack per disconnect.
+            if (resp.isCommitted()) {
+                log.debug("File transfer interrupted ({})", failure.getClass().getSimpleName());
+            } else {
+                resp.reset();
+                resp.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+                log.warn("Could not start file transfer ({})", failure.getClass().getSimpleName());
+            }
+        } finally {
+            if (limited) apkTransfers.release();
         }
-
     }
 
     /**
@@ -205,7 +233,7 @@ public class DownloadFilesServlet extends HttpServlet {
         }
     }
 
-    private void sendPartialContent(String rangeStr, File file, HttpServletResponse resp) {
+    private void sendPartialContent(String rangeStr, File file, HttpServletResponse resp) throws IOException {
         long length = file.length();
         long[] range = byteRange(rangeStr, length);
         if (range == null) {
@@ -228,8 +256,6 @@ public class DownloadFilesServlet extends HttpServlet {
              ServletOutputStream outputStream = resp.getOutputStream()) {
             IOUtils.copyLarge(input, outputStream, range[0], contentLength);
             outputStream.flush();
-        } catch (Exception e) {
-            e.printStackTrace();
         }
     }
 }

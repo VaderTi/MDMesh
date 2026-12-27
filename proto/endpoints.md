@@ -369,6 +369,51 @@ An older server cannot approve a session. Its normal check-in and command endpoi
 - `/checkin` is authenticated by a per-device secret (`Authorization: Bearer <deviceSecret>`),
   minted at `/enroll`, stored server-side only as a SHA-256 hash, verified before any state
   change. Bare `deviceId` is not sufficient — this prevents IDOR / device spoofing.
+## Lightweight exchanges
+
+Protocol 1.36 adds `device.telemetryInterval` and optional `connectivity.telemetryIntervalMinutes`
+(1–1440). Omit the field for agents without the capability and recompute their revision. A process
+starts with a full check-in. Only after `telemetryIntervalSupported: true` may it set
+`telemetryDeferred: true`, omit `telemetry` and report a due fix separately in `location`.
+Preserve the previous census and `telemetryAt`. If `telemetryRequested: true` or support disappears,
+finish the batch before sending a full check-in. Both flags default to false on older servers.
+
+For WSS an agent offers `X-MDMesh-Sync: 1` on the wake handshake. The server opts in with
+`{"syncReady":1}` when the public API has no device address allowlist. Otherwise continue over HTTPS.
+The [shared vector](vectors/wake-signal.json) shows the request and response. `sync` is a positive
+sequence number scoped to the socket. Only one request may be outstanding. Each session serializes
+greetings, wakes and replies. A queue of 16 writes including the current one is the limit. The server
+closes an overloaded socket so the agent can resume over HTTPS. Check the authenticated
+device binding and revocation on every pull. The 64 KiB client frame limit, a fresh route check,
+disconnection or a 15 second timeout select HTTPS. Ignore stale responses.
+
+The server accepts a lightweight request using the same result and policy checks as HTTP. A batch
+of up to 32 commands containing only `config.apply`, `device.lock`, `device.powerMode`,
+`device.locationMode`, `device.lockscreenMessage` or `device.ringStop` may return on the socket
+with `socketDelivery: true`. Request a full HTTPS exchange before claiming any other batch.
+This includes Users, WireGuard, installs, reboot and wipe. A result from a different session or
+from HTTP goes back over HTTPS.
+
+Before dispatch the agent records an interrupted outcome for each fast command and sends
+`received:<sync>` for the current batch. This only confirms receipt. An interrupted action has an
+unknown outcome. Configuration uses its existing revision recovery. On the next serialized exchange,
+process results before recovering any unconfirmed fast commands. Keep results until `resultsAccepted`.
+On reconnect the server issues a wake for pending work, unconfirmed socket deliveries and open
+delivered configurations. A progress frame does not replace the original batch or its receipt ID.
+After a regular pull times out, the agent replaces the stalled socket using reconnect backoff.
+Legacy `ack:<wakeId>` still confirms only a wake. No credential appears in a frame.
+
+A frame with `progress: true` carries a single mid-install configuration report. It goes to the same
+handler as `/config-progress`, never to the command claim loop. On timeout after 1.5 seconds the
+agent retries that report over HTTPS. The ordinary check-in still carries the final outcome.
+
+New download clients offer `X-MDMesh-Download-Retry: 1`. The server can reply 503 with that same
+header and `Retry-After: 5`. Release the response before waiting 5–20 seconds and retry at most
+12 times. Independently, the Android agent retries a verified APK download up to five times
+after a connection loss, timeout or premature EOF, with 5–20 seconds of jitter. Each attempt starts
+the file and digest from scratch. This does not retry the install operation, checksum mismatch,
+certificate rejection, cancellation or arbitrary HTTP errors.
+
 ## Check-in performance (1.35)
 
 The optional `telemetry.performance` object describes completed work before the current collection.

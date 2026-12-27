@@ -17,7 +17,7 @@ internal fun ConfigApplyPayload.diagnostic(at: Long?): DiagnosticConfiguration? 
         for ((key, value) in policies) if (key in KNOWN_POLICIES) put(key, value.policyValue())
         put("kiosk", (kiosk != null).modeValue())
         location?.mode?.diagnosticLocation()?.let { put("location", it) }
-        connectivity?.mode?.diagnosticConnectivity()?.let { put("connectivity", it) }
+        connectivity?.managedMode?.diagnosticConnectivity()?.let { put("connectivity", it) }
         appAccess?.let { put("appAccess", it.enabled.modeValue()) }
         appPermissions?.let { put("apps.permissions", it.sumOf { app -> app.permissions.size }.toString()) }
         if (appUninstallPackages.isNotEmpty()) put("appUninstall", appUninstallPackages.size.toString())

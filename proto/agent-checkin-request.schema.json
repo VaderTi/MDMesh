@@ -37,6 +37,8 @@
         "locationReportingMode": { "enum": ["off", "passive", "active", null] }
       }
     },
+    "telemetryDeferred": { "type": "boolean", "default": false },
+    "location": { "type": "object", "description": "Due location on a deferred census, same shape as telemetry.dynamic.location." },
     "telemetry": {
       "type": "object", "additionalProperties": true,
       "description": "Full device census (TelemetrySnapshot); supersedes state.",

@@ -33,11 +33,15 @@ export interface DeviceLocationPolicy {
   profileIntervalMinutes?: number;
   effectiveIntervalMinutes?: number;
   intervalSupported?: boolean;
+  telemetryIntervalMinutes?: number | null;
+  profileTelemetryIntervalMinutes?: number | null;
+  effectiveTelemetryIntervalMinutes?: number | null;
+  telemetryIntervalSupported?: boolean;
   actualServices?: boolean;
   actualReporting?: string;
 }
 
-export type DeviceLocationPolicyUpdate = Pick<DeviceLocationPolicy, 'services' | 'reporting' | 'intervalMinutes'> & { confirmTracking?: true };
+export type DeviceLocationPolicyUpdate = Pick<DeviceLocationPolicy, 'services' | 'reporting' | 'intervalMinutes' | 'telemetryIntervalMinutes'> & { confirmTracking?: true };
 
 const locationPolicyPath = (number: number | string) => `/private/agent/v1/devices/${number}/location-policy`;
 

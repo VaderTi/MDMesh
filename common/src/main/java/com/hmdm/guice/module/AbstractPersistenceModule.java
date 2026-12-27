@@ -44,6 +44,12 @@ public abstract class AbstractPersistenceModule extends MyBatisModule {
      * <p>A context for module usage.</p>
      */
     protected final ServletContext context;
+    private static final int MAX_CONNECTIONS = 30;
+
+    /** Only the main pool sees synchronized bursts of agent requests. */
+    protected boolean retainPeakConnections() {
+        return false;
+    }
 
     /**
      * <p>Constructs new <code>PersistenceModule</code> instance for use in specified context.</p>
@@ -81,7 +87,10 @@ public abstract class AbstractPersistenceModule extends MyBatisModule {
             }
         }
 
-        this.bindConstant().annotatedWith(Names.named("mybatis.pooled.maximumActiveConnections")).to(30);
+        this.bindConstant().annotatedWith(Names.named("mybatis.pooled.maximumActiveConnections")).to(MAX_CONNECTIONS);
+        if (retainPeakConnections()) {
+            this.bindConstant().annotatedWith(Names.named("mybatis.pooled.maximumIdleConnections")).to(MAX_CONNECTIONS);
+        }
         this.environmentId("production");
         this.bindDataSourceProviderType(PooledDataSourceProvider.class);
         this.bindTransactionFactoryType(JdbcTransactionFactory.class);

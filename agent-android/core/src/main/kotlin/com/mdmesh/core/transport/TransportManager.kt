@@ -1,5 +1,8 @@
 package com.mdmesh.core.transport
 
+import com.mdmesh.core.net.ResponseEnvelope
+import com.mdmesh.proto.AgentCheckInRequest
+import com.mdmesh.proto.AgentCheckInResponse
 import com.mdmesh.core.store.AgentPerformance
 import com.mdmesh.devicepolicy.bestEffort
 
@@ -9,12 +12,14 @@ import com.mdmesh.core.config.ServerConfigStore
 import com.mdmesh.core.di.ApiHttpClient
 import com.mdmesh.core.di.AgentScope
 import com.mdmesh.core.sync.SyncStatus
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -30,9 +35,8 @@ import kotlin.random.Random
  * reconnected with capped, jittered backoff. Each wake invokes the host's `onWake` (the foreground service maps that
  * to a check-in or a fast-sync burst).
  *
- * Wake-to-sync: the socket carries only a tiny signal, so an idle device transfers ~nothing; the
- * actual command pull happens over the authenticated HTTPS /checkin. The WorkManager floor is the
- * backstop when the socket is down.
+ * A negotiated socket can also carry a lightweight exchange. The coordinator retains the
+ * same serial execution and HTTPS fallback on older servers or when the socket is down.
  *
  * The channel is a small state machine ([State]) and every transition happens under this object's lock. Each socket
  * gets a generation number, and its callbacks act only while the state still holds that generation. So a socket that
@@ -85,7 +89,7 @@ class TransportManager internal constructor(
         // worker) brings the socket back within that cycle instead. Only when the socket never opened, though: if it
         // opened and was then cut, the server was reachable all along, and the check-in may even be the one this
         // socket's own wake started (open -> wake -> check-in -> cut -> retry -> open ... would defeat the backoff).
-        scope.launch { serverReachable.collect { retryNow("server reachable", onlyIfNeverOpened = true) } }
+        scope.launch { serverReachable.collect { serverReturned() } }
     }
 
     internal sealed class State(val name: String) {
@@ -94,8 +98,14 @@ class TransportManager internal constructor(
         class Connecting(val gen: Int) : State("Connecting") { var socket: WebSocket? = null }
         class Connected(val gen: Int, val socket: WebSocket, val since: Long) : State("Connected")
         /** [afterOpen]: the dropped socket had opened, so the server was reachable. */
-        class Backoff(val gen: Int, val delayMs: Long, val boundMs: Long, val job: Job, val afterOpen: Boolean) :
-            State("Backoff")
+        class Backoff(
+            val gen: Int,
+            val delayMs: Long,
+            val boundMs: Long,
+            val job: Job,
+            val afterOpen: Boolean,
+            val network: CompletableDeferred<Unit>,
+        ) : State("Backoff")
     }
 
     // All guarded by `this`.
@@ -148,19 +158,21 @@ class TransportManager internal constructor(
         moveTo(State.Stopped, ++generation)
     }
 
-    /** The device has a network again: don't sit out the rest of a backoff. */
-    fun onNetworkAvailable() = retryNow("network available")
+    /** One hint per backoff, even when Android reports several networks at once. */
+    val onNetworkAvailable: () -> Unit = {
+        synchronized(this) { (state as? State.Backoff)?.network }?.complete(Unit)
+    }
 
     /**
      * Ends a pending backoff early. The failure count stays, so if the socket itself keeps failing (a proxy that
      * blocks WebSockets) each hint costs one attempt, not a fresh run of short backoffs.
      */
     @Synchronized
-    private fun retryNow(reason: String, onlyIfNeverOpened: Boolean = false) {
+    private fun serverReturned() {
         val s = state as? State.Backoff ?: return
-        if (onlyIfNeverOpened && s.afterOpen) return
+        if (s.afterOpen || s.network.isCompleted) return
         s.job.cancel()
-        log("$reason, retrying now")
+        log("server reachable, retrying now")
         connect()
     }
 
@@ -176,6 +188,7 @@ class TransportManager internal constructor(
             val request = Request.Builder()
                 .url("${baseUrl()}/agent/ws/$deviceId")
                 // Secret goes in the handshake header, never the URL (query strings leak into logs).
+                .addHeader("X-MDMesh-Sync", "1")
                 .addHeader("Authorization", "Bearer $secret")
                 .build()
             sockets.newWebSocket(request, Listener(gen))
@@ -187,6 +200,29 @@ class TransportManager internal constructor(
             return
         }
         if (state === connecting) connecting.socket = socket else socket.cancel() // already failed meanwhile
+    }
+
+    private val exchanges = SocketExchange { stalled ->
+        synchronized(this) {
+            val current = state as? State.Connected
+            if (current?.socket === stalled) {
+                dropped(current.gen, code = null)
+                stalled.cancel()
+            }
+        }
+    }
+    internal fun receipt(data: AgentCheckInResponse) = exchanges.receipt(data)
+
+    internal suspend fun exchange(
+        authorization: String,
+        request: AgentCheckInRequest,
+        progress: Boolean = false,
+    ): ResponseEnvelope<AgentCheckInResponse>? {
+        val socket = synchronized(this) {
+            if (request.deviceId != deviceId || authorization != "Bearer $secret") return null
+            (state as? State.Connected)?.socket
+        }
+        return socket?.let { exchanges.pull(it, request, progress) }
     }
 
     private var openedBefore = false
@@ -204,10 +240,11 @@ class TransportManager internal constructor(
     private fun received(gen: Int, socket: WebSocket, text: String) {
         val s = state
         if (s !is State.Connected || s.gen != gen) return socket.cancel() // superseded
+        if (exchanges.receive(socket, text)) return
         val signal = WakeSignal.parse(text)
         val cb = onWake
         if (signal != null && cb != null) {
-            // HTTP check-in is still the sole way to claim a command.
+            // A wake receipt is independent of command results.
             signal.receipt()?.let { bestEffort { socket.send(it) } }
             scope.launch {
                 runCatching { cb(signal) }
@@ -246,24 +283,27 @@ class TransportManager internal constructor(
         val delayMs = if (code == CLOSE_POLICY) policyJitter(bound, random) else fullJitter(bound, random)
         failures++
         val next = ++generation
+        val network = CompletableDeferred<Unit>()
         val job = scope.launch {
-            delay(delayMs)
-            backoffElapsed(next)
+            // Stagger a site's simultaneous Wi-Fi recovery, without extending an earlier scheduled dial.
+            withTimeoutOrNull(delayMs) {
+                network.await()
+                delay(random.nextLong(1L, NETWORK_JITTER_MS + 1))
+            }
+            synchronized(this@TransportManager) {
+                val current = state
+                if (current is State.Backoff && current.gen == next) connect()
+            }
         }
         val why = if (code == null) "" else " close=$code"
-        moveTo(State.Backoff(next, delayMs, bound, job, afterOpen = since != null), next, why)
-    }
-
-    @Synchronized
-    private fun backoffElapsed(gen: Int) {
-        val s = state
-        if (s is State.Backoff && s.gen == gen) connect()
+        moveTo(State.Backoff(next, delayMs, bound, job, afterOpen = since != null, network = network), next, why)
     }
 
     /** Caller holds the lock. Logs no device id, URL or secret. */
     private fun moveTo(next: State, gen: Int, why: String = "") {
         val from = state
         state = next
+        exchanges.disconnect()
         val extra = if (next is State.Backoff) {
             " retry in ${next.delayMs}ms bound=${next.boundMs}ms failures=$failures"
         } else {
@@ -294,6 +334,7 @@ class TransportManager internal constructor(
         private const val PING_SECONDS = 30L
         const val STABLE_SESSION_MS = 30_000L
         const val MIN_BACKOFF_MS = 1_000L
+        private const val NETWORK_JITTER_MS = 5_000L
         const val CLOSE_NORMAL = 1000
         const val CLOSE_GOING_AWAY = 1001
         const val CLOSE_POLICY = 1008

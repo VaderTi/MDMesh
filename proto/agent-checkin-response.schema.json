@@ -8,6 +8,9 @@
   "required": ["protocolVersion", "commands"],
   "properties": {
     "protocolVersion": { "type": "string", "pattern": "^\\d+\\.\\d+$" },
+    "socketDelivery": { "type": "boolean", "default": false },
+    "telemetryIntervalSupported": { "type": "boolean", "default": false },
+    "telemetryRequested": { "type": "boolean", "default": false },
     "commands": {
       "type": "array",
       "description": "Capability-gated commands for this device.",

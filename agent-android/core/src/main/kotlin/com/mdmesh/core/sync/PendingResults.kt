@@ -2,11 +2,16 @@ package com.mdmesh.core.sync
 
 import android.content.Context
 import android.util.Log
+import com.mdmesh.core.command.CommandResults
+import com.mdmesh.devicepolicy.commitChanges
+import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
 import com.mdmesh.proto.CommandStatus
+import com.mdmesh.proto.DeviceAction
 import com.mdmesh.proto.ProtocolJson
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.builtins.ListSerializer
+import java.io.IOException
 import java.util.IdentityHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -30,6 +35,12 @@ class PendingResults(private val backup: Backup = Backup.None) {
         fun read(): String?
         fun write(raw: String?)
         fun writeSnapshot(encode: () -> String?) = write(encode())
+        /** The receipt must not precede the durable write. Test backups are synchronous. */
+        fun commit(raw: String): Boolean {
+            write(raw)
+            flush()
+            return read() == raw
+        }
         /** Returns once every earlier [write] is on disk. */
         fun flush() = Unit
 
@@ -55,6 +66,12 @@ class PendingResults(private val backup: Backup = Backup.None) {
         private var queued: (() -> String?)? = null
 
         override fun write(raw: String?) = writeSnapshot { raw }
+
+        override fun commit(raw: String): Boolean {
+            // PendingResults holds its lock, so no newer snapshot can be queued between the barrier and commit.
+            flush()
+            return prefs.commitChanges { putString(KEY, raw) }
+        }
 
         // At most one snapshot is encoding/committing and one waits. Schedule under the same lock as
         // replacement so a flush barrier always follows the task that owns the caller's snapshot.
@@ -113,6 +130,24 @@ class PendingResults(private val backup: Backup = Backup.None) {
     fun saved(id: String): CommandResult? {
         load()
         return buffer.lastOrNull { it.commandId == id }
+    }
+
+    /**
+     * Before acknowledging a socket batch, persist a conservative outcome for each fast command.
+     * The dispatcher replaces it via [addNow]. After interruption a new process reports the outcome as
+     * unknown rather than repeating an operation. Configuration recovery uses the applied revision.
+     */
+    @Synchronized
+    internal fun registerSocket(commands: List<CommandEnvelope>): Set<String> {
+        load()
+        val markers = commands.filterNot { it.type == DeviceAction.CONFIG_APPLY }.map {
+            CommandResults.failed(it, "Socket command interrupted; outcome unknown")
+        }
+        if (markers.isEmpty()) return emptySet()
+        val raw = ProtocolJson.json.encodeToString(SERIALIZER, inFlight + buffer + markers)
+        if (!backup.commit(raw)) throw IOException("Could not save socket commands")
+        buffer.addAll(markers)
+        return markers.mapTo(mutableSetOf()) { it.commandId }
     }
 
     @Synchronized

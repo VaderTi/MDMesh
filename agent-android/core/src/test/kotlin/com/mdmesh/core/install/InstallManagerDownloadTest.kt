@@ -2,6 +2,7 @@ package com.mdmesh.core.install
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.mdmesh.core.testing.protoVector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -9,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
 import okhttp3.EventListener
 import okhttp3.Interceptor
@@ -104,6 +106,47 @@ class InstallManagerDownloadTest {
 
     private fun request(sha256: String = sha) =
         InstallRequest(url = "http://lan/app.apk", packageName = "com.example.absent", sha256 = sha256)
+
+    @Test
+    fun `busy APK transfers wait for a slot before retry and still verify the response`() = runBlocking {
+        val vector = protoVector("apk-download-retry.json")
+        val header = vector.getValue("optInHeader").jsonPrimitive.content
+        val value = vector.getValue("optInValue").jsonPrimitive.content
+        val busy = vector.getValue("busyStatus").jsonPrimitive.content.toInt()
+        val retryAfter = vector.getValue("retryAfter").jsonPrimitive.content
+        val waits = mutableListOf<Long>()
+        var calls = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            assertEquals(value, chain.request().header(header))
+            if (++calls == 1) respond(chain, busy, apk).newBuilder()
+                .header(header, value).header("Retry-After", retryAfter).build()
+            else respond(chain, 200, apk)
+        }.build()
+        val downloader = ApkDownloader(context, client) { waits.add(it) }
+        downloader.withVerifiedApks(request(), { error(it) }) { files ->
+            assertTrue(files.single().readBytes().contentEquals(apk))
+        }
+        assertEquals(2, calls)
+        assertTrue(waits.single() in 5_000L until 20_000L)
+        assertTrue(leftovers().isEmpty())
+    }
+
+    @Test
+    fun `busy retries stop and unmarked 503 is never retried`() = runBlocking {
+        for (marked in listOf(true, false)) {
+            var calls = 0
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                calls++
+                respond(chain, 503, apk).newBuilder().header("Retry-After", "5")
+                    .apply { if (marked) header("X-MDMesh-Download-Retry", "1") }.build()
+            }.build()
+            val downloader = ApkDownloader(context, client) {}
+            val failure = downloader.withVerifiedApks(request(), { it }) { error("must not dispatch") }
+            assertTrue(failure.contains("HTTP 503"))
+            assertEquals(if (marked) 13 else 1, calls)
+            assertTrue(leftovers().isEmpty())
+        }
+    }
 
     @Test
     fun `only distinct hashed remote packages may overlap and agent updates are barriers`() {
@@ -340,6 +383,56 @@ class InstallManagerDownloadTest {
         val outcome = manager { error("must not download") }.install(req)
         assertTrue((outcome as InstallOutcome.Failure).reason.startsWith("checksum mismatch"))
         assertTrue(local.readBytes().contentEquals(apk))
+    }
+
+    @Test
+    fun `interrupted verified download restarts the file and digest after a server restart`() = runBlocking {
+        var calls = 0
+        val waits = mutableListOf<Long>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            when (++calls) {
+                1 -> respond(chain, ByteArray(16384), atEnd = { throw java.net.SocketException("reset") })
+                2 -> throw java.net.ConnectException("server starting")
+                else -> respond(chain, 200, apk)
+            }
+        }.build()
+        val downloader = ApkDownloader(context, client) { waits.add(it) }
+        downloader.withVerifiedApks(request(), { error(it) }) { files ->
+            assertTrue(files.single().readBytes().contentEquals(apk))
+        }
+        assertEquals(3, calls)
+        assertEquals(2, waits.size)
+        assertTrue(waits.all { it in 5_000L until 20_000L })
+        assertTrue(leftovers().isEmpty())
+    }
+
+    @Test
+    fun `a server closing a fixed length response mid APK can serve the next attempt`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("truncated payload")
+                .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+            server.enqueue(MockResponse().setBody(Buffer().write(apk)))
+            val downloader = ApkDownloader(context, OkHttpClient()) {}
+            val req = request().copy(url = server.url("/app.apk").toString())
+            downloader.withVerifiedApks(req, { error(it) }) { files ->
+                assertTrue(files.single().readBytes().contentEquals(apk))
+            }
+            assertEquals(2, server.requestCount)
+            assertTrue(leftovers().isEmpty())
+        }
+    }
+
+    @Test
+    fun `disconnects are bounded and certificate errors fail immediately`() = runBlocking {
+        for (error in listOf(java.net.SocketTimeoutException(), javax.net.ssl.SSLHandshakeException("bad certificate"))) {
+            var calls = 0
+            val client = OkHttpClient.Builder().addInterceptor { calls++; throw error }.build()
+            val downloader = ApkDownloader(context, client) {}
+            val failure = downloader.withVerifiedApks(request(), { it }) { error("must not dispatch") }
+            assertTrue(failure.contains("apk fetch failed"))
+            assertEquals(if (error is java.net.SocketTimeoutException) 6 else 1, calls)
+            assertTrue(leftovers().isEmpty())
+        }
     }
 
     @Test

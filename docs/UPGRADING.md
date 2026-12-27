@@ -10,6 +10,27 @@ For the release you update to, read the page at [its tag](https://github.com/MDM
 
 ## Version notes
 
+### Optional telemetry interval and socket delivery
+
+Deploy the server and console together first. The automatic migrations add optional intervals to
+configurations and device overrides, plus a delivery flag to the command queue. Older agents keep
+using HTTPS and their original configuration revisions. Upgrade a pilot group of agents and set
+[the full telemetry interval](CONFIGURATION_SETTINGS.md#full-telemetry-interval) before rolling out
+to the fleet. Leaving the interval blank keeps full reports on every check-in.
+
+Allow WebSocket upgrades and the `X-MDMesh-Sync` header to enable lightweight socket exchanges.
+A configured device IP allowlist keeps command delivery on HTTPS. No extra ports or services are
+required. Each process owns its live sessions. Check-ins recover missed notifications across nodes.
+
+Check PostgreSQL connection capacity before a fleet rollout. The main pool still opens up to 30
+connections per server process, but now keeps those connections for reuse after a burst. Budget
+additional slots for plugins, other applications, migrations and administration. Compare
+`SHOW max_connections` with peak usage in `pg_stat_activity`, including idle sessions.
+
+Configuration saves notify up to 25 connected devices per second per server process. New agents
+share 20 concurrent APK transfers per Tomcat servlet. Provisioning, older agents, external file
+servers and the supervisor's agent mirror do not participate in this limit.
+
 ### Configuration cards and devices without a configuration
 
 Update the console and server together for app counts and the **Unassigned** filter. An older server cannot

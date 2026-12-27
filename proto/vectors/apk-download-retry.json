@@ -1,0 +1,6 @@
+{
+  "optInHeader": "X-MDMesh-Download-Retry",
+  "optInValue": "1",
+  "busyStatus": 503,
+  "retryAfter": "5"
+}

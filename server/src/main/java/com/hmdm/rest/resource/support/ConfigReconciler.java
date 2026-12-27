@@ -284,11 +284,17 @@ public class ConfigReconciler {
     private static DesiredConfig forAgent(DesiredConfig doc, Set<String> deviceTokens) {
         if (doc != null && ((doc.getAppPermissions() != null && !managesAppPermissions(deviceTokens))
                 || (doc.getAppAccess() != null && !managesAppAccess(deviceTokens))
+                || stripTelemetryInterval(doc, deviceTokens)
                 || (doc.getAppUninstallPackages() != null && !managesAppUninstall(deviceTokens)))) {
             return DesiredConfigBuilder.withoutSections(doc, !managesAppPermissions(deviceTokens),
-                    !managesAppAccess(deviceTokens), !managesAppUninstall(deviceTokens));
+                    !managesAppAccess(deviceTokens), !managesAppUninstall(deviceTokens), stripTelemetryInterval(doc, deviceTokens));
         }
         return doc;
+    }
+
+    private static boolean stripTelemetryInterval(DesiredConfig doc, Set<String> tokens) {
+        return doc.getConnectivity() != null && doc.getConnectivity().getTelemetryIntervalMinutes() != null
+                && !AgentCapabilityTokens.isAllowed(DesiredConfigBuilder.TELEMETRY_INTERVAL_CAPABILITY, tokens);
     }
 
     private static boolean managesAppUninstall(Set<String> tokens) {
@@ -356,8 +362,9 @@ public class ConfigReconciler {
         boolean stripAccess = doc.getAppAccess() != null && !managesAppAccess(deviceTokens);
         boolean stripUninstall = doc.getAppUninstallPackages() != null && doc.getAppUninstallPackages().isEmpty()
                 && !managesAppUninstall(deviceTokens);
-        if (!stripPermissions && !stripAccess && !stripUninstall) return doc.getRevision();
-        return DesiredConfigBuilder.withoutSections(doc, stripPermissions, stripAccess, stripUninstall).getRevision();
+        boolean stripInterval = stripTelemetryInterval(doc, deviceTokens);
+        if (!stripPermissions && !stripAccess && !stripUninstall && !stripInterval) return doc.getRevision();
+        return DesiredConfigBuilder.withoutSections(doc, stripPermissions, stripAccess, stripUninstall, stripInterval).getRevision();
     }
 
     /** Revision of the document after removing only sections this agent cannot apply. */

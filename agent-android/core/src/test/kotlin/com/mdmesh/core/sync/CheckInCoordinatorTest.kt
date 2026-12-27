@@ -144,6 +144,8 @@ class CheckInCoordinatorTest {
         config: ConfigApplier? = null,
         stateSource: DeviceStateSource = DeviceStateSource { null },
         telemetry: TelemetrySource = TelemetrySource { null },
+        interval: () -> Int? = { null },
+        firstOffset: (Long) -> Long = { 0L },
         performance: AgentPerformance = AgentPerformance { testScheduler.currentTime },
     ): CheckInCoordinator {
         val eventSink = events ?: object : com.mdmesh.core.telemetry.EventSink {
@@ -166,6 +168,7 @@ class CheckInCoordinatorTest {
             stateSource = stateSource,
             config = config,
             telemetrySource = telemetry,
+            telemetrySchedule = TelemetrySchedule(interval, firstOffset) { testScheduler.currentTime },
             performance = performance,
             eventSink = eventSink,
             syncStatus = syncStatus,
@@ -178,6 +181,137 @@ class CheckInCoordinatorTest {
 
     private fun command(id: String) =
         CommandEnvelope(commandId = id, issuedAt = "2026-01-01T00:00:00Z", type = "test.cmd")
+
+    private fun sampleState() = DynamicState(
+        50, "good", 25.0, 4000, "none", 1, 1, "wifi",
+        screenOn = true, locked = false, kioskActive = false, uptimeMs = 1, lastBootAt = 1,
+    )
+
+    @Test
+    fun `a negotiated interval skips collection but preserves location and immediately reports results`() = runTest {
+        val api = FakeMdmApi()
+        val support = AgentCheckInResponse(telemetryIntervalSupported = true)
+        api.checkInResponse = ResponseEnvelope(status = "OK", data = support)
+        val fix = com.mdmesh.proto.LocationDto(1.0, 2.0, capturedAt = 3)
+        val source = object : TelemetrySource {
+            var collected = 0
+            var located = false
+            override suspend fun snapshot() = TelemetrySnapshot(sampleState()).also { collected++ }
+            override fun locationOnly() = if (located) null else fix
+            override fun locationReported() { located = true }
+        }
+        val sync = coordinator(api, PendingResults(), telemetry = source, interval = { 30 })
+        sync.runOnce()
+        api.checkInReplies += support.copy(commands = listOf(command("lock")))
+        sync.runOnce()
+        assertEquals(1, source.collected)
+        assertTrue(source.located)
+        assertEquals(fix, api.checkInRequests[1].location)
+        assertNull(api.checkInRequests[2].location)
+        assertEquals("lock", api.checkInRequests[2].results.single().commandId)
+        testScheduler.advanceTimeBy(30 * 60_000L)
+        sync.runOnce()
+        sync.runOnce(trigger = CheckInCoordinator.Trigger.FULL_SYNC)
+        assertEquals(3, source.collected)
+        assertEquals(listOf(false, true, true, false, false), api.checkInRequests.map { it.telemetryDeferred })
+    }
+
+    @Test
+    fun `command wake and its result do not wait for GPS even when the report is due`() = runTest {
+        val api = FakeMdmApi()
+        val support = AgentCheckInResponse(telemetryIntervalSupported = true)
+        api.checkInResponse = ResponseEnvelope(status = "OK", data = support)
+        val source = object : TelemetrySource {
+            var reads = 0
+            override suspend fun snapshot() = TelemetrySnapshot(sampleState()).also { reads++ }
+            override fun locationOnly() = null.also { reads++ }
+        }
+        val sync = coordinator(api, PendingResults(), telemetry = source, interval = { 1 })
+        sync.runOnce()
+        testScheduler.advanceTimeBy(60_000L)
+        api.checkInReplies += support.copy(commands = listOf(command("fast")))
+        sync.runOnce(trigger = CheckInCoordinator.Trigger.COMMAND)
+        assertEquals(1, source.reads)
+        assertEquals("fast", api.checkInRequests.last().results.single().commandId)
+        sync.runScheduledReport()
+        assertEquals(2, source.reads)
+    }
+
+    @Test
+    fun `only the first planned interval is spread by at most ten percent and one minute`() = runTest {
+        for ((minutes, jitter) in listOf(1 to 6_000L, 30 to 60_000L)) {
+            val start = testScheduler.currentTime
+            val api = FakeMdmApi()
+            val support = AgentCheckInResponse(telemetryIntervalSupported = true)
+            api.checkInResponse = ResponseEnvelope(status = "OK", data = support)
+            val sync = coordinator(api, PendingResults(), interval = { minutes }, firstOffset = { it },
+                telemetry = TelemetrySource { TelemetrySnapshot(sampleState()) })
+            sync.runOnce()
+            sync.runOnce(trigger = CheckInCoordinator.Trigger.POWER)
+            repeat(2) { sync.runScheduledReport() }
+            assertEquals(start + minutes * 120_000L + jitter, testScheduler.currentTime)
+        }
+    }
+
+    @Test
+    fun `negotiated reports send power as state and network changes as a fresh snapshot`() = runTest {
+        val api = FakeMdmApi()
+        var minutes: Int? = null
+        val source = object : TelemetrySource {
+            override suspend fun snapshot() = TelemetrySnapshot(sampleState())
+            override suspend fun snapshotAfterNetworkChange() = TelemetrySnapshot(sampleState().copy(wifiSsid = "New"))
+        }
+        val charging = AgentDeviceStateDto(13, true, false, false, "13", 1L)
+        val sync = coordinator(api, PendingResults(), interval = { minutes }, telemetry = source,
+            stateSource = DeviceStateSource { charging })
+        sync.runOnce()
+        sync.runOnce(trigger = CheckInCoordinator.Trigger.NETWORK)
+        assertEquals(1, api.checkInRequests.size)
+        val support = AgentCheckInResponse(telemetryIntervalSupported = true)
+        api.checkInResponse = ResponseEnvelope(status = "OK", data = support)
+        sync.runOnce()
+        sync.runOnce(trigger = CheckInCoordinator.Trigger.POWER)
+        assertEquals(2, api.checkInRequests.size)
+        minutes = 30
+        sync.runOnce()
+        sync.runOnce(trigger = CheckInCoordinator.Trigger.POWER)
+        assertTrue(api.checkInRequests.last().telemetryDeferred)
+        assertEquals(charging, api.checkInRequests.last().state)
+        sync.runOnce(trigger = CheckInCoordinator.Trigger.NETWORK)
+        assertEquals("New", api.checkInRequests.last().telemetry?.dynamic?.wifiSsid)
+        assertEquals(CheckInConnection.FRESH, api.checkInConnections.last())
+    }
+
+    @Test
+    fun `active service honors short intervals and a policy change replaces the timer`() = runTest {
+        val api = FakeMdmApi()
+        val support = AgentCheckInResponse(telemetryIntervalSupported = true)
+        api.checkInResponse = ResponseEnvelope(status = "OK", data = support)
+        var minutes = 30
+        val sync = coordinator(api, PendingResults(), interval = { minutes },
+            telemetry = TelemetrySource { TelemetrySnapshot(sampleState()) })
+        sync.runOnce()
+        val scheduled = async { sync.runScheduledReport() }
+        testScheduler.advanceTimeBy(10_000)
+        minutes = 1
+        sync.runOnce()
+        assertTrue(api.checkInRequests.last().telemetryDeferred)
+        scheduled.await()
+        assertEquals(60_000L, testScheduler.currentTime)
+        assertEquals(3, api.checkInRequests.size)
+        assertNotNull(api.checkInRequests.last().telemetry)
+    }
+
+    @Test
+    fun `request for inventory and server rollback both trigger a full followup before returning`() = runTest {
+        val api = FakeMdmApi()
+        val support = AgentCheckInResponse(telemetryIntervalSupported = true)
+        api.checkInReplies.addAll(listOf(support, support.copy(telemetryRequested = true), support))
+        val sync = coordinator(api, PendingResults(), interval = { 60 },
+            telemetry = TelemetrySource { TelemetrySnapshot(sampleState()) })
+        repeat(4) { sync.runOnce() }
+        assertEquals(listOf(false, true, false, true, false, false), api.checkInRequests.map { it.telemetryDeferred })
+    }
 
     @Test
     fun `dispatches returned commands and buffers their results`() = runTest {
@@ -824,6 +958,48 @@ class CheckInCoordinatorTest {
     }
 
     @Test
+    fun `socket interruption leaves only the uncertain fast command marked failed on restart`() = runTest {
+        val backup = FakeBackup()
+        val api = FakeMdmApi()
+        api.checkInReplies += AgentCheckInResponse(
+            commands = listOf(
+                command("finished"), cmd("running", "test.hang"), cmd("policy", DeviceAction.CONFIG_APPLY),
+            ),
+            socketDelivery = true,
+        )
+        val process = launch { coordinator(api, PendingResults(backup)).runOnce() }
+        testScheduler.advanceUntilIdle()
+        process.cancel()
+        val recovered = PendingResults(backup).drain()
+        assertEquals(listOf("finished", "running"), recovered.map { it.commandId })
+        assertEquals(listOf(CommandStatus.DONE, CommandStatus.FAILED), recovered.map { it.status })
+        assertTrue(recovered.last().detail.orEmpty().contains("outcome unknown"))
+    }
+
+    @Test
+    fun `a failed socket journal commit prevents execution and allows redelivery`() = runTest {
+        val backup = object : PendingResults.Backup {
+            var raw: String? = null
+            var writable = false
+            override fun read(): String? = raw
+            override fun write(raw: String?) { if (writable) this.raw = raw }
+        }
+        val api = FakeMdmApi()
+        val probe = ThreadProbeHandler()
+        val batch = AgentCheckInResponse(commands = listOf(cmd("fast", probe.type)), socketDelivery = true)
+        api.checkInReplies.addAll(listOf(batch, batch))
+        val pending = PendingResults(backup)
+        val sync = coordinator(api, pending, probe = probe)
+        sync.expectFailure<IOException>()
+        assertNull(probe.ranOn)
+        assertNull(pending.saved("fast"))
+        backup.writable = true
+        sync.runOnce()
+        assertNotNull(probe.ranOn)
+        assertEquals(CommandStatus.DONE, PendingResults(backup).drain().single().status)
+    }
+
+    @Test
     fun `each result is persisted as soon as its command finishes`() = runTest {
         val backup = FakeBackup()
         val api = FakeMdmApi().apply {
@@ -881,8 +1057,7 @@ class CheckInCoordinatorTest {
             val ran = mutableListOf<String>()
             val telemetry = TelemetrySource {
                 TelemetrySnapshot(
-                    DynamicState(50, "good", 25.0, 4000, "none", 1, 1, "wifi",
-                        screenOn = true, locked = false, kioskActive = false, uptimeMs = 1, lastBootAt = 1),
+                    sampleState(),
                     androidUsers = AndroidUsersSnapshot(true, ran.size.toLong(), emptyList()),
                 )
             }

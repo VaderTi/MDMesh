@@ -3755,4 +3755,20 @@
         <rollback></rollback>
     </changeSet>
 
+    <changeSet id="26.12.27-telemetry-interval" author="mdmesh" context="common">
+        <sql>
+            ALTER TABLE configurations ADD COLUMN telemetryIntervalMinutes INTEGER CHECK (telemetryIntervalMinutes BETWEEN 1 AND 1440);
+            ALTER TABLE device_location_policy ADD COLUMN telemetryIntervalMinutes INTEGER CHECK (telemetryIntervalMinutes BETWEEN 1 AND 1440);
+        </sql>
+        <rollback>
+            ALTER TABLE device_location_policy DROP COLUMN telemetryIntervalMinutes;
+            ALTER TABLE configurations DROP COLUMN telemetryIntervalMinutes;
+        </rollback>
+    </changeSet>
+
+    <changeSet id="26.12.27-socket-delivery" author="mdmesh" context="common">
+        <sql>ALTER TABLE agentCommand ADD COLUMN socketDelivery BOOLEAN NOT NULL DEFAULT FALSE;</sql>
+        <rollback>ALTER TABLE agentCommand DROP COLUMN socketDelivery;</rollback>
+    </changeSet>
+
 </databaseChangeLog>

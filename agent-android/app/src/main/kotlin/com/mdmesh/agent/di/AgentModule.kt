@@ -357,6 +357,7 @@ object AgentModule {
         androidUsers = androidUsers::snapshot,
         userApps = userApps,
         locationDelivered = dynamic::locationDelivered,
+        location = { dynamic.locationOnly() },
         wireGuard = { fresh -> performance.measure(AgentPerformance.Phase.VPN) { wireGuard.snapshot(fresh) } },
     )
 

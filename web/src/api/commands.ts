@@ -301,6 +301,7 @@ export interface DeviceState {
   androidRelease: string; lastBootAt: number; updatedAt: number;
   /** When the stored telemetry was reported: a check-in without telemetry keeps the last one. */
   telemetryAt?: number | null;
+  wakeConnected?: boolean;
   agentVersion?: string | null;
   powerMode?: string | null;
   appliedConfigRevision?: string | null;

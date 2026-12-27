@@ -557,7 +557,9 @@ export function DeviceDetailPage() {
             setDs(v);
             setDsLoaded(true);
           })
-          .catch(() => undefined),
+          .catch(() => {
+            if (on) setDs(previous => previous?.wakeConnected == null ? previous : { ...previous, wakeConnected: undefined });
+          }),
         getConfigStatus(number)
           .then((v) => {
             if (!on || generation !== configStatusGeneration.current) return;
@@ -1073,12 +1075,25 @@ export function DeviceDetailPage() {
   const power = powerLabel(ds?.powerMode);
   const connection = net && power ? `${net} · ${power.toLowerCase()}` : net ?? power ?? DASH;
 
+  const telemetryAt = validTime(ds?.telemetryAt);
   const statusItems: KeyValueItem[] = [
     { key: 'battery', label: 'Battery', value: batteryText },
-    // The telemetry's screenOn, as of the last check-in: the compact state's `locked` is always false (#373).
+    // The telemetry's screenOn, as of the last full report: the compact state's `locked` is always false (#373).
     { key: 'screen', label: 'Screen', value: dyn.screenOn === true ? 'On' : dyn.screenOn === false ? 'Off' : DASH },
     { key: 'kiosk', label: 'Kiosk', value: kioskText },
     { key: 'conn', label: 'Connection', value: connection },
+    ...(typeof ds?.wakeConnected === 'boolean' ? [{
+      key: 'socket',
+      label: intl.formatMessage({ id: 'device.socket.label', defaultMessage: 'WebSocket' }),
+      value: ds.wakeConnected
+        ? intl.formatMessage({ id: 'device.socket.connected', defaultMessage: 'Connected' })
+        : intl.formatMessage({ id: 'device.socket.disconnected', defaultMessage: 'Disconnected' }),
+    }] : []),
+    ...(telemetryAt ? [{
+      key: 'telemetryAge',
+      label: intl.formatMessage({ id: 'device.telemetry.age', defaultMessage: 'Telemetry age' }),
+      value: <time dateTime={isoTime(telemetryAt)} title={fmtDateTime(telemetryAt)}>{fmtAge(telemetryAt, now)}</time>,
+    }] : []),
   ];
 
   const loc = latestFix

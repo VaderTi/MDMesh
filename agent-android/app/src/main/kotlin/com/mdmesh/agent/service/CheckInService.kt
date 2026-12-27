@@ -36,6 +36,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -43,7 +44,11 @@ import javax.inject.Inject
 private const val USERS_WAKE_TIMEOUT_MS = 30_000L
 
 private suspend fun CheckInService.syncOnWake(signal: WakeSignal) {
-    if (signal.wakeId == null) return coordinator.runOnce()
+    if (signal.wakeId == null) {
+        val trigger = if (signal.kind == "fullSync") CheckInCoordinator.Trigger.FULL_SYNC
+        else CheckInCoordinator.Trigger.COMMAND
+        return coordinator.runOnce(trigger = trigger)
+    }
     val started = SystemClock.elapsedRealtime()
     Log.i("CheckInService", "Users wake ${signal.wakeId} received")
     val lock = runCatching {
@@ -54,7 +59,7 @@ private suspend fun CheckInService.syncOnWake(signal: WakeSignal) {
         }
     }.onFailure { Log.w("CheckInService", "Users wake lock unavailable", it) }.getOrNull()
     try {
-        coordinator.runOnce()
+        coordinator.runOnce(trigger = CheckInCoordinator.Trigger.FULL_SYNC)
     } finally {
         bestEffort { if (lock?.isHeld == true) lock.release() }
         val elapsed = SystemClock.elapsedRealtime() - started
@@ -92,6 +97,7 @@ class CheckInService : LifecycleService() {
     private val interactiveWindow = ElapsedWindow()
     /** The credentials the wake socket dials with; built in onCreate, before any start reads the identity. */
     private lateinit var wake: CredentialsFollower
+    private lateinit var reports: DeviceReports
     private var fastSyncJob: Job? = null
     // Reachability grace: hold the socket for a window after service start even on idle
     // battery, so a device that just booted / self-updated is instantly commandable — a reboot
@@ -105,13 +111,21 @@ class CheckInService : LifecycleService() {
             DeviceEvents.eventFor(intent?.action, isInitialStickyBroadcast)?.let { event ->
                 bestEffort { eventLog.record(event) }
             }
+            reports.receive(intent?.action, isInitialStickyBroadcast)
             wake.reevaluate() // also for the initial sticky one: brings the socket up as soon as the service starts
         }
     }
 
     // A device that gets its network back reconnects the wake socket now instead of sitting out its backoff.
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = transport.onNetworkAvailable()
+        override fun onAvailable(network: Network) {
+            transport.onNetworkAvailable()
+            lifecycleScope.launch { reports.networkChanged() }
+        }
+
+        override fun onLost(network: Network) {
+            lifecycleScope.launch { reports.networkChanged() }
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -123,6 +137,14 @@ class CheckInService : LifecycleService() {
         wake = CredentialsFollower(
             lifecycleScope, syncStatus.successes, identity, transport, ::socketWanted, powerModeStore.mode, ::onWake,
         )
+        reports = DeviceReports(
+            lifecycleScope,
+            enabled = { started && coordinator.reportsChanges },
+            activeNetwork = { runCatching { connectivity.activeNetwork?.networkHandle }.getOrNull() },
+        ) { trigger ->
+            runCatching { coordinator.runOnce(trigger = trigger) }
+                .onFailure { Log.w(TAG, "device change report failed", it) }
+        }
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -155,6 +177,12 @@ class CheckInService : LifecycleService() {
         }
         val first = !started
         started = true
+        if (first) lifecycleScope.launch {
+            while (isActive) {
+                runCatching { coordinator.runScheduledReport() }
+                    .onFailure { if (isActive) Log.w(TAG, "scheduled report failed", it) }
+            }
+        }
         // Also when started again without credentials: the first sync can run before provisioning has saved the
         // enroll token, and then it is retried now rather than at the next cycle.
         val plan = StartPlan.of(

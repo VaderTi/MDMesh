@@ -543,7 +543,7 @@ public class AgentResource {
         }
 
         try {
-            return checkinAuthenticated(device, httpRequest, request);
+            return checkinAuthenticated(device, httpRequest, request, false);
         } catch (DeviceGoneException e) {
             // Deleted while this check-in ran: answered as a device that is unknown now (its history foreign keys
             // refused the write, so nothing of it is left behind).
@@ -566,9 +566,37 @@ public class AgentResource {
         return Response.OK(new AgentCheckInResponse(List.of()));
     }
 
+    /** The socket has its own authenticated device binding. Re-check revocation on every exchange. */
+    public Response socketCheckin(String number, String secret, AgentCheckInRequest request) {
+        if (request == null || secret == null || !number.equals(request.getDeviceId())
+                || !Boolean.TRUE.equals(request.getTelemetryDeferred())
+                || request.getTelemetry() != null || !authenticate("Bearer " + secret, number)
+                || request.getCapabilities() == null
+                || !AgentCapabilityTokens.flatten(request.getCapabilities().getTree())
+                        .contains(DesiredConfigBuilder.TELEMETRY_INTERVAL_CAPABILITY)) {
+            return Response.ERROR("error.agent.unauthorized");
+        }
+        Device device = unsecureDAO.getDeviceByNumber(number);
+        if (device == null) return Response.ERROR("error.agent.unauthorized");
+        return checkinAuthenticated(device, null, request, true);
+    }
+
+    // A client losing its socket can retry over HTTP while the original database work is finishing.
+    // Share the guard across Guice and servlet resource instances. No lock is held during network IO.
+    private static final Object[] CHECKIN_LOCKS = java.util.stream.IntStream.range(0, 1024)
+            .mapToObj(index -> new Object()).toArray();
+
     /** {@link #checkin} once the device is authenticated. */
     private Response checkinAuthenticated(Device device, javax.servlet.http.HttpServletRequest httpRequest,
-                                          AgentCheckInRequest request) {
+                                          AgentCheckInRequest request, boolean socket) {
+        int slot = Math.floorMod(device.getNumber().hashCode(), CHECKIN_LOCKS.length);
+        synchronized (CHECKIN_LOCKS[slot]) {
+            return reconcileCheckin(device, httpRequest, request, socket);
+        }
+    }
+
+    private Response reconcileCheckin(Device device, javax.servlet.http.HttpServletRequest httpRequest,
+                                       AgentCheckInRequest request, boolean socket) {
         String deviceNumber = device.getNumber();
 
         // Before any result is recorded: a config.apply delivered before this moment and still open afterwards is
@@ -603,6 +631,8 @@ public class AgentResource {
         Set<String> deviceTokens = AgentCapabilityTokens.flatten(
                 capsJson != null ? capsJson : commandDAO.getDeviceCapabilities(deviceNumber));
         ObjectNode androidUsers = null;
+        boolean deferred = Boolean.TRUE.equals(request.getTelemetryDeferred()) && request.getTelemetry() == null
+                && deviceTokens.contains(DesiredConfigBuilder.TELEMETRY_INTERVAL_CAPABILITY);
         // Persist the latest device-state snapshot (powers the admin console).
         String incomingRevision = validRevision(deviceNumber,
                 request.getState() == null ? null : request.getState().getAppliedConfigRevision());
@@ -659,6 +689,9 @@ public class AgentResource {
                 logger.warn("Device {} telemetry oversized ({} chars) — dropped", deviceNumber, telJson.length());
                 telJson = null;
             }
+            row.setTelemetryDeferred(deferred);
+            ObjectNode fix = deferred ? deferredLocation(device, request.getLocation()) : null;
+            if (fix != null) row.setDeferredLocation(fix.path("dynamic").path("location").toString());
             row.setTelemetry(telJson);
             row.setReportedImeis(reportedImeis(tel));
             row.setUpdatedAt(System.currentTimeMillis());
@@ -679,7 +712,7 @@ public class AgentResource {
                         () -> commandDAO.updateAndroidVersion(deviceNumber, androidRelease));
             }
             // Append the reported location (dynamic.location) to the device's breadcrumb trail.
-            if (!retainedLocation) recordLocation(deviceNumber, tel);
+            if (!retainedLocation) recordLocation(deviceNumber, fix != null ? fix : tel);
         }
 
         int eventsAccepted = ingestEvents(device, request.getEvents(),
@@ -747,6 +780,9 @@ public class AgentResource {
             logger.info("Device {} confirmed agent installation by reporting {}", deviceNumber, agentVersion);
         }
 
+        if (deviceTokens.contains(DesiredConfigBuilder.TELEMETRY_INTERVAL_CAPABILITY)) {
+            commandDAO.recoverSocket(deviceNumber, receivedAt);
+        }
         // Lazily expire commands nobody acted on before delivering more. Undelivered (pending)
         // commands age out by creation (60 min — the doze-proof heartbeat ~10 min reaches a parked
         // device well before that). DELIVERED commands age by delivery time with a much longer
@@ -807,6 +843,13 @@ public class AgentResource {
         commandDAO.touchLastUpdate(deviceNumber);
 
         List<AgentCommand> pending = commandDAO.listPending(deviceNumber);
+        // An install gated by a missing capability cannot be claimed over HTTP either. Leave
+        // it in the database without forcing every lightweight pull into another full report.
+        if (socket) {
+            pending = new ArrayList<>(pending);
+            pending.removeIf(cmd -> InstallIntegrity.INSTALL_TYPE.equals(cmd.getType())
+                    && !AgentCapabilityTokens.isAllowed(cmd.getRequiresCapability(), deviceTokens));
+        }
         String reportedRevision = appliedRevision;
         boolean agentChanged = ConfigReconcileDecision.agentChanged(agentVersion, configAgentVersion);
         // Return to configured kiosk: the kiosk the configuration defines now, built once before any claim. A refusal
@@ -823,7 +866,18 @@ public class AgentResource {
             }
         }
         List<com.hmdm.rest.json.agent.AgentCommand> commands = new ArrayList<>();
+        // Keep mixed batches together. Users, installs, WireGuard and non-repeatable operations
+        // require the full HTTP path. No claims yet, so the following exchange takes the batch.
+        boolean requestTelemetry = socket && (pending.size() > 32 || pending.stream().anyMatch(cmd ->
+                !DesiredConfigBuilder.COMMAND_TYPE.equals(cmd.getType())
+                        && !AgentCommandDAO.repeatableOnSocket(cmd.getType())));
         for (AgentCommand stored : pending) {
+            if (socket && requestTelemetry) break;
+            // Validate Users actions against the next full report. Never substitute a cached roster.
+            if (deferred && (AndroidUsers.command(stored.getType()) || CommandPayloads.userAppCommand(stored.getType()))) {
+                requestTelemetry = true;
+                continue;
+            }
             if (WireGuardService.command(stored.getType())) {
                 if (wireGuard == null || !deviceTokens.contains(WireGuardService.CAPABILITY)
                         || device.getWipedAt() != null || !wireGuardTransport.secure(httpRequest, servletContext)) continue;
@@ -965,7 +1019,7 @@ public class AgentResource {
                 stored.setPayload(configuredKiosk);
             }
             // Atomically claim it so a concurrent check-in can't deliver the same command twice.
-            AgentCommand claimed = commandDAO.claimForDelivery(stored, now);
+            AgentCommand claimed = socket ? commandDAO.claimSocket(stored, now) : commandDAO.claimForDelivery(stored, now);
             if (claimed != null) {
                 if (Objects.equals(stored.getPayload(), read)) {
                     stored.setPayload(claimed.getPayload());
@@ -979,6 +1033,8 @@ public class AgentResource {
         }
 
         AgentCheckInResponse response = new AgentCheckInResponse(commands);
+        if (socket && !commands.isEmpty()) response.setSocketDelivery(true);
+        if (requestTelemetry) response.setTelemetryRequested(true);
         response.setPermissionOutcomesAccepted(permissionOutcomesAccepted);
         response.setResultsAccepted(resultsAccepted);
         response.setEventsAccepted(eventsAccepted);
@@ -1325,6 +1381,17 @@ public class AgentResource {
             logger.warn("Location dropped for {}: configuration {} unreadable: {}", device.getNumber(),
                     device.getConfigurationId(), e.getMessage());
         }
+    }
+
+    /** Apply the same tracking policy and provider checks to a location-only report. */
+    private ObjectNode deferredLocation(Device device, JsonNode location) {
+        if (location == null || !location.isObject() || !location.path("lat").isNumber()
+                || !location.path("lon").isNumber() || location.toString().length() > 1024) return null;
+        ObjectNode fix = MAPPER.createObjectNode();
+        fix.putObject("dynamic").set("location", location);
+        dropLocationWhenNotTracked(device, fix);
+        dropUnknownLocationProvider(fix);
+        return fix.path("dynamic").has("location") ? fix : null;
     }
 
     /** Keep the original position and capture time in telemetry between scheduled reports. */

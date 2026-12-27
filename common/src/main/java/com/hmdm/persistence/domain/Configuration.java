@@ -94,6 +94,23 @@ public class Configuration implements CustomerData, Serializable {
     @ApiModelProperty("A type of location tracking")
     private RequestUpdatesType requestUpdates = RequestUpdatesType.DONOTTRACK;
     private Integer locationIntervalMinutes;
+    private Integer telemetryIntervalMinutes;
+    private boolean telemetryIntervalProvided;
+
+    public Integer getTelemetryIntervalMinutes() {
+        return telemetryIntervalMinutes;
+    }
+
+    public void setTelemetryIntervalMinutes(Integer value) {
+        telemetryIntervalMinutes = value;
+        telemetryIntervalProvided = true;
+    }
+
+    /** Distinguish an older editor omitting the field from explicitly clearing it. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isTelemetryIntervalProvided() {
+        return telemetryIntervalProvided;
+    }
     @ApiModelProperty("A flag indicating if location permission shouldn't be granted")
     private Boolean disableLocation;
     @ApiModelProperty("Strategy of app permission auto-granting")
@@ -1168,6 +1185,7 @@ public class Configuration implements CustomerData, Serializable {
         copy.setUsbStorage(getUsbStorage());
         copy.setRequestUpdates(getRequestUpdates());
         copy.setLocationIntervalMinutes(getLocationIntervalMinutes());
+        copy.setTelemetryIntervalMinutes(getTelemetryIntervalMinutes());
         copy.setDisableLocation(getDisableLocation());
         copy.setAppPermissions(getAppPermissions());
         copy.setPushOptions(getPushOptions());

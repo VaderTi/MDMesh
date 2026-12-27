@@ -1,8 +1,19 @@
 {
  "$comment": "Wake channel vectors, version 1: the text frames the server sends on /agent/ws/{deviceNumber} (AgentWakeHub.wake, server) and what the agent reads from them (WakeSignal.parse, agent-android core). messages: for each kind the server is asked to send, the exact frame, byte for byte, and what the agent reads (ttlSec null when absent). agentReads: other frames the agent must read or drop (reads null = dropped), such as an unknown kind with an extra key from a newer server.",
  "version": 1,
+ "exchange": {
+  "hello": { "syncReady": 1 },
+  "receipt": "received:1",
+  "progress": { "sync": 1, "progress": true, "request": {
+    "protocolVersion":"1.36", "deviceId":"dev-1", "capabilities":{"device":["telemetryInterval"]},
+    "results":[{"commandId":"9-1","status":"accepted","completedAt":"2026-01-01T00:00:00Z"}]
+  } },
+  "pull": { "sync": 1, "request": { "protocolVersion":"1.36", "deviceId":"dev-1", "capabilities":{"device":["telemetryInterval"]}, "telemetryDeferred":true } },
+  "reply": { "sync": 1, "response": { "status":"OK", "data": { "commands":[{"commandId":"9-1","type":"device.lock","issuedAt":"2026-01-01T00:00:00Z"}], "telemetryIntervalSupported":true,"socketDelivery":true } } }
+ },
  "tracked": { "text": "{\"wake\":\"commands\",\"wakeId\":1}", "receipt": "ack:1" },
  "messages": [
+  {"kind":"fullSync","text":"{\"wake\":\"fullSync\"}","reads":{"kind":"fullSync","ttlSec":null}},
   { "kind": "commands", "text": "{\"wake\":\"commands\"}", "reads": { "kind": "commands", "ttlSec": null } },
   { "kind": "interactive", "text": "{\"wake\":\"interactive\",\"ttlSec\":120}", "reads": { "kind": "interactive", "ttlSec": 120 } }
  ],

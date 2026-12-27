@@ -106,6 +106,12 @@ const CONNECTIVITY_MORE = 'Older agents ignore it. Battery-saver holds the live 
 const NOT_MANAGED_LIFTS_MORE = 'On agent 0.7.0 or later, Not managed lifts a block this configuration set. A block an older agent left in place stays until you choose Allow.';
 const LOCATION_MORE = 'Do not track collects no location with agent 0.3.4 or later, and the server drops any location an older agent still reports. Last known (passive) reports the location the device already has at each check-in; GPS (fresh fix) asks for a new fix each time (more accurate, more battery).';
 const LOCATION_SERVICES_MORE = 'Needs a Device Owner device on Android 11 or later; older agents report it unsupported. While managed, the user cannot change the setting. Not managed restores the user setting control but leaves Location services in their current state. This is separate from Location reporting, which controls what MDMesh collects.';
+export const TELEMETRY_INTERVAL_MESSAGES = defineMessages({
+  label: { id: 'config.telemetryInterval.label', defaultMessage: 'Full telemetry interval (minutes)' },
+  help: { id: 'config.telemetryInterval.help', defaultMessage: 'Leave blank to use the configuration. Commands keep their usual schedule.' },
+  profileHelp: { id: 'config.telemetryInterval.profileHelp', defaultMessage: 'Enter 1 to 1440 minutes. Leave blank for every check-in. Older agents report at every check-in.' },
+  invalid: { id: 'config.telemetryInterval.invalid', defaultMessage: 'Enter a whole number from 1 to 1440 minutes.' },
+});
 export const LOCATION_INTERVAL_MESSAGES = defineMessages({
   label: { id: 'config.locationInterval.label', defaultMessage: 'Location reporting interval (minutes)' },
   help: { id: 'config.locationInterval.help', defaultMessage: '0 sends coordinates at each check-in. The interval only limits location reports.' },
@@ -180,6 +186,7 @@ export const CONFIG_FIELDS: FieldDef[] = [
   { key: 'requestUpdates', wire: 'location', label: 'Location reporting', type: 'enum', group: 'Network', enforced: true, help: 'Which location the device reports at each check-in.', more: LOCATION_MORE, options: [
     { value: 'DONOTTRACK', label: 'Do not track' }, { value: 'WIFI', label: 'Last known (passive)' }, { value: 'GPS', label: 'GPS (fresh fix)' },
   ] },
+  { key: 'telemetryIntervalMinutes', label: TELEMETRY_INTERVAL_MESSAGES.label.defaultMessage, type: 'int', group: 'Network', enforced: true, min: 1, max: 1440, help: TELEMETRY_INTERVAL_MESSAGES.profileHelp.defaultMessage, messages: { label: TELEMETRY_INTERVAL_MESSAGES.label, help: TELEMETRY_INTERVAL_MESSAGES.profileHelp } },
   { key: 'connectivityMode', wire: 'connectivity', label: 'Connectivity', type: 'enum', group: 'Network', enforced: true, help: 'How quickly commands reach a locked phone on battery.', more: CONNECTIVITY_MORE, agent: '0.4.0', options: [
     { value: 'adaptive', label: 'Battery-saver' }, { value: 'alwaysOn', label: 'Always-on' },
   ] },

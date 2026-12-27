@@ -1,5 +1,11 @@
 package com.mdmesh.core.transport
 
+import com.mdmesh.core.testing.protoVector
+import com.mdmesh.proto.AgentCheckInRequest
+import com.mdmesh.proto.ProtocolJson
+import kotlinx.coroutines.async
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
@@ -89,6 +95,127 @@ class TransportManagerTest {
         serverReachable = checkInSucceeded,
         performance = metrics,
     )
+
+    @Test
+    fun negotiatedExchangeHandlesOldServersDisconnectsAndLateReplies() {
+        val vector = protoVector("wake-signal.json").getValue("exchange").jsonObject
+        val pull = vector.getValue("pull").jsonObject
+        val request = ProtocolJson.json.decodeFromString<AgentCheckInRequest>(pull.getValue("request").toString())
+        fun exchange() = scope.async { transport.exchange("Bearer sek", request) }
+        start()
+        val socket = sockets.opened.single()
+        socket.open()
+        val legacy = exchange()
+        scope.runCurrent()
+        assertTrue(legacy.isCompleted)
+        assertTrue(socket.sent.isEmpty())
+        fun receive(key: String) = socket.listener.onMessage(socket, vector.getValue(key).toString())
+        receive("hello")
+        val first = exchange()
+        scope.runCurrent()
+        assertEquals(pull, ProtocolJson.json.parseToJsonElement(socket.sent.single()))
+        receive("reply")
+        scope.runCurrent()
+        val delivered = requireNotNull(first.getCompleted()?.data)
+        assertEquals("device.lock", delivered.commands.single().type)
+        assertFalse(transport.receipt(delivered.copy()))
+        assertTrue(transport.receipt(delivered))
+        assertEquals(vector.getValue("receipt").jsonPrimitive.content, socket.sent.last())
+        val second = exchange()
+        scope.runCurrent()
+        receive("reply")
+        scope.runCurrent()
+        assertFalse(second.isCompleted)
+        socket.fail()
+        scope.runCurrent()
+        assertEquals(null, second.getCompleted())
+    }
+
+    @Test
+    fun configProgressUsesASeparateExchangeDuringInstallation() {
+        val vector = protoVector("wake-signal.json").getValue("exchange").jsonObject
+        val frame = vector.getValue("progress").jsonObject
+        val request = ProtocolJson.json.decodeFromString<AgentCheckInRequest>(frame.getValue("request").toString())
+        start()
+        val socket = sockets.opened.single()
+        socket.open()
+        socket.listener.onMessage(socket, vector.getValue("hello").toString())
+        val progress = scope.async { transport.exchange("Bearer sek", request, progress = true) }
+        scope.runCurrent()
+        assertEquals(frame, ProtocolJson.json.parseToJsonElement(socket.sent.single()))
+        socket.listener.onMessage(socket, """{"sync":1,"response":{"status":"OK"}}""")
+        scope.runCurrent()
+        assertEquals(true, progress.getCompleted()?.isOk)
+        val timeout = scope.async { transport.exchange("Bearer sek", request, progress = true) }
+        advance(1_501)
+        assertEquals(null, timeout.getCompleted())
+    }
+
+    @Test
+    fun progressTimeoutKeepsTheOriginalBatchEligibleForSocketResults() {
+        val vector = protoVector("wake-signal.json").getValue("exchange").jsonObject
+        val frame = vector.getValue("progress").jsonObject
+        val request = ProtocolJson.json.decodeFromString<AgentCheckInRequest>(frame.getValue("request").toString())
+        start()
+        val socket = sockets.opened.single()
+        socket.open()
+        socket.listener.onMessage(socket, vector.getValue("hello").toString())
+        val pull = scope.async {
+            transport.exchange("Bearer sek", request.copy(results = emptyList(), telemetryDeferred = true))
+        }
+        scope.runCurrent()
+        socket.listener.onMessage(socket, vector.getValue("reply").toString())
+        scope.runCurrent()
+        val batch = requireNotNull(pull.getCompleted()?.data)
+        assertTrue(transport.receipt(batch))
+        val timeout = scope.async { transport.exchange("Bearer sek", request, progress = true) }
+        advance(1_501)
+        assertEquals(null, timeout.getCompleted())
+        assertTrue(transport.receipt(batch))
+        assertEquals("received:1", socket.sent.last())
+        val result = scope.async { transport.exchange("Bearer sek", request.copy(telemetryDeferred = true)) }
+        scope.runCurrent()
+        socket.listener.onMessage(socket, """{"sync":2,"response":{"status":"OK"}}""")
+        scope.runCurrent()
+        assertFalse(result.isCompleted)
+        socket.listener.onMessage(socket, """{"sync":3,"response":{"status":"OK","data":{}}}""")
+        scope.runCurrent()
+        assertEquals(true, result.getCompleted()?.isOk)
+    }
+
+    @Test
+    fun socketTimeoutFallsBackAndReconnectsTheStalledChannel() {
+        start()
+        val socket = sockets.opened.single()
+        socket.open()
+        socket.listener.onMessage(socket, """{"syncReady":1}""")
+        val request = AgentCheckInRequest(
+            deviceId = "dev-1", capabilities = com.mdmesh.proto.Capabilities(), telemetryDeferred = true,
+        )
+        val attempt = scope.async {
+            assertEquals(null, transport.exchange("Bearer wrong", request))
+            assertEquals(null, transport.exchange("Bearer sek", request.copy(telemetryDeferred = false)))
+            assertEquals(null, transport.exchange("Bearer sek", request))
+            assertEquals(null, transport.exchange("Bearer sek", request))
+        }
+        advance(15_001)
+        attempt.getCompleted()
+        assertEquals(1, socket.sent.size)
+        assertTrue(socket.cancelled)
+        assertEquals("Backoff", transport.stateName)
+        advance(lastRetryMs())
+        val replacement = sockets.live.single()
+        replacement.open()
+        replacement.listener.onMessage(replacement, """{"syncReady":1}""")
+        val next = scope.async { transport.exchange("Bearer sek", request) }
+        scope.runCurrent()
+        socket.listener.onMessage(socket, """{"sync":2,"response":{"status":"OK"}}""")
+        scope.runCurrent()
+        assertFalse(next.isCompleted)
+        replacement.listener.onMessage(replacement, """{"sync":2,"response":{"status":"OK","data":{}}}""")
+        scope.runCurrent()
+        assertEquals(true, next.getCompleted()?.isOk)
+    }
 
     private fun advance(ms: Long) { scope.advanceTimeBy(ms); scope.runCurrent() }
 
@@ -235,6 +362,11 @@ class TransportManagerTest {
         assertEquals("Backoff", transport.stateName)
 
         transport.onNetworkAvailable()
+        transport.onNetworkAvailable()
+        checkInSucceeded.tryEmit(Unit)
+        scope.runCurrent()
+        assertEquals("Backoff", transport.stateName)
+        advance(5_000L)
         assertEquals(8, sockets.opened.size)
         assertEquals("Connecting", transport.stateName)
         advance(10 * 60_000L)
@@ -253,6 +385,18 @@ class TransportManagerTest {
         assertEquals("Connecting", transport.stateName)
         assertEquals(11, sockets.opened.size)
         assertTrue(logs.any { it == "server reachable, retrying now" })
+    }
+
+    @Test
+    fun networkRecoveryDoesNotPostponeAnEarlierDial() {
+        start()
+        sockets.opened.single().fail()
+        advance(lastRetryMs() - 1)
+        transport.onNetworkAvailable()
+        advance(1)
+        assertEquals(2, sockets.opened.size)
+        advance(5_000L)
+        assertEquals(2, sockets.opened.size)
     }
 
     @Test

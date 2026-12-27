@@ -305,6 +305,7 @@ public class AgentCheckInConfigResyncTest {
             beforeClaim = null;
             if (hook != null) hook.run();
         }
+        @Override public void recoverSocket(String number, long before) { }
         @Override protected AgentCommand claimChecked(AgentCommand command, long at, String payload) {
             runBeforeClaim();
             AgentCommand row = commands.get(command.getId() - 1);
@@ -583,6 +584,63 @@ public class AgentCheckInConfigResyncTest {
             outbox.add(done);
         }
         return got;
+    }
+
+    @Test
+    public void onlyAnEligibleInstallRequiresFullTelemetryOnTheSocket() throws Exception {
+        AgentCommand install = new AgentCommand();
+        install.setId(1);
+        install.setDeviceNumber(NUMBER);
+        install.setType("app.install");
+        install.setStatus("pending");
+        install.setRequiresCapability("app.silentInstall");
+        install.setCreatedAt(System.currentTimeMillis());
+        commandDAO.commands.add(install);
+
+        AgentCheckInRequest req = new AgentCheckInRequest();
+        req.setDeviceId(NUMBER);
+        req.setProtocolVersion("1.36");
+        req.setTelemetryDeferred(true);
+        com.fasterxml.jackson.databind.node.ObjectNode caps = new ObjectMapper().createObjectNode();
+        caps.putArray("device").add("telemetryInterval");
+        req.setCapabilities(new AgentCapabilities(caps));
+        AgentCheckInResponse held = (AgentCheckInResponse) resource.socketCheckin(NUMBER, SECRET, req).getData();
+        assertFalse(Boolean.TRUE.equals(held.getTelemetryRequested()));
+        assertTrue(held.getCommands().isEmpty());
+
+        caps.putArray("appManagement").add("silentInstall");
+        req.setCapabilities(new AgentCapabilities(caps));
+        AgentCheckInResponse eligible = (AgentCheckInResponse) resource.socketCheckin(NUMBER, SECRET, req).getData();
+        assertEquals(Boolean.TRUE, eligible.getTelemetryRequested());
+        assertTrue(eligible.getCommands().isEmpty());
+        assertEquals("pending", install.getStatus());
+    }
+
+    @Test
+    public void telemetryIntervalNeedsCapabilityAndLeavesLegacyRevisionUnchanged() throws Exception {
+        String legacy = revisionOf(checkIn("0.3.2", null).get(0));
+        unsecureDAO.configuration.setTelemetryIntervalMinutes(60);
+        assertTrue(checkIn("0.3.2", legacy).isEmpty());
+
+        ObjectMapper json = new ObjectMapper();
+        com.fasterxml.jackson.databind.JsonNode vector = json.readTree(new java.io.File("../proto/vectors/telemetry-interval.json"));
+        unsecureDAO.location = new com.hmdm.persistence.domain.DeviceLocationPolicy();
+        unsecureDAO.location.setTelemetryIntervalMinutes(30);
+        AgentCheckInRequest req = json.treeToValue(vector.get("deferred"), AgentCheckInRequest.class);
+        req.setDeviceId(NUMBER);
+        com.fasterxml.jackson.databind.node.ObjectNode caps = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(CAPS);
+        caps.withArray("device").add("telemetryInterval");
+        req.setCapabilities(new AgentCapabilities(caps));
+        AgentDeviceState state = new AgentDeviceState();
+        state.setAgentVersion("0.3.2");
+        state.setAppliedConfigRevision(legacy);
+        req.setState(state);
+        AgentCheckInResponse response = (AgentCheckInResponse) resource.socketCheckin(NUMBER, SECRET, req).getData();
+        assertEquals(1, response.getCommands().size());
+        com.hmdm.rest.json.agent.AgentCommand command = response.getCommands().get(0);
+        assertEquals("config.apply", command.getType());
+        assertEquals(vector.get("connectivity"), command.getPayload().path("connectivity"));
+        assertNotEquals(legacy, revisionOf(command));
     }
 
     private int configApplies() {

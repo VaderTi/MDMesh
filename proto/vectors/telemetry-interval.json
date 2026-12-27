@@ -1,0 +1,5 @@
+{
+  "connectivity": { "telemetryIntervalMinutes": 30 },
+  "deferred": { "telemetryDeferred": true },
+  "requestFull": { "telemetryIntervalSupported": true, "telemetryRequested": true }
+}

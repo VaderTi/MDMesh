@@ -32,6 +32,7 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
@@ -42,12 +43,22 @@ import okhttp3.Request
 import okhttp3.Response
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.EOFException
+import java.io.IOException
+import java.net.ProtocolException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
+import kotlin.random.Random
 
 /** The cache owns only downloads. A caller-supplied path is never deleted. */
-internal class ApkDownloader(private val context: Context, private val httpClient: OkHttpClient) {
+internal class ApkDownloader(
+    private val context: Context,
+    private val httpClient: OkHttpClient,
+    private val waitForSlot: suspend (Long) -> Unit = { delay(it) },
+) {
     private val transfers = Semaphore(MAX_TRANSFERS)
     /** For an APK named over HTTPS: a redirect doesn't take it to HTTP. One from HTTP to HTTPS is still followed. */
     private val httpsClient by lazy { httpClient.newBuilder().followSslRedirects(false).build() }
@@ -112,16 +123,48 @@ internal class ApkDownloader(private val context: Context, private val httpClien
 
     /** Keep the call cancellable through the last read. Finish closing the file before releasing it to the sweep. */
     private suspend fun download(url: String, dest: File, digest: MessageDigest?, limit: Long) {
-        val request = Request.Builder().url(url).build()
+        val request = Request.Builder().url(url).header(RETRY_HEADER, "1").build()
         val client = if (request.isHttps) httpsClient else httpClient
-        val call = client.newCall(request)
-        suspendCancellableCoroutine<Unit> { continuation ->
-            continuation.invokeOnCancellation { call.cancel() }
-            continuation.resumeWith(runCatching {
-                continuation.context.ensureActive()
-                call.execute().use { response -> continuation.context.saveResponse(response, dest, digest, limit) }
-            })
+        var disconnects = 0
+        var busy = 0
+        while (true) {
+            val waitMs = try {
+                downloadOnce(client.newCall(request)) { response ->
+                    if (busy < MAX_RETRIES && response.waitForDownloadSlot()) {
+                        busy++
+                        Random.nextLong(MIN_WAIT_MS, MAX_WAIT_MS)
+                    } else {
+                        saveResponse(response, dest, digest, limit)
+                        null
+                    }
+                }
+            } catch (e: IOException) {
+                currentCoroutineContext().ensureActive()
+                if (digest == null || !e.isDisconnect() || disconnects >= MAX_DISCONNECTS) throw e
+                disconnects++
+                // saveResponse truncates the partial file. Start its hash from byte zero too.
+                digest.reset()
+                Random.nextLong(MIN_WAIT_MS, MAX_WAIT_MS)
+            } ?: return
+            waitForSlot(waitMs)
         }
+    }
+
+    private fun IOException.isDisconnect() =
+        this is SocketException || this is SocketTimeoutException || this is EOFException
+
+    private fun Response.waitForDownloadSlot(): Boolean =
+        code == BUSY && header(RETRY_HEADER) == "1" && header("Retry-After") == "5"
+
+    private suspend fun downloadOnce(
+        call: okhttp3.Call,
+        receive: CoroutineContext.(Response) -> Long?,
+    ): Long? = suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { call.cancel() }
+        continuation.resumeWith(runCatching {
+            continuation.context.ensureActive()
+            call.execute().use { response -> continuation.context.receive(response) }
+        })
     }
 
     private fun CoroutineContext.saveResponse(response: Response, dest: File, digest: MessageDigest?, limit: Long) {
@@ -138,7 +181,14 @@ internal class ApkDownloader(private val context: Context, private val httpClien
         val body = response.body
         // Avoid downloading an unbounded prefix twice. Unknown sizes use the ordinary serial path.
         if (limit != Long.MAX_VALUE && body.contentLength() !in 0L..limit) throw PrefetchTooLarge()
-        body.byteStream().use { input -> dest.outputStream().use { transfer(input, it, digest, limit) } }
+        try {
+            body.byteStream().use { input -> dest.outputStream().use { transfer(input, it, digest, limit) } }
+        } catch (e: ProtocolException) {
+            // OkHttp reports a premature EOF on a fixed-length response as a protocol error.
+            // Keep handshake, redirect and malformed header failures outside the retry path.
+            if (body.contentLength() <= dest.length()) throw e
+            throw EOFException("incomplete APK response").apply { initCause(e) }
+        }
     }
 
     private suspend fun verifiedPart(part: ApkPart, downloaded: MutableList<File>, limit: Long): Result<File> =
@@ -175,6 +225,12 @@ internal class ApkDownloader(private val context: Context, private val httpClien
     private companion object {
         const val TAG = "InstallManager"
         const val MAX_TRANSFERS = 2
+        const val RETRY_HEADER = "X-MDMesh-Download-Retry"
+        const val BUSY = 503
+        const val MAX_RETRIES = 12
+        const val MAX_DISCONNECTS = 5
+        const val MIN_WAIT_MS = 5_000L
+        const val MAX_WAIT_MS = 20_000L
         const val MIN_FREE_BYTES = 256L * 1024 * 1024
     }
 }

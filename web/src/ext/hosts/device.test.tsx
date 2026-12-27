@@ -81,6 +81,18 @@ async function asInBrowser(fn: () => Promise<void>) {
 }
 
 
+it.each([true, false])('keeps telemetry time and socket status independent of last contact (%s)', async (wakeConnected) => {
+  stubApi((path, init) => path.endsWith('/state')
+    ? { updatedAt: Date.now(), telemetryAt: HOUR_AGO, wakeConnected }
+    : deviceApi(path, init));
+  renderInConsole(<AppRoutes />, { path: '/devices/WH-1' });
+  expect(await screen.findByText('WebSocket')).toBeTruthy();
+  expect(screen.getByText(wakeConnected ? 'Connected' : 'Disconnected')).toBeTruthy();
+  expect(screen.getByText('Telemetry age')).toBeTruthy();
+  expect(document.querySelector(`time[datetime="${new Date(HOUR_AGO).toISOString()}"]`)).toBeTruthy();
+  await settled();
+});
+
 const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent);
 const selectedTab = () => screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true')?.textContent;
 const rail = () => screen.getByRole('complementary', { name: 'Device' });

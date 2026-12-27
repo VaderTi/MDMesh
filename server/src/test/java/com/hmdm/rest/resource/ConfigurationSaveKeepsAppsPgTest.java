@@ -191,6 +191,20 @@ public class ConfigurationSaveKeepsAppsPgTest {
     }
 
     @Test
+    public void telemetryIntervalCanBeClearedAndAnOlderEditorPreservesIt() throws Exception {
+        ObjectNode body = read();
+        body.put("telemetryIntervalMinutes", 30);
+        save(body);
+        assertEquals(30, read().path("telemetryIntervalMinutes").asInt());
+        body.remove("telemetryIntervalMinutes");
+        save(body);
+        assertEquals(30, read().path("telemetryIntervalMinutes").asInt());
+        body.putNull("telemetryIntervalMinutes");
+        save(body);
+        assertFalse(read().hasNonNull("telemetryIntervalMinutes"));
+    }
+
+    @Test
     public void whatGetAnswersCanBeSavedBackAndChangesNothing() throws Exception {
         String before = stored();
         String revision = revision();

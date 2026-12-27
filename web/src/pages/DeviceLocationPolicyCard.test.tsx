@@ -14,6 +14,33 @@ function Editor() {
 }
 
 describe('DeviceLocationPolicyCard', () => {
+  it('saves and clears a full telemetry override independently from location and validates minutes', async () => {
+    let telemetryIntervalMinutes: number | null = null;
+    const fetch = stubApi((_path, init) => {
+      if (init?.method === 'PUT') telemetryIntervalMinutes = JSON.parse(String(init.body)).telemetryIntervalMinutes;
+      return { ...policy, telemetryIntervalMinutes, telemetryIntervalSupported: true,
+        profileTelemetryIntervalMinutes: 45, effectiveTelemetryIntervalMinutes: telemetryIntervalMinutes ?? 45 };
+    });
+    renderInConsole(<Editor />, { user: ROLES.superAdmin });
+    const field = await screen.findByRole('spinbutton', { name: 'Full telemetry interval (minutes)' });
+    const apply = screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement;
+    for (const value of ['0', '1.5', '1441']) {
+      fireEvent.change(field, { target: { value } });
+      expect(apply.disabled).toBe(true);
+    }
+    fireEvent.change(field, { target: { value: '30' } });
+    fireEvent.click(apply);
+    await screen.findByText('Full telemetry · Configuration: 45 minutes · Effective: 30 minutes');
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.click(apply);
+    await screen.findByText('Full telemetry · Configuration: 45 minutes · Effective: 45 minutes');
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { services: 'inherit', reporting: 'inherit', telemetryIntervalMinutes: 30 },
+      { services: 'inherit', reporting: 'inherit', telemetryIntervalMinutes: null },
+    ]);
+    await settled();
+  });
+
   it('overrides the reporting interval without changing the location modes and clears it to inherit', async () => {
     let intervalMinutes: number | null = null;
     const fetch = stubApi((_path, init) => {

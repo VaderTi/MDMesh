@@ -131,6 +131,12 @@ public interface AgentCommandMapper {
     @Select({"SELECT EXISTS(SELECT 1 FROM agentCommand WHERE deviceNumber = #{deviceNumber} AND status = 'pending')"})
     boolean hasPending(@Param("deviceNumber") String deviceNumber);
 
+    // A disconnected socket may have claimed a batch without delivering the reply. Configuration
+    // uses its own revision reconciliation, never a direct replay of a claimed operation.
+    @Select("SELECT EXISTS(SELECT 1 FROM agentCommand WHERE deviceNumber = #{number} " +
+            "AND (status = 'pending' OR (status = 'delivered' AND (socketDelivery OR type = 'config.apply'))))")
+    boolean hasPendingOrUnconfirmed(@Param("number") String number);
+
     @Select({"SELECT * FROM agentCommand WHERE deviceNumber = #{deviceNumber} AND id = #{id}"})
     AgentCommand findByDeviceAndId(@Param("deviceNumber") String deviceNumber, @Param("id") Integer id);
 
@@ -143,6 +149,23 @@ public interface AgentCommandMapper {
             "WHERE id = #{id} AND status = 'pending' RETURNING *"})
     @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
     AgentCommand claimForDelivery(@Param("id") Integer id, @Param("deliveredAt") Long deliveredAt);
+
+    @Select(affectData = true, value = {"UPDATE agentCommand SET status = 'delivered', deliveredAt = #{at}, socketDelivery = TRUE " +
+            "WHERE id = #{id} AND deviceNumber = #{number} AND status = 'pending' AND type = #{type} RETURNING *"})
+    @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
+    AgentCommand claimSocket(@Param("number") String number, @Param("id") int id,
+                             @Param("type") String type, @Param("at") long at);
+
+    // Require the full AgentCommand.wireId(). A recycled database id cannot confirm a later command.
+    @Update("UPDATE agentCommand SET socketDelivery = FALSE " +
+            "WHERE deviceNumber = #{number} AND socketDelivery AND status = 'delivered' " +
+            "AND (id::text || '-' || createdAt::text) = ANY(#{wireIds,typeHandler=org.apache.ibatis.type.ArrayTypeHandler})")
+    void confirmSocket(@Param("number") String number, @Param("wireIds") String[] wireIds);
+
+    // Check-ins are serial. Only retry safe commands missing a receipt after their previous exchange.
+    @Update("UPDATE agentCommand SET status = 'pending', deliveredAt = NULL, socketDelivery = FALSE " +
+            "WHERE deviceNumber = #{number} AND socketDelivery AND status = 'delivered' AND deliveredAt <= #{before}")
+    void recoverSocket(@Param("number") String number, @Param("before") long before);
 
     /** Deliver the checked payload only if the row is still the one we validated. */
     @Select(affectData = true, value = {"UPDATE agentCommand SET status = 'delivered', deliveredAt = #{at}, " +

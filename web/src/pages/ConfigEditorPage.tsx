@@ -30,6 +30,7 @@ import {
   PRIMARY_FIELDS,
   APP_USE_ALLOWLIST_EMPTY_MESSAGE,
   LOCATION_INTERVAL_MESSAGES,
+  TELEMETRY_INTERVAL_MESSAGES,
   WIFI_RADIO_MESSAGES,
   type FieldDef,
 } from '../data/configFields';
@@ -43,6 +44,7 @@ import {
   isLocked,
   locationServicesAction,
   validLocationInterval,
+  validTelemetryInterval,
   wifiRadioMode,
 } from '../data/configurationRules';
 import { configuredKiosk } from '../data/kiosk';
@@ -396,7 +398,7 @@ const LAYOUT: Record<'kiosk' | 'network' | 'security' | 'enrollment', Item[]> = 
   network: [
     { group: 'radios' }, 'wifi', 'wifiRadio', 'bluetooth',
     { group: 'location' }, 'locationServices', 'requestUpdates', 'locationIntervalMinutes',
-    { group: 'delivery' }, 'connectivityMode',
+    { group: 'delivery' }, 'connectivityMode', 'telemetryIntervalMinutes',
   ],
   security: [
     'camera', 'modifyAccounts', 'usbStorage', 'disableScreenshots', 'disableFactoryReset', 'disableSafeBoot',
@@ -669,6 +671,11 @@ function Editor({
   };
 
   function requestSave() {
+    if (!validTelemetryInterval(draft.telemetryIntervalMinutes)) {
+      toast.push('err', intl.formatMessage(TELEMETRY_INTERVAL_MESSAGES.label), intl.formatMessage(TELEMETRY_INTERVAL_MESSAGES.invalid));
+      scrollToProblem(document.getElementById('network'));
+      return;
+    }
     if (!validLocationInterval(draft.locationIntervalMinutes)) {
       toast.push('err', intl.formatMessage(LOCATION_INTERVAL_MESSAGES.label), intl.formatMessage(LOCATION_INTERVAL_MESSAGES.invalid));
       scrollToProblem(document.getElementById('network'));

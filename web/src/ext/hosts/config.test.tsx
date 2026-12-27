@@ -984,6 +984,27 @@ describe('configuration editor: the exit PIN', () => {
   });
 });
 
+it('blocks invalid full telemetry intervals before submitting a profile', async () => {
+  const { puts } = open({ config: { telemetryIntervalMinutes: 45 } });
+  const interval = await screen.findByRole('spinbutton', { name: 'Full telemetry interval (minutes)' });
+  fireEvent.change(interval, { target: { value: '0' } });
+  await save();
+  expect(await screen.findByText('Enter a whole number from 1 to 1440 minutes.')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(puts).toHaveLength(0);
+});
+
+it.each([['', null], ['1', 1], ['1440', 1440]])('saves a profile full telemetry interval of %s', async (value, expected) => {
+  const { puts } = open({ config: { telemetryIntervalMinutes: 45 } });
+  const interval = await screen.findByRole('spinbutton', { name: 'Full telemetry interval (minutes)' });
+  fireEvent.change(interval, { target: { value } });
+  await save();
+  const review = await screen.findByRole('dialog', { name: 'Review configuration changes' });
+  fireEvent.click(within(review).getByRole('button', { name: 'Save and apply' }));
+  await waitFor(() => expect(puts).toHaveLength(1));
+  expect(puts[0].telemetryIntervalMinutes).toBe(expected);
+});
+
 it('clears a saved profile location interval to every check-in', async () => {
   const { puts } = open({ config: { locationIntervalMinutes: 45 } });
   const interval = await screen.findByRole('spinbutton', { name: 'Location reporting interval (minutes)' });

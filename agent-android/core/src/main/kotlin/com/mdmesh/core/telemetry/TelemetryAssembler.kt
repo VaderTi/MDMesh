@@ -4,6 +4,7 @@ import com.mdmesh.proto.AndroidUsersSnapshot
 import com.mdmesh.proto.DynamicState
 import com.mdmesh.proto.HardwareInfo
 import com.mdmesh.proto.IdentityInfo
+import com.mdmesh.proto.LocationDto
 import com.mdmesh.proto.SecurityPosture
 import com.mdmesh.proto.TelemetrySnapshot
 import com.mdmesh.proto.WireGuardTunnelStatus
@@ -26,7 +27,11 @@ class TelemetryAssembler(
     private val userApps: UserAppReports? = null,
     private val locationDelivered: () -> Unit = {},
     private val wireGuard: suspend (afterNetworkChange: Boolean) -> List<WireGuardTunnelStatus>? = { null },
+    private val location: () -> LocationDto? = { null },
 ) : TelemetrySource {
+    override fun locationOnly(): LocationDto? = location()
+    override fun locationReported() = locationDelivered()
+
     override suspend fun snapshot(): TelemetrySnapshot = collect(deferFreshLocation = false)
 
     override suspend fun snapshotAfterNetworkChange(): TelemetrySnapshot = collect(deferFreshLocation = true)

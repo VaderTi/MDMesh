@@ -127,6 +127,12 @@ public class AgentCheckInLimitsTest {
         }
         List<AgentCommand> pending = Collections.emptyList();
         int refusals;
+        @Override public void recoverSocket(String n, long before) { }
+        @Override public AgentCommand claimSocket(AgentCommand cmd, long now) {
+            assertTrue(AgentCommandDAO.repeatableOnSocket(cmd.getType()));
+            cmd.setDeliveredAt(now);
+            return cmd;
+        }
         @Override public List<AgentCommand> listPending(String n) { return pending; }
         @Override public boolean failPending(String number, Integer id, String reason, Long at) {
             refusals++;
@@ -225,6 +231,92 @@ public class AgentCheckInLimitsTest {
                 reconciler, new AppReconciler(null, null, null, null),
                 new NoopRequeuer(),
                 new InstallHashes(null, null), alerts, null);
+    }
+
+    @Test
+    public void socketOnlyClaimsACompleteGatedBatchAndAcceptsItsResult() {
+        AgentCheckInRequest request = new AgentCheckInRequest();
+        request.setDeviceId(DEVICE);
+        request.setTelemetryDeferred(true);
+        assertEquals(Response.ResponseStatus.ERROR, resource.socketCheckin(DEVICE, SECRET, request).getStatus());
+        ObjectNode matrix = JsonNodeFactory.instance.objectNode();
+        matrix.putArray("device").add("telemetryInterval").add("lock");
+        request.setCapabilities(new AgentCapabilities(matrix));
+        AgentCommand lock = new AgentCommand();
+        lock.setId(41);
+        lock.setType("device.lock");
+        lock.setRequiresCapability("device.lock");
+        lock.setCreatedAt(123L);
+        AgentCommand reboot = new AgentCommand();
+        reboot.setType("device.reboot");
+        commands.pending = Arrays.asList(lock, reboot);
+        AgentCheckInResponse held = (AgentCheckInResponse) resource.socketCheckin(DEVICE, SECRET, request).getData();
+        assertTrue(held.getCommands().isEmpty());
+        assertEquals(Boolean.TRUE, held.getTelemetryRequested());
+        assertNull(lock.getDeliveredAt());
+
+        commands.pending = Collections.singletonList(lock);
+        AgentCheckInResponse batch = (AgentCheckInResponse) resource.socketCheckin(DEVICE, SECRET, request).getData();
+        assertEquals(Boolean.TRUE, batch.getSocketDelivery());
+        assertEquals("41-123", batch.getCommands().get(0).getCommandId());
+
+        commands.pending = Collections.emptyList();
+        request.setResults(Collections.singletonList(result(41, "locked")));
+        AgentCheckInResponse ack = (AgentCheckInResponse) resource.socketCheckin(DEVICE, SECRET, request).getData();
+        assertEquals(Integer.valueOf(1), ack.getResultsAccepted());
+        assertEquals(Collections.singletonList("locked"), commands.details);
+    }
+
+    @Test
+    public void deferredCheckinWaitsForRosterAndSocketNeverDeliversWipe() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        JsonNode vector = json.readTree(new java.io.File("../proto/vectors/telemetry-interval.json"));
+        AgentCheckInRequest req = json.treeToValue(vector.get("deferred"), AgentCheckInRequest.class);
+        req.setDeviceId(DEVICE);
+        req.setState(new AgentDeviceState());
+        ObjectNode capabilities = json.createObjectNode();
+        capabilities.putArray("device").add("androidUsers").add("wipe").add("telemetryInterval");
+        req.setCapabilities(new AgentCapabilities(capabilities));
+        for (String type : Arrays.asList("users.remove", "users.apps.permissions.scan", "device.wipe")) {
+            AgentCommand cmd = new AgentCommand();
+            cmd.setType(type);
+            cmd.setId(123);
+            cmd.setCreatedAt(System.currentTimeMillis());
+            commands.pending = Collections.singletonList(cmd);
+            if (!"device.wipe".equals(type)) {
+                AgentCheckInResponse deferred = (AgentCheckInResponse) checkin(req).getData();
+                assertTrue(deferred.getCommands().isEmpty());
+                assertEquals(Boolean.TRUE, deferred.getTelemetryRequested());
+            }
+            AgentCheckInResponse socket = (AgentCheckInResponse) resource.socketCheckin(DEVICE, SECRET, req).getData();
+            assertTrue(socket.getCommands().isEmpty());
+            JsonNode response = json.valueToTree(socket);
+            vector.get("requestFull").fields().forEachRemaining(field ->
+                    assertEquals(field.getValue(), response.get(field.getKey())));
+            assertEquals(0, commands.refusals);
+        }
+        assertEquals(Response.ResponseStatus.ERROR, resource.socketCheckin("other", SECRET, req).getStatus());
+        assertEquals(Response.ResponseStatus.ERROR, resource.socketCheckin(DEVICE, "revoked", req).getStatus());
+    }
+
+    @Test
+    public void locationBetweenReportsHonoursTrackingAndDoesNotReplaceTelemetry() {
+        AgentCheckInRequest req = new AgentCheckInRequest();
+        req.setState(new AgentDeviceState());
+        req.setTelemetryDeferred(true);
+        ObjectNode caps = JsonNodeFactory.instance.objectNode();
+        caps.putArray("device").add("telemetryInterval");
+        req.setCapabilities(new AgentCapabilities(caps));
+        req.setLocation(JsonNodeFactory.instance.objectNode().put("lat", 10).put("lon", 20).put("provider", "gps"));
+        checkin(req);
+        assertNull(commands.state.getTelemetry());
+        assertEquals(req.getLocation().toString(), commands.state.getDeferredLocation());
+        assertEquals(1, commands.locations.size());
+        data.locationPolicy = new com.hmdm.persistence.domain.DeviceLocationPolicy();
+        data.locationPolicy.setReporting("off");
+        checkin(req);
+        assertNull(commands.state.getDeferredLocation());
+        assertEquals(1, commands.locations.size());
     }
 
     private Response checkin(AgentCheckInRequest req) {

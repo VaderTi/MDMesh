@@ -71,6 +71,9 @@ data class AgentCheckInRequest(
     val hardwareId: String? = null,
     /** Changes to app permission outcomes after the original config.apply finished (protocol 1.21). */
     val permissionOutcomes: PermissionOutcomes? = null,
+    /** A lightweight exchange still reports a due location without overwriting the last census. */
+    val telemetryDeferred: Boolean = false,
+    val location: LocationDto? = null,
 )
 
 @Serializable
@@ -123,6 +126,9 @@ data class AgentCheckInResponse(
     val permissionOutcomesAccepted: Boolean? = null,
     /** Can accept a single Users result before the next check-in. */
     val userResults: Boolean = false,
+    val socketDelivery: Boolean = false,
+    val telemetryIntervalSupported: Boolean = false,
+    val telemetryRequested: Boolean = false,
 ) {
     companion object {
         const val INSTALL_INTEGRITY_REQUIRED: String = "required"
