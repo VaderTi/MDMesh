@@ -9,6 +9,7 @@ import android.os.UserManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mdmesh.agent.admin.AdminReceiver
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.policy.CapabilityRegistry
 import com.mdmesh.policy.DpmRestrictionAccess
 import com.mdmesh.policy.PolicyOutcome
@@ -288,7 +289,7 @@ class DevicePolicyEffectTest {
 
     /** Restores the pre-test state through the same public strategies the agent uses. */
     private fun restoreDeviceState(state: Map<String, Boolean>) {
-        runCatching {
+        bestEffort {
             val toggles = registry().togglePolicies()
             // The strategies speak "allowed", the DPM speaks "blocked": invert on the way back.
             toggles[FactoryResetPolicy.CAPABILITY_KEY]

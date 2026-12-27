@@ -3,6 +3,7 @@ package com.mdmesh.agent;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
@@ -33,10 +34,18 @@ public class SwipeBarsStandInActivity extends Activity {
             return insets;
         });
         setContentView(screen);
-        getWindow().setDecorFitsSystemWindows(false);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            enableLegacyEdgeToEdge();
+        }
         getWindow().getAttributes().layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         hideBars(getIntent());
+    }
+
+    // This framework-only test app needs explicit edge-to-edge on Android 11–14.
+    @SuppressWarnings("deprecation")
+    private void enableLegacyEdgeToEdge() {
+        getWindow().setDecorFitsSystemWindows(false);
     }
 
     @Override

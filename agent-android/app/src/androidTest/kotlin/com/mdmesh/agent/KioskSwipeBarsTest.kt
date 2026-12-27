@@ -54,6 +54,7 @@ class KioskSwipeBarsTest : OfflineKioskRig("kiosk-swipe-bars") {
     private var originalNavigation: Int? = null
     private var resized = false
     private var powerLongPress: String? = null
+    private var ready = false
 
     @Before
     fun setUp() {
@@ -62,10 +63,13 @@ class KioskSwipeBarsTest : OfflineKioskRig("kiosk-swipe-bars") {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
         notes.appendLine("API ${Build.VERSION.SDK_INT} ${Build.FINGERPRINT}")
+        ready = true
     }
 
     @After
     fun tearDown() = runBlocking {
+        // JUnit also invokes @After when the emulator-only rig skips this test.
+        if (!ready) return@runBlocking
         // A check that fails inside the power menu leaves it open, and the next test's kiosk could not start under it.
         if (powerMenu().isNotEmpty()) {
             shell("input keyevent KEYCODE_BACK")
@@ -108,7 +112,12 @@ class KioskSwipeBarsTest : OfflineKioskRig("kiosk-swipe-bars") {
         enterKiosk()
         for (behavior in BEHAVIORS) for (edge in listOf(Edge.TOP, Edge.BOTTOM)) swipe(behavior, edge, Nav.GESTURES)
         pullOnTheShownStatusBar()
-        backStaysInTheKiosk { swipe(Edge.LEFT) }
+        backStaysInTheKiosk {
+            // A hidden immersive bar can consume a side swipe just to reveal the bars.
+            swipe(Edge.BOTTOM)
+            awaitBarsShown(TRANSIENT, "gesture back")
+            swipe(Edge.LEFT)
+        }
     }
 
     /** On a tablet the launcher may draw a taskbar instead of SystemUI's navigation bar: it is held to the same. */
@@ -162,6 +171,8 @@ class KioskSwipeBarsTest : OfflineKioskRig("kiosk-swipe-bars") {
         expect(!opens(emergency)) { "Lock screen Block: the emergency dialer opened" }
         expect(!opens(phone)) { "Lock screen Block: the phone dialer opened" }
         enterKiosk(KioskFeaturesDto(keyguard = true))
+        // The pinned window can take focus before the preceding lock-task transition completes.
+        ui.waitForIdle(SCREEN_IDLE_MS, TIMEOUT_MS)
         expect(opens(emergency)) { "Lock screen Allow: the emergency dialer didn't open" }
         expect(opens(phone)) { "Lock screen Allow: the phone dialer didn't open" }
         // Pixel images send it to Google's Safety app, which lock task doesn't exempt.
@@ -211,7 +222,13 @@ class KioskSwipeBarsTest : OfflineKioskRig("kiosk-swipe-bars") {
         swipe(edge)
         if (edge == Edge.TOP || edge == Edge.BOTTOM) {
             val seen = awaitBarsShown(behavior, what)
-            val held = actionable()
+            // Tablet taskbar nodes can appear after the status bar is drawn.
+            val held = if (nav == Nav.BUTTONS) {
+                awaitValue("$what: navigation buttons", REVEAL_MS) {
+                    expect(locked() && front() == standIn) { "$what: left the pinned app for ${front()}" }
+                    actionable().ifEmpty { null }
+                }
+            } else actionable()
             val windows = systemWindows().map { "${it.title}${it.boundsInScreen()}" }
             notes.appendLine("$what: shown ($seen), windows $windows, holding ${held.map(::describe)}")
             expect(held.all(::isBack)) { "$what: the bars hold more than Back: ${held.map(::describe)}" }

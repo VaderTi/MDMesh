@@ -112,22 +112,30 @@ class OfflineKioskReturnTest : OfflineKioskRig("offline-kiosk") {
         assumeTrue("The HOME role needs Android 10", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
         val heard = mutableListOf<Boolean>()
         listening(IntentFilter(PREFERRED_ACTIVITY_CHANGED), { synchronized(heard) { heard += locked() } }) {
-            openAgent()
-            applyKiosk("on")
-            awaitCondition { locked() }
-            repeat(RE_ENTRIES) { round ->
-                assertEquals(KioskResult.Ok, applier.exit())
-                awaitCondition { ui.rootInActiveWindow?.packageName?.toString() == oemHomePackage && !holdsHomeRole() }
-                SystemClock.sleep(SETTLE_MS) // the exit's own announcements (HOME released, role handed back)
-                synchronized(heard) { heard.clear() } // from here on, only what going back in announces
-                if (round % 2 == 0) returnOnDevice() else ConfigReapplyWorker.scheduleNow(context)
-                awaitCondition(::homeHistory) {
-                    locked() && store.load() == payload && holdsHomeRole() && synchronized(heard) { heard.isNotEmpty() }
-                }
-                SystemClock.sleep(SETTLE_MS)
-                val unlocked = synchronized(heard) { heard.toList().takeUnless { it.all { locked -> locked } } }
-                if (unlocked != null) fail("round $round: announced while unlocked: $unlocked${homeHistory()}")
+            withAliasChanges { _, changes -> checkHomeTransitions(heard, changes) }
+        }
+    }
+
+    private suspend fun checkHomeTransitions(heard: MutableList<Boolean>, changes: AtomicInteger) {
+        openAgent()
+        applyKiosk("on")
+        awaitHomeChange(changes, entering = true) { locked() }
+        repeat(RE_ENTRIES) { round ->
+            changes.set(0)
+            assertEquals(KioskResult.Ok, applier.exit())
+            awaitHomeChange(changes, entering = false) {
+                !locked() && ui.rootInActiveWindow?.packageName?.toString() == oemHomePackage
             }
+            SystemClock.sleep(SETTLE_MS) // the exit's own announcements (HOME released, role handed back)
+            synchronized(heard) { heard.clear() } // from here on, only what going back in announces
+            changes.set(0)
+            if (round % 2 == 0) returnOnDevice() else ConfigReapplyWorker.scheduleNow(context)
+            awaitHomeChange(changes, entering = true) {
+                locked() && store.load() == payload && synchronized(heard) { heard.isNotEmpty() }
+            }
+            SystemClock.sleep(SETTLE_MS)
+            val unlocked = synchronized(heard) { heard.toList().takeUnless { it.all { locked -> locked } } }
+            if (unlocked != null) fail("round $round: announced while unlocked: $unlocked${homeHistory()}")
         }
     }
 
@@ -138,16 +146,7 @@ class OfflineKioskReturnTest : OfflineKioskRig("offline-kiosk") {
      */
     @Test
     fun reassertingHomeInTheSameKioskIsSilentUnlessTheAliasIsOff() = runBlocking {
-        val alias = ComponentName(context.packageName, "com.mdmesh.agent.KioskHomeAlias")
-        val aliasChanges = AtomicInteger()
-        val filter = IntentFilter(Intent.ACTION_PACKAGE_CHANGED).apply { addDataScheme("package") }
-        val record: (Intent) -> Unit = {
-            val changed = it.getStringArrayExtra(Intent.EXTRA_CHANGED_COMPONENT_NAME_LIST).orEmpty()
-            if (it.data?.schemeSpecificPart == context.packageName && alias.className in changed) {
-                aliasChanges.incrementAndGet()
-            }
-        }
-        listening(filter, record) {
+        withAliasChanges { alias, aliasChanges ->
             openAgent()
             applyKiosk("on")
             // The system sends PACKAGE_CHANGED a moment late: count from zero only once the entry's own is heard.
@@ -268,7 +267,29 @@ class OfflineKioskReturnTest : OfflineKioskRig("offline-kiosk") {
         }
     }
 
-    /** The HOME role follows the claim, and the system hands it back seconds after an exit when the device is busy. */
+    private suspend fun withAliasChanges(block: suspend (ComponentName, AtomicInteger) -> Unit) {
+        val alias = ComponentName(context.packageName, "com.mdmesh.agent.KioskHomeAlias")
+        val aliasChanges = AtomicInteger()
+        val filter = IntentFilter(Intent.ACTION_PACKAGE_CHANGED).apply { addDataScheme("package") }
+        val record: (Intent) -> Unit = {
+            val changed = it.getStringArrayExtra(Intent.EXTRA_CHANGED_COMPONENT_NAME_LIST).orEmpty()
+            if (it.data?.schemeSpecificPart == context.packageName && alias.className in changed) {
+                aliasChanges.incrementAndGet()
+            }
+        }
+        listening(filter, record) { block(alias, aliasChanges) }
+    }
+
+    private suspend fun awaitHomeChange(changes: AtomicInteger, entering: Boolean, condition: suspend () -> Boolean) {
+        // Android can batch rapid alias toggles into one PACKAGE_CHANGED. Finish each before starting the next.
+        awaitCondition(
+            explain = {
+                " entering=$entering, aliasChanges=${changes.get()}, front=${ui.rootInActiveWindow?.packageName}, " +
+                    "agentHoldsHome=${holdsHomeRole()}, locked=${locked()}${homeHistory()}"
+            },
+        ) { changes.get() > 0 && holdsHomeRole() == entering && condition() }
+    }
+
     private fun holdsHomeRole(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
@@ -276,9 +297,11 @@ class OfflineKioskReturnTest : OfflineKioskRig("offline-kiosk") {
     /** The latest package changes and HOME announcements the system sent: a failure explains itself with these. */
     private fun homeHistory(): String =
         shell("dumpsys activity broadcasts history")
-            .split(Regex("\n(?=\\s*#\\d+: act=)"))
+            .split(Regex("\n(?=\\s*(?:Historical Broadcast )?#\\d+:)"))
+            .drop(1)
             .filter { "PACKAGE_" in it || "PREFERRED_ACTIVITY_CHANGED" in it }
             .take(HISTORY_RECORDS)
+            .map { it.lineSequence().take(6).joinToString("\n") }
             .joinToString("\n", prefix = "\nrecent broadcasts:\n")
 
     private fun node(text: String): AccessibilityNodeInfo? =
