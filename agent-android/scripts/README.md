@@ -1,7 +1,7 @@
 # Сборка собственного агента
 
-`build-release.ps1` собирает агент из текущей рабочей копии. Нужны Git, JDK 17, Android SDK 36,
-Build Tools 35.0.0 и release-ключ. Команда выполняется из корня рабочей копии:
+`build-release.ps1` собирает агент из текущей рабочей копии. Нужны Git, JDK 17, Android SDK 37.0,
+Build Tools 37.0.0 и release-ключ. Команда выполняется из корня рабочей копии:
 
 ```powershell
 .\agent-android\scripts\build-release.ps1

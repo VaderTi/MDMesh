@@ -9,6 +9,7 @@ import android.os.Bundle
  * nothing (a transparent window), and Android draws no starting window or splash for it either: a launch inside a kiosk
  * (an app drawer, an OEM sidebar, `am start`) leaves the kiosk in front without a flash.
  */
+@android.annotation.SuppressLint("CustomSplashScreen") // Windowless routing only, as described above.
 class LaunchActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

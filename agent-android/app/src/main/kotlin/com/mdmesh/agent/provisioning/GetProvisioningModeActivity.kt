@@ -3,8 +3,10 @@ package com.mdmesh.agent.provisioning
 import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
+import androidx.annotation.RequiresApi
 import com.mdmesh.agent.admin.AdminReceiver
 import com.mdmesh.core.config.ServerConfigStore
 
@@ -23,6 +25,7 @@ import com.mdmesh.core.config.ServerConfigStore
  * here — the earliest possible point — as a belt-and-braces for
  * [AdminPolicyComplianceActivity].
  */
+@RequiresApi(Build.VERSION_CODES.Q)
 class GetProvisioningModeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {

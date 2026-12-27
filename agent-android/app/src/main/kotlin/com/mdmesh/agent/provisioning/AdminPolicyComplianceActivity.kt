@@ -19,6 +19,7 @@ import com.mdmesh.core.location.LocationPermissions
 import com.mdmesh.core.store.AgentDataStores
 
 import com.mdmesh.core.sync.CheckInWorker
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.policy.wifi.DpmHandle
 
 /**
@@ -105,7 +106,7 @@ class AdminPolicyComplianceActivity : Activity() {
     /** Benign Device-Owner baseline: the agent's own permissions. Restrictive policies are pushed by the admin via
      *  commands, not here. */
     private fun applyBaselinePolicy(ctx: android.content.Context) {
-        runCatching {
+        bestEffort {
             val dpm = ctx.getSystemService(android.content.Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
             val users = ctx.getSystemService(android.os.UserManager::class.java)
             val handle = DpmHandle(dpm, AdminReceiver.componentName(ctx), users)
@@ -117,20 +118,20 @@ class AdminPolicyComplianceActivity : Activity() {
             // POST_NOTIFICATIONS (Android 13+) likewise, so alerts and the "MDMesh active" notification show. Best
             // effort: this can run before the agent reads as Device Owner (see CapabilityCollector). If it doesn't
             // take, NotificationPermissionAccess grants it when the next alert is shown or CheckInService next starts.
-            (
-                listOf(android.Manifest.permission.READ_PHONE_STATE, android.Manifest.permission.READ_PHONE_NUMBERS) +
-                    LocationPermissions.forThisDevice() +
-                    listOfNotNull(
-                        android.Manifest.permission.POST_NOTIFICATIONS
-                            .takeIf { android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU },
-                    )
-            ).forEach { perm ->
-                runCatching {
+            buildList {
+                add(android.Manifest.permission.READ_PHONE_STATE)
+                add(android.Manifest.permission.READ_PHONE_NUMBERS)
+                addAll(LocationPermissions.forThisDevice())
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    add(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }.forEach { perm ->
+                bestEffort {
                     handle.writes.grantState(ctx.packageName, perm, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
                 }
             }
             // Enable location services (DO) so Wi-Fi SSID telemetry is readable on Android 10+.
-            runCatching {
+            bestEffort {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                     dpm.setLocationEnabled(handle.admin, true)
                 }

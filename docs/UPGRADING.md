@@ -657,6 +657,10 @@ The first report is available after **Devices → Permissions → Scan now**.
 
 ### Unreleased
 
+The Android agent now targets Android 17. On Android 17 and later, a Device Owner agent requests
+Local network access for enrollment and management on private networks. An explicit policy denial
+is preserved. If the server is reachable only over the LAN, allow this permission before updating.
+
 Update the server, console and Android agent to use managed WireGuard. Configure HTTPS and persist
 `MDMESH_WIREGUARD_KEY` in the server environment before creating profiles. If an older Docker
 deployment keeps its Compose file, add the key to `server.environment` and recreate the server.

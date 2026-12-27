@@ -18,8 +18,8 @@ function Read-Secret([string]$Prompt) {
 }
 
 if (-not (Test-Path -LiteralPath "$JavaHome\bin\java.exe" -PathType Leaf)) { throw "JDK not found: $JavaHome" }
-if (-not (Test-Path -LiteralPath "$AndroidSdk\platforms\android-36\android.jar" -PathType Leaf)) {
-    throw "Android SDK platform 36 not found: $AndroidSdk"
+if (-not (Test-Path -LiteralPath "$AndroidSdk\platforms\android-37.0\android.jar" -PathType Leaf)) {
+    throw "Android SDK platform 37.0 not found: $AndroidSdk"
 }
 if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) { throw "Signing keystore not found: $Keystore" }
 
@@ -64,12 +64,12 @@ Write-Host "Checkout commit: $commit; version: $versionName; versionCode: $versi
 if ($changes) { Write-Warning 'Working tree has uncommitted changes. Record them before distributing this build.' }
 Write-Warning 'Ensure versionCode is greater than every previously deployed build signed with this key.'
 
-$buildTools = Join-Path $AndroidSdk 'build-tools\35.0.0'
+$buildTools = Join-Path $AndroidSdk 'build-tools\37.0.0'
 $apkSigner = Join-Path $buildTools 'apksigner.bat'
 $aapt = Join-Path $buildTools 'aapt.exe'
 if (-not (Test-Path -LiteralPath $apkSigner -PathType Leaf) -or
     -not (Test-Path -LiteralPath $aapt -PathType Leaf)) {
-    throw 'Android SDK Build Tools 35.0.0 (apksigner and aapt) are required.'
+    throw 'Android SDK Build Tools 37.0.0 (apksigner and aapt) are required.'
 }
 
 $envNames = @('JAVA_HOME', 'ANDROID_HOME', 'ANDROID_SDK_ROOT', 'MDM_RELEASE_STORE_FILE',

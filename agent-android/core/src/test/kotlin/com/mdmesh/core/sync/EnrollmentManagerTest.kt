@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -277,7 +278,9 @@ class EnrollmentManagerTest {
         val identity = FakeIdentity()
         val manager = manager(identity, api)
 
-        runCatching { manager.ensureEnrolled() }
+        val failure = runCatching { manager.ensureEnrolled() }.exceptionOrNull()
+        assertTrue(failure is EnrollmentException)
+        assertSame(api.enrollThrows, failure?.cause)
         api.enrollThrows = null
         assertEquals("srv-1", manager.ensureEnrolled())
 

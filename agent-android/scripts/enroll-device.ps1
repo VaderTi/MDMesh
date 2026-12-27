@@ -37,10 +37,10 @@ if (-not $PSBoundParameters.ContainsKey('Apk')) {
 if (-not (Test-Path -LiteralPath $Apk -PathType Leaf)) { throw "APK not found: $Apk" }
 $apkPath = (Resolve-Path -LiteralPath $Apk).Path
 Write-Host "Selected APK: $apkPath"
-$aapt = Join-Path $AndroidSdk 'build-tools\35.0.0\aapt.exe'
-$signer = Join-Path $AndroidSdk 'build-tools\35.0.0\apksigner.bat'
+$aapt = Join-Path $AndroidSdk 'build-tools\37.0.0\aapt.exe'
+$signer = Join-Path $AndroidSdk 'build-tools\37.0.0\apksigner.bat'
 if (-not (Test-Path -LiteralPath $aapt -PathType Leaf) -or -not (Test-Path -LiteralPath $signer -PathType Leaf)) {
-    throw 'Android SDK Build Tools 35.0.0 (aapt and apksigner) are required.'
+    throw 'Android SDK Build Tools 37.0.0 (aapt and apksigner) are required.'
 }
 & $signer verify $apkPath
 if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed.' }

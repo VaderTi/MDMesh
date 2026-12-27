@@ -14,8 +14,11 @@ import androidx.activity.viewModels
 import androidx.lifecycle.ViewModel
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.mdmesh.devicepolicy.commitChanges
 import com.mdmesh.agent.service.CheckInService
 import com.mdmesh.agent.admin.AdminReceiver
+import com.mdmesh.agent.di.AgentModule
+import com.mdmesh.core.sync.LocalNetworkAccess
 import com.mdmesh.core.config.ServerUrls
 import com.mdmesh.core.sync.CheckInWorker
 import kotlinx.coroutines.Dispatchers
@@ -144,7 +147,9 @@ class BootstrapActivity : ComponentActivity() {
     }
 
     private fun bindControls() = with(ui) {
-        scan.setOnClickListener { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)) }
+        scan.setOnClickListener {
+            scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setOrientationLocked(false))
+        }
         next.setOnClickListener {
             val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
             if (dpm.isDeviceOwnerApp(packageName)) checkConnection(ACTION_NEXT)
@@ -207,6 +212,9 @@ class BootstrapActivity : ComponentActivity() {
             try {
                 if (action == ACTION_NEXT && !session.connectWifi(this@BootstrapActivity, ui)) return@launch
                 ui.message.setText(R.string.bootstrap_network_checking)
+                withContext(Dispatchers.IO) {
+                    LocalNetworkAccess(applicationContext, AgentModule.provideDpmHandle(applicationContext)).ensure()
+                }
                 if (session.serverReady(checkServer(server), action == ACTION_NEXT, ui)) {
                     session.pendingNetworkAction = null
                     if (action == ACTION_NEXT) showUsersStep(true) else saveAndEnroll()
@@ -318,7 +326,7 @@ class BootstrapActivity : ComponentActivity() {
 
         internal fun setLocked(context: android.content.Context, locked: Boolean): Boolean =
             context.getSharedPreferences(LOCK_FILE, android.content.Context.MODE_PRIVATE)
-                .edit().putBoolean(LOCK_KEY, locked).commit()
+                .commitChanges { putBoolean(LOCK_KEY, locked) }
     }
 }
 

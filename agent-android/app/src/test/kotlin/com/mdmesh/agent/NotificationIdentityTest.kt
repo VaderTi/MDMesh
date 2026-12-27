@@ -49,7 +49,8 @@ class NotificationIdentityTest {
 
     @Test fun `launcher icon is the white mark on v2 ink, with a themed-icon layer`() {
         for (name in listOf("ic_launcher", "ic_launcher_round")) {
-            val adaptive = read("app/src/main/res/mipmap-anydpi-v26/$name.xml")
+            val adaptive = read("app/src/main/res/mipmap-anydpi/$name.xml")
+            assertTrue(read("app/src/main/AndroidManifest.xml").contains("\"@mipmap/$name\""))
             assertTrue(name, adaptive.contains("<background android:drawable=\"@color/ic_launcher_background\" />"))
             assertTrue(name, adaptive.contains("<monochrome android:drawable=\"@drawable/ic_launcher_foreground\" />"))
         }

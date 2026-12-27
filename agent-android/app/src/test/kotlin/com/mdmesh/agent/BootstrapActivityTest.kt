@@ -48,6 +48,22 @@ class BootstrapActivityTest {
         return true
     }
 
+    @Test fun scannerAllowsRotationDuringEnrollment() {
+        val controller = Robolectric.buildActivity(BootstrapActivity::class.java).apply {
+            get().configurationAvailable = { true }
+        }.setup()
+        try {
+            val activity = controller.get()
+            awaitReady(activity)
+            views(activity.window.decorView).filterIsInstance<Button>()
+                .first { it.text == activity.getString(R.string.bootstrap_scan) }.performClick()
+            val intent = shadowOf(activity).nextStartedActivityForResult.intent
+            assertFalse(intent.getBooleanExtra(com.google.zxing.client.android.Intents.Scan.ORIENTATION_LOCKED, true))
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun unreachableServerKeepsConfigurationUnlockedAndAllowsRetry() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         app.getSharedPreferences(BootstrapActivity.LOCK_FILE, Context.MODE_PRIVATE).edit().clear().commit()

@@ -7,6 +7,7 @@ import com.mdmesh.core.store.AgentDiagnostics
 import com.mdmesh.core.store.DeviceIdentity
 import com.mdmesh.core.store.EnrollTokenProvider
 import com.mdmesh.core.telemetry.EventSink
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.proto.AgentEnrollRequest
 import com.mdmesh.proto.AgentEnrollResponse
 import com.mdmesh.proto.EventType
@@ -118,9 +119,9 @@ class EnrollmentManager @Inject constructor(
             if (final) {
                 val mark = CredentialsLost.markerOf(environment.syncStatus.lastSuccessAtMs)
                 withContext(NonCancellable) {
-                    bestEffort { tokenProvider.clearEnrollAttempt() }
+                    bestEffortWrite { tokenProvider.clearEnrollAttempt() }
                     // Persistent, for the status screen: later check-ins replace the last error, not this.
-                    bestEffort { tokenProvider.setCredentialsLost(mark) }
+                    bestEffortWrite { tokenProvider.setCredentialsLost(mark) }
                 }
                 lostMark = mark
                 lostMarkRead = true
@@ -140,7 +141,7 @@ class EnrollmentManager @Inject constructor(
     private suspend fun afterCheckIn() {
         val success = environment.syncStatus.lastSuccessAtMs ?: return
         if (!attemptForgotten) {
-            bestEffort { tokenProvider.clearEnrollAttempt() }
+            bestEffortWrite { tokenProvider.clearEnrollAttempt() }
             attemptForgotten = true
         }
         if (!lostMarkRead) {
@@ -149,7 +150,7 @@ class EnrollmentManager @Inject constructor(
         }
         val mark = lostMark
         if (mark != null && !CredentialsLost.stillLost(mark, success)) {
-            withContext(NonCancellable) { bestEffort { tokenProvider.setCredentialsLost(null) } }
+            withContext(NonCancellable) { bestEffortWrite { tokenProvider.setCredentialsLost(null) } }
             lostMark = null
         }
     }
@@ -166,7 +167,7 @@ class EnrollmentManager @Inject constructor(
             ?: throw EnrollmentException(EnrollmentFailure.NO_CODE)
         val data = post(token, storedAttempt(token))
         persist(data, resumeSupported = data.resumeSupported == true)
-        runCatching { eventSink.record(EventType.ENROLLED) }
+        bestEffort { eventSink.record(EventType.ENROLLED) }
         return data.deviceId
     }
 
@@ -180,11 +181,11 @@ class EnrollmentManager @Inject constructor(
             if (resumeSupported != null) diagnostics?.resetForEnrollment()
             identity.saveCredentials(data.deviceId, data.deviceSecret)
             // Credentials the server accepts again: whatever was lost is not any more.
-            bestEffort { tokenProvider.setCredentialsLost(null) }
+            bestEffortWrite { tokenProvider.setCredentialsLost(null) }
             lostMark = null
             lostMarkRead = true
             // A new enrollment's answer decides whether its attempt can be resumed (an older server: no).
-            resumeSupported?.let { bestEffort { tokenProvider.setAttemptResumable(it) } }
+            resumeSupported?.let { bestEffortWrite { tokenProvider.setAttemptResumable(it) } }
         }
     }
 
@@ -287,7 +288,7 @@ private val FINAL_RECOVERY_ANSWERS = listOf(
 private const val MAX_RECOVERIES = 3
 
 /** A store write whose failure (a storage error) must not undo what already happened; cancellation still propagates. */
-private suspend fun bestEffort(write: suspend () -> Unit) {
+private suspend fun bestEffortWrite(write: suspend () -> Unit) {
     try {
         write()
     } catch (ignored: IOException) {

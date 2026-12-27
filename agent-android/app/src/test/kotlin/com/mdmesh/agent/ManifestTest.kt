@@ -27,6 +27,11 @@ class ManifestTest {
             .firstOrNull { it.getAttributeNS(ANDROID, "name") == name } ?: error("no <$tag> $name")
     }
 
+    @Test fun `agent inventory has full package visibility on Android 11 and later`() {
+        val permission = component("uses-permission", "android.permission.QUERY_ALL_PACKAGES")
+        assertTrue(!permission.hasAttributeNS(ANDROID, "maxSdkVersion"))
+    }
+
     @Test fun `a system light-dark switch does not recreate the kiosk HOME`() {
         val flags = component("activity", ".KioskLauncherActivity").getAttributeNS(ANDROID, "configChanges")
         assertTrue("KioskLauncherActivity must handle uiMode itself, got '$flags'", "uiMode" in flags.split('|'))
@@ -84,8 +89,38 @@ class ManifestTest {
         assertEquals(":status", status.getAttributeNS(ANDROID, "taskAffinity"))
     }
 
+    @Test fun `management can reach LAN servers on Android 17 and later`() {
+        val permission = component("uses-permission", "android.permission.ACCESS_LOCAL_NETWORK")
+        assertTrue(!permission.hasAttributeNS(ANDROID, "maxSdkVersion"))
+    }
+
     @Test fun `manual enrollment screen can be opened by ADB`() {
         assertEquals("true", component("activity", ".BootstrapActivity").getAttributeNS(ANDROID, "exported"))
+    }
+
+    @Test fun `enrollment scanner overrides the landscape default`() {
+        val scanner = component("activity", "com.journeyapps.barcodescanner.CaptureActivity")
+        assertTrue(!scanner.hasAttributeNS(ANDROID, "screenOrientation"))
+        assertEquals("android:screenOrientation", scanner.getAttributeNS("http://schemas.android.com/tools", "remove"))
+    }
+
+    @Test fun `agent data stays out of cloud backups and device transfers`() {
+        val app = manifest.getElementsByTagName("application").item(0) as Element
+        assertEquals("false", app.getAttributeNS(ANDROID, "allowBackup"))
+        assertEquals("false", app.getAttributeNS(ANDROID, "fullBackupContent"))
+        assertEquals("@xml/data_extraction_rules", app.getAttributeNS(ANDROID, "dataExtractionRules"))
+        val rules = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File(root, "app/src/main/res/xml/data_extraction_rules.xml")).documentElement
+        val domains = setOf(
+            "root", "file", "database", "sharedpref", "external",
+            "device_root", "device_file", "device_database", "device_sharedpref",
+        )
+        for (mode in listOf("cloud-backup", "device-transfer")) {
+            val exclusions = (rules.getElementsByTagName(mode).item(0) as Element).getElementsByTagName("exclude")
+            val excluded = (0 until exclusions.length).map { exclusions.item(it) as Element }
+                .filter { it.getAttribute("path") == "." }.map { it.getAttribute("domain") }.toSet()
+            assertEquals(mode, domains, excluded)
+        }
     }
 
     @Test fun `cross user services are private explicit and protected by Android`() {

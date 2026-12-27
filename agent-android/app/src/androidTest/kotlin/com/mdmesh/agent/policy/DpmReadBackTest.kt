@@ -9,12 +9,16 @@ import android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
 import android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED
 import android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.UserManager
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mdmesh.agent.admin.AdminReceiver
+import com.mdmesh.agent.di.AgentModule
+import com.mdmesh.core.sync.LocalNetworkAccess
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -101,6 +105,30 @@ class DpmReadBackTest {
     @Before fun disposableDeviceOwnerEmulator() {
         assumeTrue("Requires an Android emulator", Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish")
         assumeTrue("Requires a disposable Device Owner emulator", dpm.isDeviceOwnerApp(admin.packageName))
+    }
+
+    /** Run before the first check-in. Revoking a permission from the running test process would kill it. */
+    @Test fun localNetworkAccessHonoursDenialAndRepairsMissingGrant() {
+        assumeTrue("Requires Android 17", Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN)
+        assumeTrue("runs without -e rebootPhase", rebootPhase == null)
+        val permission = Manifest.permission.ACCESS_LOCAL_NETWORK
+        val pkg = context.packageName
+        val handle = AgentModule.provideDpmHandle(context)
+        fun policy() = dpm.getPermissionGrantState(admin, pkg, permission)
+        assumeTrue("Use a fresh install before check-in", policy() == PERMISSION_GRANT_STATE_DEFAULT &&
+            context.checkSelfPermission(permission) == PackageManager.PERMISSION_DENIED)
+        try {
+            assertTrue(dpm.setPermissionGrantState(admin, pkg, permission, PERMISSION_GRANT_STATE_DENIED))
+            LocalNetworkAccess(context, handle).ensure()
+            assertEquals(PERMISSION_GRANT_STATE_DENIED, policy())
+            assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(permission))
+            assertTrue(dpm.setPermissionGrantState(admin, pkg, permission, PERMISSION_GRANT_STATE_DEFAULT))
+            LocalNetworkAccess(context, handle).ensure()
+            assertEquals(PERMISSION_GRANT_STATE_GRANTED, policy())
+            assertEquals(PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(permission))
+        } finally {
+            assertTrue(dpm.setPermissionGrantState(admin, pkg, permission, PERMISSION_GRANT_STATE_DEFAULT))
+        }
     }
 
     /** Skipped in a reboot phase: it would undo the held values, whatever order JUnit picks. */

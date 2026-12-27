@@ -13,6 +13,8 @@
 
     <!-- Minimal permission set. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- A self-hosted management server may be on the local Wi-Fi or Ethernet segment. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -58,7 +60,10 @@
     <application
         android:name=".MdmApplication"
         android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.MdmAgent"
@@ -95,15 +100,10 @@
             android:excludeFromRecents="true"
             android:theme="@style/Theme.MdmAgent.Setup" />
 
-        <!-- Keep the enrollment QR scanner in portrait; the ZXing library defaults to sensorLandscape. -->
+        <!-- Follow device rotation instead of ZXing's sensorLandscape default. -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
-            android:screenOrientation="portrait"
-            tools:replace="android:screenOrientation">
-            <property
-                android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
-                android:value="true" />
-        </activity>
+            tools:remove="android:screenOrientation" />
 
         <activity
             android:name=".UsersSetupActivity"
