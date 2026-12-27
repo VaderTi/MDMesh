@@ -6,9 +6,10 @@ package com.mdmesh.core.location
  * new process starts afresh.
  */
 class Throttle(private val windowMs: Long, private val elapsedMs: () -> Long) {
-    @Volatile private var lastUsedAt: Long? = null
+    private var lastUsedAt: Long? = null
 
     /** True, and the window starts, when the last use is at least [windowMs] ago (or there was none). */
+    @Synchronized
     fun tryUse(): Boolean {
         val now = elapsedMs()
         val last = lastUsedAt
