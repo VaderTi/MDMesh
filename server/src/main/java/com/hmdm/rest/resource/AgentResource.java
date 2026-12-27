@@ -111,6 +111,40 @@ public class AgentResource {
     private static final int MAX_AGENT_VERSION_CHARS = 64;
     private static final int MAX_POWER_MODE_CHARS = 16;
     private static final int MAX_TELEMETRY_CHARS = 256 * 1024;
+    private static final String[] PERFORMANCE_COUNTS = {
+            "samples", "successes", "failures", "coalesced", "reconnects", "vpnRestores"
+    };
+    private static final String[] PERFORMANCE_TIMINGS = {
+            "lastMs", "averageMs", "p95Ms", "stateMs", "telemetryMs", "locationMs", "vpnMs", "httpMs"
+    };
+
+    // Keep only numeric aggregates. A malformed or oversized addition must not displace the census.
+    static String telemetryJson(JsonNode telemetry) {
+        if (telemetry == null) return null;
+        if (!(telemetry instanceof ObjectNode)) return telemetry.toString();
+        ObjectNode census = (ObjectNode) telemetry;
+        JsonNode input = census.remove("performance");
+        if (input == null || !input.isObject()) return census.toString();
+        ObjectNode clean = census.objectNode();
+        for (String key : PERFORMANCE_COUNTS) {
+            JsonNode n = input.path(key);
+            if (!unsignedInt(n) || ("samples".equals(key) && n.intValue() > 128)) return census.toString();
+            clean.put(key, n.intValue());
+        }
+        for (String key : PERFORMANCE_TIMINGS) {
+            JsonNode n = input.path(key);
+            if (unsignedInt(n)) clean.put(key, n.intValue());
+        }
+        census.set("performance", clean);
+        String encoded = census.toString();
+        if (encoded.length() <= MAX_TELEMETRY_CHARS) return encoded;
+        census.remove("performance");
+        return census.toString();
+    }
+
+    private static boolean unsignedInt(JsonNode value) {
+        return value.isIntegralNumber() && value.canConvertToInt() && value.intValue() >= 0;
+    }
     /**
      * device_state.reportedImeis: the first 4 identity.imei strings of 1-32 printable ASCII characters (one IMEI per
      * SIM slot). The update that added the column fills it from stored telemetry by the same rules.
@@ -620,7 +654,7 @@ public class AgentResource {
             dropUnknownLocationProvider(tel);
             // An authenticated device can still be hostile/buggy: cap the stored blob so a single
             // client can't bloat device_state via the 5s foreground poll.
-            String telJson = tel == null ? null : tel.toString();
+            String telJson = telemetryJson(tel);
             if (telJson != null && telJson.length() > MAX_TELEMETRY_CHARS) {
                 logger.warn("Device {} telemetry oversized ({} chars) — dropped", deviceNumber, telJson.length());
                 telJson = null;

@@ -651,6 +651,29 @@ public class AgentCheckInLimitsTest {
     }
 
     @Test
+    public void performanceIsOptionalBoundedAndNeverDisplacesTheCensus() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        ObjectNode sample = (ObjectNode) json.readTree(new java.io.File("../proto/vectors/agent-performance.json"));
+        AgentCheckInRequest req = new AgentCheckInRequest();
+        req.setState(state("16", "test", "adaptive"));
+        req.setTelemetry(sample.deepCopy());
+        checkin(req);
+        assertEquals(sample.get("performance"), json.readTree(commands.state.getTelemetry()).get("performance"));
+        ObjectNode bad = sample.deepCopy();
+        ObjectNode metrics = (ObjectNode) bad.get("performance");
+        metrics.put("secret", "private").put("vpnMs", -1).put("locationMs", 2.5).put("httpMs", Long.MAX_VALUE);
+        JsonNode accepted = json.readTree(AgentResource.telemetryJson(bad)).get("performance");
+        assertFalse(accepted.has("secret") || accepted.has("vpnMs") || accepted.has("locationMs") || accepted.has("httpMs"));
+        ((ObjectNode) bad.get("performance")).put("samples", 129);
+        assertFalse(json.readTree(AgentResource.telemetryJson(bad)).has("performance"));
+        ObjectNode full = json.createObjectNode().put("padding", new String(new char[256 * 1024 - 20]).replace('\0', 'x'));
+        String original = full.toString();
+        full.set("performance", sample.get("performance"));
+        assertEquals(original, AgentResource.telemetryJson(full));
+        assertEquals(original, AgentResource.telemetryJson(full));
+    }
+
+    @Test
     public void storesTheReportedStateStrings() {
         AgentCheckInRequest req = new AgentCheckInRequest();
         req.setState(state(" 16 ", "0.5.2", "adaptive"));
