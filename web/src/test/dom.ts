@@ -46,7 +46,7 @@ if (!('ResizeObserver' in window)) {
 }
 window.scrollTo = () => {};
 
-afterEach(() => {
+export function finishDomTest() {
   // A test that ends with an API call unanswered ended before its page finished loading: its last assertions saw a
   // half-loaded page, and the rest of the load would run into the next test. Read before cleanup() unmounts the page
   // (which aborts its calls), and fail after it, so the next test still starts clean.
@@ -64,4 +64,6 @@ afterEach(() => {
       `The test ended with ${unanswered} API call(s) not yet answered: end it with await settled(), or with an assertion on what the load shows (a test that holds an answer on purpose answers or aborts it first).`,
     );
   }
-});
+}
+
+afterEach(finishDomTest);

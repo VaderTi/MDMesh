@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../api/client';
 import { settled, stubApi } from './console';
+import { finishDomTest } from './dom';
 import { pendingCalls } from './pending';
 
 /** Loads /first, and once its answer is state, /second (as a row's own detail follows its list). */
@@ -112,20 +113,30 @@ describe('a test that ends before its page has loaded', () => {
     await expect(apiClient.get('/x')).rejects.toMatchObject({ httpStatus: 500 });
   });
 
-  // Passes only because the guard fails it: take the guard out, and this reads "Expect test to fail".
-  it.fails('fails', () => {
-    // Never answered: an answer could arrive after the file's last test, when the DOM is gone.
+  const unanswered = 'The test ended with 1 API call(s) not yet answered';
+
+  it('reports the pending call before unmount aborts it and still cleans up the page', () => {
     stubApi().mockImplementation(() => new Promise(() => {}));
     render(<Loads />);
+    expect(screen.getByText('loading')).toBeTruthy();
+    expect(finishDomTest).toThrow(unanswered);
+    expect(screen.queryByText('loading')).toBeNull();
+    expect(pendingCalls()).toBe(0);
   });
 
-  it.fails('fails on a call that is never answered', () => {
+  it('reports a direct call that is never answered and resets the count', () => {
+    const originalFetch = globalThis.fetch;
     stubApi().mockImplementation(() => new Promise(() => {}));
     void fetch('/held');
+    expect(finishDomTest).toThrow(unanswered);
+    expect(globalThis.fetch).toBe(originalFetch);
+    expect(pendingCalls()).toBe(0);
   });
 
-  // Right after the test above: a stubApi() in between would start a fresh count by itself.
-  it('leaves the next test clean', () => {
-    expect(pendingCalls()).toBe(0);
+  it('runs the cleanup hook automatically after a test', ({ onTestFinished }) => {
+    localStorage.setItem('cleanup-probe', '1');
+    onTestFinished(() => {
+      expect(localStorage.getItem('cleanup-probe')).toBeNull();
+    });
   });
 });
