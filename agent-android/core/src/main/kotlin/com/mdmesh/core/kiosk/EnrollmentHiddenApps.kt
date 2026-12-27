@@ -1,6 +1,7 @@
 package com.mdmesh.core.kiosk
 
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
@@ -75,10 +76,13 @@ object EnrollmentHiddenApps {
     class PrefsProgress(private val prefs: SharedPreferences) : Progress {
         override fun load() = prefs.getString(TARGETS, null)?.let { it.split(',') to prefs.getInt(RESTARTS, 0) }
         override fun save(targets: List<String>, restarts: Int) {
-            prefs.edit().putString(TARGETS, targets.joinToString(",")).putInt(RESTARTS, restarts).commit()
+            prefs.edit(commit = true) {
+                putString(TARGETS, targets.joinToString(","))
+                putInt(RESTARTS, restarts)
+            }
         }
         override fun clear() {
-            prefs.edit().clear().commit()
+            prefs.edit(commit = true) { clear() }
         }
 
         companion object {

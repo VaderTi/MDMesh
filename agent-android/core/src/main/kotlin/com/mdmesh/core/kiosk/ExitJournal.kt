@@ -1,6 +1,7 @@
 package com.mdmesh.core.kiosk
 
 import android.content.Context
+import com.mdmesh.devicepolicy.commitChanges
 import com.mdmesh.proto.KioskApplyPayload
 import com.mdmesh.proto.ProtocolJson
 import java.security.MessageDigest
@@ -125,12 +126,17 @@ class SharedPrefsExitJournal(context: Context) : ExitJournal {
             )
         }
 
-    override fun begin(p: ExitJournal.Pending): Boolean =
-        prefs.edit().putBoolean(KEY_PENDING, true).putBoolean(KEY_HOME, p.handBackHome)
-            .putBoolean(KEY_FORCE, p.force).putString(KEY_KIOSK, p.kiosk).putLong(KEY_BOOT, p.boot)
-            .putInt(KEY_ATTEMPTS, p.attempts).putBoolean(KEY_FAILED, p.failed).commit()
+    override fun begin(p: ExitJournal.Pending): Boolean = prefs.commitChanges {
+        putBoolean(KEY_PENDING, true)
+        putBoolean(KEY_HOME, p.handBackHome)
+        putBoolean(KEY_FORCE, p.force)
+        putString(KEY_KIOSK, p.kiosk)
+        putLong(KEY_BOOT, p.boot)
+        putInt(KEY_ATTEMPTS, p.attempts)
+        putBoolean(KEY_FAILED, p.failed)
+    }
 
-    override fun end(): Boolean = prefs.edit().clear().commit()
+    override fun end(): Boolean = prefs.commitChanges { clear() }
 
     private companion object {
         const val FILE = "mdm_kiosk_exit"

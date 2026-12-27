@@ -30,6 +30,7 @@ import org.junit.Test
  * A cancelled check-in (WorkManager stopping its worker) must not leave a document half applied: one that holds the
  * lock runs to the end and is saved; one still waiting for the lock never starts.
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ConfigApplierCancellationTest {
 
     private val kioskStore = GatedFirstLoadStore()

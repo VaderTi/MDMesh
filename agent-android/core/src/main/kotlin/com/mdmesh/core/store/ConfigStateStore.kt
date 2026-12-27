@@ -2,6 +2,8 @@ package com.mdmesh.core.store
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
+import com.mdmesh.devicepolicy.commitChanges
 import com.mdmesh.proto.ConfigApplyPayload
 import com.mdmesh.proto.ConfigAppPermissions
 import com.mdmesh.proto.KioskApplyPayload
@@ -119,8 +121,42 @@ object ConfigStateCodec {
     }
 }
 
+/** One read-only snapshot per key. Check the actual string on every read: another store can change or
+ * clear it before a preference listener runs, even without changing the revision. Never cache caller-owned lists. */
+private class DecodedPreference<T>(
+    private val prefs: SharedPreferences,
+    private val key: String,
+    private val decode: (String) -> T?,
+) {
+    private var raw: String? = null
+    private var value: T? = null
+
+    @Synchronized
+    fun read(): T? {
+        val current = prefs.getString(key, null)
+        if (current != raw) {
+            value = current?.let(decode)
+            raw = current
+        }
+        return value
+    }
+
+    @Synchronized
+    fun forget() {
+        raw = null
+        value = null
+    }
+}
+
 class SharedPrefsConfigStateStore(context: Context) : ConfigStateStore {
     private val prefs = context.getSharedPreferences("mdm_config", Context.MODE_PRIVATE)
+    private val appliedDoc = DecodedPreference(prefs, KEY_DOC, ConfigStateCodec::decode)
+    private val deliveredDoc = DecodedPreference(prefs, KEY_DELIVERED, ConfigStateCodec::decode)
+    private val rules = DecodedPreference(prefs, KEY_APP_PERMISSIONS) { ConfigStateCodec.decode(it)?.appPermissions }
+    private val installs = DecodedPreference(prefs, KEY_PERMISSION_INSTALLS) { raw ->
+        runCatching { ProtocolJson.json.decodeFromString(PermissionInstallState.serializer(), raw) }.getOrNull()
+    }
+
     override fun configuredKioskFlow(): Flow<KioskApplyPayload?> = callbackFlow {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == null || key == KEY_DOC || key == KEY_DELIVERED) trySend(configuredKiosk())
@@ -130,61 +166,69 @@ class SharedPrefsConfigStateStore(context: Context) : ConfigStateStore {
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }.distinctUntilChanged()
     override fun save(doc: ConfigApplyPayload) {
-        prefs.edit().putString(KEY_DOC, ConfigStateCodec.encode(doc)).putString(KEY_REV, doc.revision).commit()
+        prefs.edit(commit = true) {
+            putString(KEY_DOC, ConfigStateCodec.encode(doc))
+            putString(KEY_REV, doc.revision)
+        }
     }
-    override fun load(): ConfigApplyPayload? = ConfigStateCodec.decode(prefs.getString(KEY_DOC, null))
+    override fun load(): ConfigApplyPayload? = appliedDoc.read()
     override fun revision(): String? = prefs.getString(KEY_REV, null)
     override fun clear() {
-        prefs.edit()
-            .remove(KEY_DOC)
-            .remove(KEY_REV)
-            .remove(KEY_DELIVERED)
-            .remove(KEY_UNRELEASED)
-            .remove(KEY_APP_PERMISSIONS)
-            .remove(KEY_RELEASED_APP_PERMISSIONS)
-            .remove(KEY_PERMISSION_INSTALLS)
-            .remove(KEY_HOLD_ENDED)
-            .commit()
+        prefs.edit(commit = true) {
+            remove(KEY_DOC)
+            remove(KEY_REV)
+            remove(KEY_DELIVERED)
+            remove(KEY_UNRELEASED)
+            remove(KEY_APP_PERMISSIONS)
+            remove(KEY_RELEASED_APP_PERMISSIONS)
+            remove(KEY_PERMISSION_INSTALLS)
+            remove(KEY_HOLD_ENDED)
+        }
+        // Release the previous enrollment's documents even if no one reads this store again.
+        appliedDoc.forget()
+        deliveredDoc.forget()
+        rules.forget()
+        installs.forget()
     }
     @Synchronized // a lost count could hide a mark from the rerun's check (ConfigApplier.applyWaitingRules)
     override fun markStale() {
-        prefs.edit().putString(KEY_REV, ConfigStateStore.STALE_REVISION)
-            .putLong(KEY_STALE_MARKS, staleMarks + 1).commit()
+        prefs.edit(commit = true) {
+            putString(KEY_REV, ConfigStateStore.STALE_REVISION)
+            putLong(KEY_STALE_MARKS, staleMarks + 1)
+        }
     }
     override val staleMarks: Long get() = prefs.getLong(KEY_STALE_MARKS, 0)
     override var delivered: ConfigApplyPayload?
-        get() = ConfigStateCodec.decode(prefs.getString(KEY_DELIVERED, null))
-        set(v) { prefs.edit().putString(KEY_DELIVERED, v?.let(ConfigStateCodec::encode)).commit() }
+        get() = deliveredDoc.read()
+        set(v) { prefs.edit(commit = true) { putString(KEY_DELIVERED, v?.let(ConfigStateCodec::encode)) } }
     override var unreleased: Set<String>
         get() = prefs.getStringSet(KEY_UNRELEASED, null)?.toSet().orEmpty()
-        set(v) { prefs.edit().putStringSet(KEY_UNRELEASED, v.toSet()).commit() }
+        set(v) { prefs.edit(commit = true) { putStringSet(KEY_UNRELEASED, v.toSet()) } }
     override var activeAppPermissions: List<ConfigAppPermissions>
-        get() = ConfigStateCodec.decode(prefs.getString(KEY_APP_PERMISSIONS, null))?.appPermissions.orEmpty()
+        get() = rules.read().orEmpty()
         set(v) {
             val state = ConfigApplyPayload(revision = "", appPermissions = v)
-            prefs.edit().putString(KEY_APP_PERMISSIONS, ConfigStateCodec.encode(state)).commit()
+            prefs.edit(commit = true) { putString(KEY_APP_PERMISSIONS, ConfigStateCodec.encode(state)) }
         }
     override var releasedAppPermissions: Set<String>
         get() = prefs.getStringSet(KEY_RELEASED_APP_PERMISSIONS, null)?.toSet().orEmpty()
-        set(v) { check(prefs.edit().putStringSet(KEY_RELEASED_APP_PERMISSIONS, v.toSet()).commit()) }
+        set(v) { check(prefs.commitChanges { putStringSet(KEY_RELEASED_APP_PERMISSIONS, v.toSet()) }) }
     override var permissionInstalls: PermissionInstallState?
-        get() = prefs.getString(KEY_PERMISSION_INSTALLS, null)?.let {
-            runCatching { ProtocolJson.json.decodeFromString(PermissionInstallState.serializer(), it) }.getOrNull()
-        }
+        get() = installs.read()
         set(value) {
             val raw = value?.let { ProtocolJson.json.encodeToString(PermissionInstallState.serializer(), it) }
-            prefs.edit().putString(KEY_PERMISSION_INSTALLS, raw).commit()
+            prefs.edit(commit = true) { putString(KEY_PERMISSION_INSTALLS, raw) }
         }
     override var suspendedByAppAccess: Set<String>
         get() = prefs.getStringSet(KEY_APP_ACCESS, null)?.toSet().orEmpty()
         set(v) {
-            check(prefs.edit().putStringSet(KEY_APP_ACCESS, v.toSet()).commit()) {
+            check(prefs.commitChanges { putStringSet(KEY_APP_ACCESS, v.toSet()) }) {
                 "could not persist app access suspension state"
             }
         }
     override var holdEndedFor: String?
         get() = prefs.getString(KEY_HOLD_ENDED, null)
-        set(v) { prefs.edit().putString(KEY_HOLD_ENDED, v).commit() }
+        set(v) { prefs.edit(commit = true) { putString(KEY_HOLD_ENDED, v) } }
     override val grantAllManaged: Boolean?
         get() = if (prefs.contains(KEY_GRANT_ALL)) prefs.getBoolean(KEY_GRANT_ALL, false) else null
     override var legacyGrantMigrationVersion = prefs.getInt(KEY_LEGACY_GRANT_VERSION, 0)

@@ -62,8 +62,12 @@ class ConfigReapplyKioskReturnTest {
         val stores = AgentDataStores({ File(tmp.root, "$it.preferences_pb") }, config, events)
         val worker = TestListenableWorkerBuilder<ConfigReapplyWorker>(context)
             .setWorkerFactory(object : WorkerFactory() {
-                override fun createWorker(appContext: Context, workerClassName: String, params: WorkerParameters) =
-                    ConfigReapplyWorker(appContext, params, applier, kiosk, stores, events)
+                override fun createWorker(
+                    appContext: Context,
+                    workerClassName: String,
+                    workerParameters: WorkerParameters,
+                ) =
+                    ConfigReapplyWorker(appContext, workerParameters, applier, kiosk, stores, events)
             })
             .build()
         assertEquals(ListenableWorker.Result.success(), runBlocking { worker.doWork() })

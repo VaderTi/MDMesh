@@ -19,10 +19,15 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 import java.lang.reflect.Proxy
 
 /** The kiosk guard's record on the agent's mirrored store: every field round-trips, and damage is recovered. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28]) // Exercise the same atomic replacement as AgentDataStoresTest.
 class GuardRecordStoreTest {
     @get:Rule val tmp = TemporaryFolder()
 

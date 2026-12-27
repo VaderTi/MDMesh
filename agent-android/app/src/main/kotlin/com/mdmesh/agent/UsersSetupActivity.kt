@@ -1,9 +1,7 @@
 package com.mdmesh.agent
 
-import android.annotation.TargetApi
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.UserManager
 import android.view.View
@@ -162,10 +160,7 @@ private class UserCreator(private val activity: UsersSetupActivity, private val 
     fun createMissingUsers(): String {
         val target = UserSetupState.target(activity)
         check(UserSetupPlan.isValidTarget(target)) { "Invalid additional user count" }
-        return when {
-            target == 0 -> completeSetup()
-            else -> createMissingUsersApi28(target)
-        }
+        return if (target == 0) completeSetup() else createMissingUsers(target)
     }
 
     private fun completeSetup(): String {
@@ -173,8 +168,7 @@ private class UserCreator(private val activity: UsersSetupActivity, private val 
         return activity.getString(R.string.users_setup_done)
     }
 
-    @TargetApi(Build.VERSION_CODES.P)
-    private fun createMissingUsersApi28(target: Int): String {
+    private fun createMissingUsers(target: Int): String {
         val dpm = checkNotNull(activity.getSystemService(DevicePolicyManager::class.java))
         check(dpm.isDeviceOwnerApp(activity.packageName)) { activity.getString(R.string.bootstrap_owner_required) }
         val admin = AdminReceiver.componentName(activity)
@@ -200,7 +194,6 @@ private class UserCreator(private val activity: UsersSetupActivity, private val 
         return result
     }
 
-    @TargetApi(Build.VERSION_CODES.P)
     private fun createNextUser(
         dpm: DevicePolicyManager,
         admin: android.content.ComponentName,
@@ -220,7 +213,6 @@ private class UserCreator(private val activity: UsersSetupActivity, private val 
         }
     }
 
-    @TargetApi(Build.VERSION_CODES.P)
     private fun recordUserCreationFailure(
         dpm: DevicePolicyManager,
         admin: android.content.ComponentName,

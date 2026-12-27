@@ -97,9 +97,13 @@ class ConfigApplierSetupWizardTest {
     fun setUp() {
         // The re-apply only needs to be enqueued here.
         val factory = object : WorkerFactory() {
-            override fun createWorker(context: Context, name: String, params: WorkerParameters): ListenableWorker? =
-                if (name == ConfigReapplyWorker::class.java.name) {
-                    object : Worker(context, params) { override fun doWork() = Result.success() }
+            override fun createWorker(
+                appContext: Context,
+                workerClassName: String,
+                workerParameters: WorkerParameters,
+            ): ListenableWorker? =
+                if (workerClassName == ConfigReapplyWorker::class.java.name) {
+                    object : Worker(appContext, workerParameters) { override fun doWork() = Result.success() }
                 } else {
                     null
                 }

@@ -46,7 +46,7 @@ class KioskApplierCrashSafetyTest {
         var onDisk: ExitJournal.Pending? = null
         var died = false
         arm { onDisk = j.saved; died = true; throw ProcessDeath() }
-        runCatching { steps() }
+        runCatching { steps() }.onFailure { if (it !is ProcessDeath) throw it }
         assertTrue("the process died where the test put it", died)
         return onDisk
     }
@@ -174,6 +174,7 @@ class KioskApplierCrashSafetyTest {
     // --- PR #192 final review (S5): an exit is bound to the kiosk it was asked for ---
 
     /** S5: a PIN exit verified against kiosk A, queued behind kiosk.enter of B, must not take the device out of B. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test fun `an exit for a kiosk replaced while it waited for the lock is refused`() = runTest {
         val store = GatedFirstLoadStore(); store.save(kioskA)
         val c = FakeController(KioskResult.Ok); val h = FakeHome(); val j = MemJournal()

@@ -217,6 +217,7 @@ class KioskApplierGuardTest {
         assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test fun `no guard step runs while a wipe holds the kiosk lock`() = runTest {
         store.save(a)
         locked = true

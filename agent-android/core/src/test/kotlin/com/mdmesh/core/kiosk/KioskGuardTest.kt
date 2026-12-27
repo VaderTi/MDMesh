@@ -503,7 +503,7 @@ class KioskGuardTest : GuardTestBase() {
         var n = 0
         // A caught storage failure must not let a simulated dead process make later writes.
         d.beforeChange = { if (n++ >= k) throw ProcessCut() }
-        runCatching(op)
+        runCatching(op).onFailure { if (it !is ProcessCut) throw it }
         d.beforeChange = {}
     }
 

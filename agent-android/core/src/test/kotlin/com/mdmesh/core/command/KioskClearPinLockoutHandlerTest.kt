@@ -28,7 +28,8 @@ class KioskClearPinLockoutHandlerTest {
     )
 
     private fun lockOut() {
-        while (gate.attempt("000000", pin) !is ExitPinGate.Outcome.Locked) Unit
+        repeat(ExitPinGate.FIRST_ROUND_TRIES) { gate.attempt("000000", pin) }
+        assertTrue(gate.remainingLockMs(pin) != null)
     }
 
     @Test

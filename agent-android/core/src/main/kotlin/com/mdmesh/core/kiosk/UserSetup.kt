@@ -5,6 +5,7 @@ import android.database.ContentObserver
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.edit
 import com.mdmesh.core.sync.ConfigReapplyWorker
 import com.mdmesh.kiosk.Boot
 
@@ -101,7 +102,7 @@ class AndroidUserSetup(
             else -> true
         }
         if (waits) {
-            prefs.edit().putBoolean(KEY_WAITING, true).commit()
+            prefs.edit(commit = true) { putBoolean(KEY_WAITING, true) }
             watch()
             if (isComplete()) release() // finished before the watch: the follow-up re-apply enters
         }
@@ -113,7 +114,7 @@ class AndroidUserSetup(
     override fun endWait() {
         observer?.let { context.contentResolver.unregisterContentObserver(it) }
         observer = null
-        if (prefs.contains(KEY_WAITING)) prefs.edit().remove(KEY_WAITING).commit()
+        if (prefs.contains(KEY_WAITING)) prefs.edit(commit = true) { remove(KEY_WAITING) }
         wait.end(overToo = false)
     }
 
@@ -125,7 +126,7 @@ class AndroidUserSetup(
         endWait()
         wait.end()
         inMemory = false
-        if (prefs.contains(KEY_ENTERED)) prefs.edit().remove(KEY_ENTERED).commit()
+        if (prefs.contains(KEY_ENTERED)) prefs.edit(commit = true) { remove(KEY_ENTERED) }
     }
 
     /** Kept in memory, for this process only, where the run can't be read or the mark can't be written. */

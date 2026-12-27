@@ -1,30 +1,37 @@
 package com.mdmesh.agent
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.UserManager
+import com.mdmesh.devicepolicy.commitChanges
 
 /** The target is committed once, before enrollment. An interrupted operation is never blindly repeated. */
 internal object UserSetupState {
     fun begin(context: Context, target: Int): Boolean {
         require(UserSetupPlan.isValidTarget(target)) { "Invalid additional user count" }
-        return prefs(context).edit().putInt("target", target)
-            .putBoolean("pending", true).putInt("created", 0).remove("failure")
-            .remove("failure_current").remove("in_flight").commit()
+        return prefs(context).commitChanges {
+            putInt("target", target)
+            putBoolean("pending", true)
+            putInt("created", 0)
+            remove("failure")
+            remove("failure_current")
+            remove("in_flight")
+        }
     }
     fun isPending(context: Context) = prefs(context).getBoolean("pending", false)
     fun target(context: Context) = prefs(context).getInt("target", 0)
     fun inFlight(context: Context) = prefs(context).getBoolean("in_flight", false)
-    fun markInFlight(context: Context) = prefs(context).edit().putBoolean("in_flight", true).commit()
+    fun markInFlight(context: Context) = prefs(context).commitChanges { putBoolean("in_flight", true) }
     fun created(context: Context) = prefs(context).getInt("created", 0)
     fun markCreated(context: Context): Boolean = finishAttempt(context, prefs(context).edit()
         .putInt("created", created(context) + 1).remove("in_flight"))
-    fun finishAttempt(context: Context, edit: android.content.SharedPreferences.Editor): Boolean {
+    fun finishAttempt(context: Context, edit: SharedPreferences.Editor): Boolean {
         if (edit.commit()) return true
         // SharedPreferences changes in memory even if disk persistence fails. Keep retries blocked.
-        prefs(context).edit().putBoolean("in_flight", true).commit()
+        markInFlight(context)
         return false
     }
-    fun complete(context: Context) = prefs(context).edit().putBoolean("pending", false).commit()
+    fun complete(context: Context) = prefs(context).commitChanges { putBoolean("pending", false) }
 }
 
 private fun prefs(context: Context) = context.getSharedPreferences("mdm_user_setup", Context.MODE_PRIVATE)
@@ -46,7 +53,7 @@ internal data class UserSetupFailure(val reason: Int, val current: Int) {
         }
 
         fun clear(context: Context) =
-            prefs(context).edit().remove("failure").remove("failure_current").commit()
+            prefs(context).commitChanges { remove("failure").remove("failure_current") }
     }
 }
 

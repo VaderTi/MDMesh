@@ -1,6 +1,7 @@
 package com.mdmesh.core.store
 
 import android.util.Log
+import com.mdmesh.devicepolicy.bestEffort
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
@@ -42,5 +43,5 @@ private const val MAX_DOUBLINGS = 6L
 
 /** Logs that [what] can't be read now; its caller reads it again later. */
 internal fun logRetry(what: String, cause: IOException) {
-    runCatching { Log.w("StoreFlows", "$what unreadable, retrying", cause) }
+    bestEffort { Log.w("StoreFlows", "$what unreadable, retrying", cause) }
 }

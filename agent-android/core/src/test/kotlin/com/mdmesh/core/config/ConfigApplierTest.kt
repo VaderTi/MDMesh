@@ -740,6 +740,7 @@ class ConfigKioskReapplyTest : ConfigApplierTestFixtures() {
 
     /** A re-apply that releases the key starts while a policy.apply Block is between its add and its readback. */
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test fun `a policy_apply Block and a boot re-apply's release take turns`() = runTest {
         val device = FakeRestrictionAccess(); val store = InMemoryConfigStateStore()
         store.save(ConfigApplyPayload(revision = "A", policies = mapOf("bluetooth" to false)))
@@ -934,12 +935,17 @@ class ConfigPolicyReleaseTest : ConfigApplierTestFixtures() {
         }
     }
 
+    private fun keepWifiOn() = ConfigApplyPayload(
+        revision = "keep",
+        policies = mapOf("wifiRadio" to true, "wifiRadioKeepOn" to true),
+    )
+
     @Test fun `Keep Wi-Fi on restores the radio locally and stops when the setting changes`() = runTest {
         val radio = StrandableRadio().apply { on = false }
         val store = InMemoryConfigStateStore()
         val policy = WifiRadioPolicy(radio, { _, _ -> }, 33) { true }
         val resolver = fixedToggles("wifiRadio" to policy, "wifiRadioKeepOn" to policy.keepOnPolicy())
-        val doc = ConfigApplyPayload(revision = "keep", policies = mapOf("wifiRadio" to true, "wifiRadioKeepOn" to true))
+        val doc = keepWifiOn()
         val agent = applier(resolver, kiosk(FakeController()), {}, store)
         assertEquals(ConfigOutcome.APPLIED, agent.apply(doc).outcomes["policies.wifiRadioKeepOn"])
         assertTrue(radio.on)
@@ -964,9 +970,11 @@ class ConfigPolicyReleaseTest : ConfigApplierTestFixtures() {
         val store = InMemoryConfigStateStore()
         val policy = WifiRadioPolicy(radio, { _, _ -> }, 33) { true }
         val bt = FakeToggle("bluetooth", PolicyOutcome.Failed("Bluetooth failed"))
-        val resolver = fixedToggles("wifiRadio" to policy, "wifiRadioKeepOn" to policy.keepOnPolicy(), "bluetooth" to bt)
+        val resolver = fixedToggles(
+            "wifiRadio" to policy, "wifiRadioKeepOn" to policy.keepOnPolicy(), "bluetooth" to bt,
+        )
         val agent = applier(resolver, kiosk(FakeController()), {}, store)
-        agent.apply(ConfigApplyPayload(revision = "keep", policies = mapOf("wifiRadio" to true, "wifiRadioKeepOn" to true)))
+        agent.apply(keepWifiOn())
         val off = mapOf("wifiRadio" to false, "bluetooth" to true)
         assertFalse(ConfigApplier.succeeded(agent.apply(ConfigApplyPayload(revision = "off", policies = off))))
         assertEquals("keep", store.load()?.revision)

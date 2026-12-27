@@ -16,6 +16,7 @@ import com.mdmesh.core.kiosk.ExitJournal
 import com.mdmesh.core.kiosk.SharedPrefsExitJournal
 import com.mdmesh.core.telemetry.EventLog
 import com.mdmesh.core.telemetry.EventSink
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.kiosk.KioskController
 import com.mdmesh.proto.EventType
 import com.mdmesh.proto.KioskApplyPayload
@@ -546,5 +547,5 @@ private const val TAG = "AgentDataStores"
 
 /** Best effort: the JVM unit tests have no android.util.Log. */
 private fun warn(message: String, e: Throwable? = null) {
-    runCatching { Log.w(TAG, message, e) }
+    bestEffort { Log.w(TAG, message, e) }
 }

@@ -3,6 +3,8 @@ package com.mdmesh.core.kiosk
 import android.content.SharedPreferences
 import android.os.UserManager
 import android.util.Log
+import androidx.core.content.edit
+import com.mdmesh.devicepolicy.commitChanges
 import com.mdmesh.policy.RestrictionAccess
 
 /**
@@ -37,13 +39,13 @@ class SetupQuiet(
         val fresh = !held()
         if (fresh && !claim()) return
         runCatching { restrictions.addRestriction(KEY) }
-            .onFailure { if (fresh) prefs.edit().remove(KEY_HELD).commit() }
+            .onFailure { if (fresh) prefs.edit(commit = true) { remove(KEY_HELD) } }
     }
 
     /** Saves the hold before it is set; false when the restriction was already in force or the save failed. */
     private fun claim(): Boolean = when {
         runCatching { restrictions.holdsRestriction(KEY) }.getOrDefault(true) -> false
-        prefs.edit().putBoolean(KEY_HELD, true).commit() -> true
+        prefs.commitChanges { putBoolean(KEY_HELD, true) } -> true
         else -> false.also { Log.w(TAG, "crash dialogs not held back: could not save the hold") }
     }
 
@@ -63,7 +65,7 @@ class SetupQuiet(
         if (held()) {
             runCatching { restrictions.clearRestriction(KEY) }
                 .onFailure { Log.w(TAG, "crash dialogs still held back: $it"); return }
-            prefs.edit().remove(KEY_HELD).commit()
+            prefs.edit(commit = true) { remove(KEY_HELD) }
         }
         wait.end()
     }

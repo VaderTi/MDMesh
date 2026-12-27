@@ -71,11 +71,16 @@ class WipeHoldExpiryWorkerTest {
     @Before
     fun setUp() {
         val factory = object : WorkerFactory() {
-            override fun createWorker(context: Context, name: String, params: WorkerParameters): ListenableWorker? =
-                when (name) {
-                    WipeHoldExpiryWorker::class.java.name -> WipeHoldExpiryWorker(context, params, hold, config)
+            override fun createWorker(
+                appContext: Context,
+                workerClassName: String,
+                workerParameters: WorkerParameters,
+            ): ListenableWorker? =
+                when (workerClassName) {
+                    WipeHoldExpiryWorker::class.java.name ->
+                        WipeHoldExpiryWorker(appContext, workerParameters, hold, config)
                     ConfigReapplyWorker::class.java.name -> if (inFlightReapply) {
-                        object : CoroutineWorker(context, params) {
+                        object : CoroutineWorker(appContext, workerParameters) {
                             override suspend fun doWork(): Result {
                                 val first = started.getAndIncrement() == 0
                                 applyLock.withLock {
@@ -88,7 +93,7 @@ class WipeHoldExpiryWorkerTest {
                             }
                         }
                     } else {
-                        object : Worker(context, params) {
+                        object : Worker(appContext, workerParameters) {
                             override fun doWork(): Result = Result.success().also { reapplies += id }
                         }
                     }

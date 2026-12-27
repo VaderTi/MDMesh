@@ -3,6 +3,8 @@ package com.mdmesh.agent
 import androidx.test.core.app.ApplicationProvider
 import android.app.Application
 import android.content.Context
+import android.content.SharedPreferences
+import com.mdmesh.devicepolicy.commitChanges
 import android.os.UserManager
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -23,6 +25,19 @@ class UserSetupStateTest {
 
     @Before fun reset() {
         context.getSharedPreferences("mdm_user_setup", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @Test fun failedSynchronousWritesAreReportedAndBlockRetries() {
+        val prefs = context.getSharedPreferences("mdm_user_setup", Context.MODE_PRIVATE)
+        val failedEditor = object : SharedPreferences.Editor by prefs.edit() {
+            override fun commit() = false
+        }
+        val failingStore = object : SharedPreferences by prefs {
+            override fun edit() = failedEditor
+        }
+        assertFalse(failingStore.commitChanges { putBoolean("pending", true) })
+        assertFalse(UserSetupState.finishAttempt(context, failedEditor))
+        assertTrue(UserSetupState.inFlight(context))
     }
 
     @Test fun onlyAnIncompleteSetupCanBeRetried() = runBlocking {

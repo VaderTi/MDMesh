@@ -22,6 +22,7 @@ import com.mdmesh.core.telemetry.EventLog
 import com.mdmesh.core.users.AndroidUserEvent
 import com.mdmesh.core.users.AndroidUsers
 import com.mdmesh.devicepolicy.DpmWrites
+import com.mdmesh.devicepolicy.bestEffort
 
 /**
  * Device-admin / Device-Owner receiver — the component named when binding the DPC
@@ -138,7 +139,7 @@ class AdminReceiver : DeviceAdminReceiver() {
      * services on, so the agent can report device location for telemetry without any user prompt.
      */
     private fun grantLocationAccess(context: Context) {
-        runCatching {
+        bestEffort {
             val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
                 ?: return
             val pkg = context.packageName
@@ -146,10 +147,10 @@ class AdminReceiver : DeviceAdminReceiver() {
             val admin = componentName(context)
             val writes = DpmWrites(dpm, admin, context.getSystemService(UserManager::class.java))
             LocationPermissions.forThisDevice().forEach { perm ->
-                runCatching { writes.grantState(pkg, perm, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED) }
+                bestEffort { writes.grantState(pkg, perm, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED) }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                runCatching { dpm.setLocationEnabled(admin, true) }
+                bestEffort { dpm.setLocationEnabled(admin, true) }
             }
         }
     }
@@ -162,7 +163,7 @@ class AdminReceiver : DeviceAdminReceiver() {
      */
     private fun protectAgentProcess(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        runCatching {
+        bestEffort {
             val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
                 ?: return
             if (!dpm.isDeviceOwnerApp(context.packageName)) return
@@ -202,7 +203,7 @@ class AdminReceiver : DeviceAdminReceiver() {
          */
         fun setStableOrganizationId(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-            runCatching {
+            bestEffort {
                 val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
                 if (dpm != null && dpm.isDeviceOwnerApp(context.packageName)) dpm.setOrganizationId(ORGANIZATION_ID)
             }

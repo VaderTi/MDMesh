@@ -5,6 +5,7 @@ import com.mdmesh.core.kiosk.UserSetup
 import com.mdmesh.core.store.AgentDiagnostics
 import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.core.store.configuredKiosk
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.kiosk.KioskResult
 import com.mdmesh.policy.ReleasablePolicy
 import com.mdmesh.policy.ResolvedToggles
@@ -385,7 +386,7 @@ class ConfigApplier(
      */
     private fun kioskWaits(doc: ConfigApplyPayload): Boolean {
         val waits = doc.kiosk != null && runCatching { userSetup.kioskWaits() }.getOrDefault(false)
-        if (!waits) runCatching { userSetup.endWait() }
+        if (!waits) bestEffort { userSetup.endWait() }
         return waits
     }
 

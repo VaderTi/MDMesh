@@ -12,6 +12,7 @@ import dagger.hilt.components.SingletonComponent
 import com.mdmesh.core.sync.CheckInWorker
 import com.mdmesh.core.sync.ConfigReapplyWorker
 import com.mdmesh.core.telemetry.EventLog
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.proto.EventType
 
 /**
@@ -29,7 +30,7 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
-            runCatching { EventLog(context).record(EventType.BOOT) }
+            bestEffort { EventLog(context).record(EventType.BOOT) }
         }
         // First: replacing the agent ends the lock task its process held. The kiosk comes back now, not at the
         // re-apply below or when someone presses HOME.
@@ -39,24 +40,24 @@ class BootReceiver : BroadcastReceiver() {
             "android.intent.action.LOCKED_BOOT_COMPLETED",
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 // Re-assert the persisted desired state first (works offline); the check-in below reconciles any drift.
-                runCatching { ConfigReapplyWorker.scheduleNow(context) }
+                bestEffort { ConfigReapplyWorker.scheduleNow(context) }
                 // Enqueue a check-in via WorkManager FIRST: this reliably runs from the background
                 // (including right after a self-update), so connectivity resumes in seconds even
                 // when starting the foreground service from a background receiver is blocked on
                 // Android 12+. The FGS start below is best-effort (restores the instant socket when
                 // the OS allows it from this broadcast).
-                runCatching { CheckInWorker.scheduleNow(context) }
+                bestEffort { CheckInWorker.scheduleNow(context) }
                 // The service starts as specialUse on API 34+ (see the manifest note), which —
-                // unlike dataSync — Android 15 permits from BOOT_COMPLETED. runCatching stays as
+                // unlike dataSync — Android 15 permits from BOOT_COMPLETED. bestEffort stays as
                 // the belt-and-braces: if an OEM still refuses, the worker above covers.
-                runCatching {
+                bestEffort {
                     ContextCompat.startForegroundService(
                         context,
                         Intent(context, CheckInService::class.java),
                     )
                 }
                 // Re-arm the doze-proof heartbeat (AlarmManager alarms don't survive reboot).
-                runCatching { WakeKeepAlive.schedule(context) }
+                bestEffort { WakeKeepAlive.schedule(context) }
             }
         }
     }

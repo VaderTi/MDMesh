@@ -39,6 +39,7 @@ import com.mdmesh.core.kiosk.KioskBackgroundImageStore
 import com.mdmesh.core.store.KioskStateStore
 import com.mdmesh.core.sync.CheckInWorker
 import com.mdmesh.core.telemetry.EventSink
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.kiosk.CrashLoopGuard
 import com.mdmesh.kiosk.Boot
 import com.mdmesh.kiosk.ExitPinFormat
@@ -99,7 +100,7 @@ class KioskLauncherActivity : ComponentActivity() {
         val access = OverlayAccess(this)
         OverlayHide(access, { onChange -> access.watch { pkg -> runOnUiThread { onChange(pkg) } } }) { hide ->
             // Never a reason to stop the kiosk HOME: the guard's restriction still holds if this is refused.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching { window.setHideOverlayWindows(hide) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) bestEffort { window.setHideOverlayWindows(hide) }
         }
     }
 
@@ -434,7 +435,7 @@ class KioskLauncherActivity : ComponentActivity() {
         }
         val splash = KioskScreen.Splash(palette(p), exitFor(p), pkg, apps.cachedLabel(pkg))
         render(splash)
-        runCatching { startActivity(intent) }
+        bestEffort { startActivity(intent) }
         if (splash.appName == null) {
             load { apps.label(pkg)?.let { name -> if (screen == splash) render(splash.copy(appName = name)) } }
         }
@@ -511,7 +512,7 @@ class KioskLauncherActivity : ComponentActivity() {
     /** What the launcher's views can do. The exit goes through [promptExit] and the PIN check, as always. */
     private inner class Actions : KioskRenderer.Actions {
         override fun openApp(packageName: String) {
-            runCatching { launchIntentFor(packageName)?.let { startActivity(it) } }
+            bestEffort { launchIntentFor(packageName)?.let { startActivity(it) } }
         }
 
         override fun openAgain() {
@@ -530,7 +531,7 @@ class KioskLauncherActivity : ComponentActivity() {
 
     /** Locks this task as the kiosk, and closes the status screen's tasks, which must not stay behind a kiosk. */
     private fun startLockTaskSafely() {
-        runCatching {
+        bestEffort {
             if (!LockTask.on(this)) {
                 startLockTask()
                 lockedHere = true
@@ -547,7 +548,7 @@ class KioskLauncherActivity : ComponentActivity() {
 
     private fun stopLockTaskSafely() {
         lockedHere = false
-        runCatching { if (LockTask.on(this)) stopLockTask() }
+        bestEffort { if (LockTask.on(this)) stopLockTask() }
     }
 
     // --- Exit flow ---------------------------------------------------------------------------
@@ -676,7 +677,7 @@ class KioskLauncherActivity : ComponentActivity() {
                 val result = runCatching {
                     applier.exit(handBackHome = true, force = true, expected = kiosk) {
                         started = true
-                        runCatching { if (isFinishing.not()) stopLockTask() }
+                        bestEffort { if (isFinishing.not()) stopLockTask() }
                         // Lock task is already left: a failed log write must not throw out between the exit's steps
                         // (the next start would settle the half-exited kiosk back in kiosk). The exit goes on.
                         runCatching { events.record("kioskExit", "exited on-device") }

@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import androidx.work.await
 import androidx.work.workDataOf
 import com.mdmesh.core.kiosk.KioskApplier
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.kiosk.KioskResult
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -38,7 +39,7 @@ class KioskGuardWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         val r = kiosk.reconcileGuard()
-        if (r is KioskResult.Failed) runCatching { Log.w(TAG, "kiosk guard not settled: ${r.reason}") }
+        if (r is KioskResult.Failed) bestEffort { Log.w(TAG, "kiosk guard not settled: ${r.reason}") }
         val delay = inputData.getLong(NET_DELAY, 0L)
         if (delay == 0L) {
             kiosk.homeOnceLocked()

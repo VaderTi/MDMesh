@@ -6,6 +6,7 @@ import android.util.Log
 import com.mdmesh.core.BuildConfig
 import com.mdmesh.core.store.AgentDataStores
 import com.mdmesh.core.telemetry.EventLog
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.proto.EventType
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -126,7 +127,7 @@ class ServerConfigStore @Inject constructor(@ApplicationContext private val cont
         val result = if (lock) synchronized(LOCK, run) else run()
         if (loaded?.recovered == true) {
             Log.w(TAG, "$FILE was lost; restored from its mirror")
-            runCatching { EventLog(context).record(EventType.STORAGE_RECOVERED, "$FILE from mirror") }
+            bestEffort { EventLog(context).record(EventType.STORAGE_RECOVERED, "$FILE from mirror") }
         }
         return result
     }

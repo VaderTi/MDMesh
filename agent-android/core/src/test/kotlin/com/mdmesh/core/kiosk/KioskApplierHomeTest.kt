@@ -24,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The kiosk HOME (#344): claimed only once the kiosk is locked, and what the launcher draws meanwhile. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class KioskApplierHomeTest {
     /** What a launcher started now draws. */
     private fun KioskApplier.drawn() = runBlocking { shown().first() }

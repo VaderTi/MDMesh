@@ -17,6 +17,7 @@ import org.junit.Test
 import java.io.IOException
 
 /** A storage error (not corruption, which is recovered): a named error for reads, a retry for flows (#220). */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class StoreFailureTest {
 
     /** Reads fail with EIO the first [failures] times, then hold [value]. */

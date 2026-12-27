@@ -12,6 +12,7 @@ import com.mdmesh.core.config.ConfigApplier
 import com.mdmesh.core.kiosk.KioskApplier
 import com.mdmesh.core.store.AgentDataStores
 import com.mdmesh.core.telemetry.EventSink
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.kiosk.KioskResult
 import com.mdmesh.proto.ConfigApplyResult
 import com.mdmesh.proto.ConfigOutcome
@@ -97,7 +98,7 @@ internal class ReapplySteps(private val events: EventSink) {
                 it.message ?: it.javaClass.simpleName
             }
             failure?.let { "$name: $it" }?.also { detail ->
-                runCatching { events.record(EventType.CONFIG_REAPPLY_FAILED, detail) }
+                bestEffort { events.record(EventType.CONFIG_REAPPLY_FAILED, detail) }
             }
         }
 

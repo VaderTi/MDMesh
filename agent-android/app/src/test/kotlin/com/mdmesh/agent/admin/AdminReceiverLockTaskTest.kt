@@ -38,8 +38,11 @@ class AdminReceiverLockTaskTest {
     @Before fun setUp() {
         // A worker that does nothing: only the queueing is under test (the real one needs the injected graph).
         val factory = object : WorkerFactory() {
-            override fun createWorker(appContext: Context, workerClassName: String, params: WorkerParameters) =
-                object : Worker(appContext, params) { override fun doWork() = Result.success() }
+            override fun createWorker(
+                appContext: Context,
+                workerClassName: String,
+                workerParameters: WorkerParameters,
+            ) = object : Worker(appContext, workerParameters) { override fun doWork() = Result.success() }
         }
         val config = Configuration.Builder().setWorkerFactory(factory).build()
         WorkManagerTestInitHelper.initializeTestWorkManager(app, config)

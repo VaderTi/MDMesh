@@ -7,6 +7,7 @@ import android.os.UserManager
 import dagger.hilt.android.AndroidEntryPoint
 import com.mdmesh.core.sync.PackageReconcileWorker
 import com.mdmesh.core.telemetry.EventLog
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.proto.EventType
 
 /** Records app install/uninstall events into the telemetry [EventLog]. */
@@ -22,9 +23,9 @@ class PackageEventReceiver : BroadcastReceiver() {
         }
         when (intent.action) {
             Intent.ACTION_PACKAGE_ADDED ->
-                if (!replacing) runCatching { EventLog(context).record(EventType.APP_INSTALLED, pkg) }
+                if (!replacing) bestEffort { EventLog(context).record(EventType.APP_INSTALLED, pkg) }
             Intent.ACTION_PACKAGE_REMOVED ->
-                if (!replacing) runCatching { EventLog(context).record(EventType.APP_UNINSTALLED, pkg) }
+                if (!replacing) bestEffort { EventLog(context).record(EventType.APP_UNINSTALLED, pkg) }
         }
         if (pkg != null && shouldReconcile(intent.action, replacing)) {
             PackageReconcileWorker.schedule(context, pkg, intent.action == Intent.ACTION_PACKAGE_ADDED)

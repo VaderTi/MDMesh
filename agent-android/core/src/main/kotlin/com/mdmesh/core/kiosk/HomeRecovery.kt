@@ -3,6 +3,7 @@ package com.mdmesh.core.kiosk
 import android.content.Context
 import android.os.UserManager
 import com.mdmesh.core.apps.EssentialPackages
+import com.mdmesh.devicepolicy.commitChanges
 
 /**
  * The way back for the launchers [EnrollmentHiddenApps] hid. A launcher is hidden only if another was left at
@@ -59,9 +60,9 @@ class HomeRecovery(
 
     private fun save(launchers: List<String>): Boolean {
         persist?.let { return it(launchers) }
-        val edit = prefs.edit()
-        if (launchers.isEmpty()) edit.remove(KEY) else edit.putString(KEY, launchers.distinct().joinToString(","))
-        return edit.commit()
+        return prefs.commitChanges {
+            if (launchers.isEmpty()) remove(KEY) else putString(KEY, launchers.distinct().joinToString(","))
+        }
     }
 
     companion object {

@@ -1,6 +1,7 @@
 package com.mdmesh.core.power
 
 import android.content.Context
+import androidx.core.content.edit
 import com.mdmesh.proto.DeviceAction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +31,7 @@ class PowerModeStore @Inject constructor(@ApplicationContext context: Context) {
     fun set(mode: String) {
         val normalized = if (mode == DeviceAction.POWER_ALWAYS_ON) DeviceAction.POWER_ALWAYS_ON
                          else DeviceAction.POWER_ADAPTIVE
-        prefs.edit().putString(KEY, normalized).apply()
+        prefs.edit { putString(KEY, normalized) }
         current.value = normalized
     }
 

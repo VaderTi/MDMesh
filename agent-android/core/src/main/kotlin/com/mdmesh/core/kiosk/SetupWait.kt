@@ -1,6 +1,7 @@
 package com.mdmesh.core.kiosk
 
 import android.content.SharedPreferences
+import androidx.core.content.edit
 
 /**
  * How long a configuration's kiosk has waited for the setup wizard ([UserSetup]), so the wait ends even if setup never
@@ -108,23 +109,26 @@ class SharedPrefsSetupWaitStore(private val prefs: SharedPreferences) : SetupWai
     }
 
     override fun save(clock: SetupWaitStore.Clock) {
-        prefs.edit()
-            .putLong(KEY_FIRST_BOOT_COUNT, clock.firstBootCount)
-            .putLong(KEY_BOOT_COUNT, clock.bootCount)
-            .putInt(KEY_REBOOTS, clock.reboots)
-            .putLong(KEY_WAITED, clock.waitedMs)
-            .putLong(KEY_SINCE, clock.since)
-            .putLong(KEY_SEEN, clock.seen)
-            .commit()
+        prefs.edit(commit = true) {
+            putLong(KEY_FIRST_BOOT_COUNT, clock.firstBootCount)
+            putLong(KEY_BOOT_COUNT, clock.bootCount)
+            putInt(KEY_REBOOTS, clock.reboots)
+            putLong(KEY_WAITED, clock.waitedMs)
+            putLong(KEY_SINCE, clock.since)
+            putLong(KEY_SEEN, clock.seen)
+        }
     }
 
     override fun clear() {
         if (!prefs.contains(KEY_SEEN)) return
-        val edit = prefs.edit()
-        for (key in listOf(KEY_FIRST_BOOT_COUNT, KEY_BOOT_COUNT, KEY_REBOOTS, KEY_WAITED, KEY_SINCE, KEY_SEEN)) {
-            edit.remove(key)
+        prefs.edit(commit = true) {
+            remove(KEY_FIRST_BOOT_COUNT)
+            remove(KEY_BOOT_COUNT)
+            remove(KEY_REBOOTS)
+            remove(KEY_WAITED)
+            remove(KEY_SINCE)
+            remove(KEY_SEEN)
         }
-        edit.commit()
     }
 
     private companion object {

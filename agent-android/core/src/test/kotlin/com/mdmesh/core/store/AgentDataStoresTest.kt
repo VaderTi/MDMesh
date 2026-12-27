@@ -34,13 +34,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 import java.io.IOException
 
 /**
  * #220 on real DataStore files: a store the storage corrupted is recovered on its next read (mirror, then the store's
  * own fallback, then empty), never failing reads with "Unable to parse preferences proto.".
+ *
+ * Use the minimum supported SDK so DataStore exercises Files.move with replacement. A plain JVM's
+ * stub SDK_INT selects pre-26 File.renameTo, which cannot replace an existing file on Windows.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
 class AgentDataStoresTest {
     @get:Rule val tmp = TemporaryFolder()
 

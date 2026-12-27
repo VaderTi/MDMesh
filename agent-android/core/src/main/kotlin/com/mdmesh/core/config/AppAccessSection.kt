@@ -13,6 +13,7 @@ import android.provider.Settings
 import android.telecom.TelecomManager
 import com.mdmesh.core.apps.EssentialPackages
 import com.mdmesh.core.store.ConfigStateStore
+import com.mdmesh.devicepolicy.InventoryQueries
 import com.mdmesh.policy.PackageSuspension
 import com.mdmesh.policy.PolicyOutcome
 import com.mdmesh.proto.ConfigAppAccess
@@ -51,7 +52,7 @@ class AppAccessSection(
 
     private fun reconcileInventory(allowed: Set<String>): PolicyOutcome {
         val inventory = requireValue("could not list installed apps") {
-            context.packageManager.getInstalledApplications(0)
+            InventoryQueries.applications(context.packageManager)
         }
         val installed = inventory.map { it.packageName }.toSet()
         val userInstalled = inventory.filter { it.flags and ApplicationInfo.FLAG_SYSTEM == 0 }

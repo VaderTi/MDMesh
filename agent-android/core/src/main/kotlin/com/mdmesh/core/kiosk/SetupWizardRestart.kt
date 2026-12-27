@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.mdmesh.devicepolicy.InventoryQueries
 
 /**
  * Restarts the setup wizard from scratch once enrollment is done, so it takes its short "already provisioned" path:
@@ -25,7 +26,7 @@ class SetupWizardRestart(context: Context) {
 
     /** The setup wizard's entry: the HOME activity that also declares [CATEGORY_SETUP_WIZARD], or null without one. */
     fun wizard(): ComponentName? = runCatching {
-        context.packageManager.queryIntentActivities(home().addCategory(CATEGORY_SETUP_WIZARD), 0)
+        InventoryQueries.activities(context.packageManager, home().addCategory(CATEGORY_SETUP_WIZARD))
             .firstOrNull()?.activityInfo?.let { ComponentName(it.packageName, it.name) }
     }.getOrNull()
 

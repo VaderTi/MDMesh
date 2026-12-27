@@ -2,6 +2,7 @@ package com.mdmesh.core.kiosk
 
 import android.content.ComponentName
 import com.mdmesh.core.store.KioskStateStore
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.kiosk.KioskController
 import com.mdmesh.kiosk.KioskResult
 import com.mdmesh.kiosk.KioskToggles
@@ -162,7 +163,7 @@ class KioskApplier(
     }
 
     private fun sameLook(a: KioskApplyPayload?, b: KioskApplyPayload): Boolean =
-        a == b && a?.theme?.backgroundImage?.url == b.theme.backgroundImage?.url
+        a == b && a.theme.backgroundImage?.url == b.theme.backgroundImage?.url
 
     /**
      * Lock task is on in this very kiosk, but an exit was cut off, or a relock failed partway (lock task back on, the
@@ -721,7 +722,7 @@ class KioskApplier(
 
     /** Best effort: logging must not stand in the way (the JVM unit tests have no android.util.Log). */
     private fun warn(message: String) {
-        runCatching { Log.w(TAG, message) }
+        bestEffort { Log.w(TAG, message) }
     }
 
     companion object {

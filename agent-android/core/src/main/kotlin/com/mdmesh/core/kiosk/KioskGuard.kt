@@ -7,6 +7,7 @@ import android.os.UserManager
 import android.util.Log
 import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.core.store.InMemoryConfigStateStore
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.kiosk.KioskGuardControl
 import com.mdmesh.kiosk.KioskResult
 import com.mdmesh.kiosk.OverlayReads
@@ -419,9 +420,9 @@ class KioskGuard(
             KioskResult.Failed("kiosk guard: ${failures.joinToString("; ")}")
         }
 
-    private fun info(message: String) { runCatching { Log.i(TAG, message) } }
+    private fun info(message: String) { bestEffort { Log.i(TAG, message) } }
 
-    private fun warn(message: String) { runCatching { Log.w(TAG, message) } }
+    private fun warn(message: String) { bestEffort { Log.w(TAG, message) } }
 
     companion object {
         private const val TAG = "KioskGuard"

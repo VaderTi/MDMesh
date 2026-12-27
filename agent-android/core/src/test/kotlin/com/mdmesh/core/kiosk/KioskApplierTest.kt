@@ -294,6 +294,7 @@ class KioskApplierTest {
         assertEquals("kiosk with lockVolume -> left locked", listOf(false, false), c.volume)
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test fun `stale volume release cannot wipe the lock a concurrent kiosk enter sets`() = runTest {
         val c = FakeController(KioskResult.Ok); val store = GatedFirstLoadStore()
         val a = KioskApplier(c, store, FakeHome(), home) { false }

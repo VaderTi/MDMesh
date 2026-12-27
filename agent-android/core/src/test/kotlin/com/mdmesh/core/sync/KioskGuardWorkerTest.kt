@@ -58,8 +58,12 @@ class KioskGuardWorkerTest {
                 workDataOf(KioskGuardWorker.NET_DELAY to netDelay, KioskGuardWorker.NET_USABLE to usableBefore),
             )
             .setWorkerFactory(object : WorkerFactory() {
-                override fun createWorker(appContext: Context, workerClassName: String, params: WorkerParameters) =
-                    KioskGuardWorker(appContext, params, a)
+                override fun createWorker(
+                    appContext: Context,
+                    workerClassName: String,
+                    workerParameters: WorkerParameters,
+                ) =
+                    KioskGuardWorker(appContext, workerParameters, a)
             })
             .build()
 
@@ -85,10 +89,10 @@ class KioskGuardWorkerTest {
             return queued.map { it.initialDelayMillis }.sorted()
         }
         val first = KioskGuardWorker.NET_FIRST_MS
-        power.setIsInteractive(false)
+        power.turnScreenOn(false)
         assertEquals("screen off: doubled", listOf(2 * first), net(first))
         assertEquals("up to the cap", listOf(2 * first, KioskGuardWorker.NET_MAX_MS), net(KioskGuardWorker.NET_MAX_MS))
-        power.setIsInteractive(true)
+        power.turnScreenOn(true)
         shadowOf(context.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
         assertEquals("locked keyguard: still unusable", 3, net(first).size)
         shadowOf(context.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(false)
@@ -103,13 +107,17 @@ class KioskGuardWorkerTest {
     @Test fun `one run that finds the screen usable shows the kiosk again, and tells the next run`() {
         val heard = mutableListOf<Boolean>()
         val factory = object : WorkerFactory() {
-            override fun createWorker(appContext: Context, workerClassName: String, params: WorkerParameters) =
-                object : Worker(appContext, params) { override fun doWork() = Result.success() }
-                    .also { heard += params.inputData.getBoolean(KioskGuardWorker.NET_USABLE, false) }
+            override fun createWorker(
+                appContext: Context,
+                workerClassName: String,
+                workerParameters: WorkerParameters,
+            ) =
+                object : Worker(appContext, workerParameters) { override fun doWork() = Result.success() }
+                    .also { heard += workerParameters.inputData.getBoolean(KioskGuardWorker.NET_USABLE, false) }
         }
         val config = Configuration.Builder().setExecutor(SynchronousExecutor()).setWorkerFactory(factory).build()
         WorkManagerTestInitHelper.initializeTestWorkManager(context, config)
-        shadowOf(context.getSystemService(PowerManager::class.java)).setIsInteractive(true)
+        shadowOf(context.getSystemService(PowerManager::class.java)).turnScreenOn(true)
         val a = saved(locked = false)
         runBlocking { worker(0, a, KioskGuardWorker.NET_FIRST_MS).doWork() }
         assertEquals("shown again, HOME not claimed", listOf("launcher"), home.log)
