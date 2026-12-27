@@ -53,6 +53,8 @@ separate records.
 
 A device stores up to 24 profiles and keeps one active WireGuard tunnel. Stop the active tunnel
 before bringing up another one. Use **Unlock** before stopping or removing a locked tunnel.
+When changing several tunnels, check the devices and profiles in the confirmation. If the targets change or a
+tunnel becomes ineligible, review the current list and select the action again.
 Open **Edit** in a profile's menu to change its saved settings. The editor loads the current fields and
 the server reuses the saved device private key, including when you import a `.conf` while editing.
 For a peer with the same public key, a blank preshared-key field keeps the saved key. A changed peer
@@ -64,6 +66,9 @@ Use **Reveal configuration** or **Export .conf** to read the full configuration.
 require fleet-wide device edit access plus the `settings` permission. The server records each
 request under `reveal` in `wg_audit`. The console masks imported private and preshared keys
 until the operator shows the imported text.
+
+On small screens, each tunnel shows its device and status together. Expand **Connection details** for
+addresses and handshake information. Open **Actions** for other commands, including removal.
 
 ## Android and connectivity
 

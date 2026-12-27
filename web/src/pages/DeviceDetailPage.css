@@ -124,6 +124,19 @@
 .v2 .v2-device-id {
   grid-area: id;
 }
+@media (min-width: 961px) and (max-width: 1279px) {
+  .v2 .v2-device-cols {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
+}
+.v2 .v2-device-all-tabs {
+  margin-top: var(--space-2);
+}
+.v2 .v2-device-linked-command tbody tr,
+.v2 .v2-activity__row:has(.v2-device-linked-event) {
+  background: linear-gradient(var(--row-selected), var(--row-selected)), var(--surface);
+  border-inline-start: var(--space-1) solid var(--text);
+}
 .v2 .v2-device-rail {
   grid-area: facts;
 }
@@ -164,10 +177,35 @@
   justify-content: flex-end;
   gap: var(--space-2);
 }
+.v2 .v2-device-compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.v2 .v2-device-compact__name > bdi {
+  font-weight: var(--weight-semibold);
+}
+.v2 .v2-device-compact__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.v2 .v2-device-compact__line a {
+  display: inline-flex;
+  min-height: var(--control-lg);
+  align-items: center;
+}
 .v2 .v2-device-users__stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
+}
+.v2 .v2-user-app-list .v2-cardhead__sub {
+  overflow-wrap: anywhere;
 }
 .v2 .v2-modal.v2-user-app-list {
   max-width: 920px;
@@ -470,8 +508,16 @@
 .v2 .v2-device-cmds__empty {
   border-top: var(--hairline) solid var(--line-soft);
 }
+.v2 .v2-device-activity__views {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 .v2 .v2-device-cmds__toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
@@ -513,6 +559,14 @@
   color: var(--secondary);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+@media (max-width: 600px) {
+  .v2 .v2-device-cmds__cmd {
+    min-width: 0;
+  }
+  .v2 .v2-device-cmds__when {
+    white-space: normal;
+  }
 }
 .v2 .v2-device-evdetail {
   color: var(--secondary);
@@ -557,6 +611,18 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
+}
+@media (max-width: 860px) {
+  .v2 .v2-device-apps__tools .v2-seg--wrap {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .v2 .v2-device-apps__tools .v2-seg__opt {
+    min-height: var(--touch);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 .v2 .v2-device-apps__search {
   flex: 1 1 220px;

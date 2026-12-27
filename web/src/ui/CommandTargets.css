@@ -1,0 +1,21 @@
+.v2 .v2-command-targets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.v2 .v2-command-targets li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.v2 .v2-command-targets li + li {
+  border-top: var(--hairline) solid var(--line-soft);
+}
+.v2 .v2-command-targets code {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  color: var(--text-2);
+}

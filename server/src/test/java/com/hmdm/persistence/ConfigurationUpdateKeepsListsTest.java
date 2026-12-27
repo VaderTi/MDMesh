@@ -34,6 +34,7 @@ public class ConfigurationUpdateKeepsListsTest {
     private static final int CUSTOMER = 1;
 
     private FakeMapper<ConfigurationMapper> configs;
+    private FakeMapper<ApplicationMapper> applications;
     private ConfigurationDAO dao;
 
     @Before
@@ -51,7 +52,8 @@ public class ConfigurationUpdateKeepsListsTest {
         EventService events = new EventService(null) {
             @Override public void fireEvent(Event event) { }
         };
-        dao = new ConfigurationDAO(configs.mapper, new FakeMapper<>(ApplicationMapper.class).mapper, null, files,
+        applications = new FakeMapper<>(ApplicationMapper.class);
+        dao = new ConfigurationDAO(configs.mapper, applications.mapper, null, files,
                 "https://mdm.example.com", Files.createTempDirectory("files").toString(), events);
         SecurityContext.init(Fakes.user(5, CUSTOMER, "configurations"));
     }
@@ -146,6 +148,22 @@ public class ConfigurationUpdateKeepsListsTest {
         sent.setManagedAppPermissions(rulesFor(2, 3));
         dao.updateConfiguration(sent);
         assertEquals("none left, so nothing to insert", 3, calls("insertManagedAppPermissions"));
+    }
+
+    @Test
+    public void changingEitherListChecksTheResultEvenWhenTheOtherIsOmitted() {
+        applications.answer("hasAppPermissionConflict", args -> Collections.singleton(3).equals(args[0]));
+        configs.answer("getPlainConfigurationAppsOptimized", args -> Arrays.asList(app(1, 1), app(2, 1)));
+        Configuration links = config(null, null);
+        links.setApplications(Arrays.asList(app(1, 1), app(2, 1)));
+        Configuration rules = config(null, null);
+        rules.setApplications(null);
+        rules.setManagedAppPermissions(rulesFor(1, 2));
+        rules.getManagedAppPermissions().get(1).setState("grant");
+        org.junit.Assert.assertThrows(AppPermissionConflictException.class, () -> dao.updateConfiguration(links));
+        org.junit.Assert.assertThrows(AppPermissionConflictException.class, () -> dao.updateConfiguration(rules));
+        links.setManagedAppPermissions(rules.getManagedAppPermissions());
+        org.junit.Assert.assertThrows(AppPermissionConflictException.class, () -> dao.insertConfiguration(links));
     }
 
     @Test

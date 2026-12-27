@@ -35,6 +35,41 @@
     </select>
 -->
 
+    <sql id="permissionConfigurationIds">
+        <choose>
+            <when test="configurationIds != null">
+                <foreach item="id" collection="configurationIds" open="(" separator="," close=")">#{id}</foreach>
+            </when>
+            <otherwise>
+                (SELECT configurationId FROM configurationAppPermissions WHERE applicationId = #{applicationId})
+            </otherwise>
+        </choose>
+    </sql>
+
+    <!-- A configuration save already locks its row. Serialize independent library edits on the same row
+         before writing, so the subsequent validation sees other committed changes under READ COMMITTED. -->
+    <select id="lockPermissionConfigurations" resultType="int">
+        SELECT id FROM configurations WHERE id IN <include refid="permissionConfigurationIds"/>
+        ORDER BY id FOR NO KEY UPDATE
+    </select>
+
+    <!-- Match DesiredConfigBuilder.installedPackages. A package can have several library IDs.
+         Read the final rows inside the writer's transaction, including omitted lists and reactivated rules. -->
+    <select id="hasAppPermissionConflict" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1
+            FROM configurationAppPermissions p
+            JOIN configurationApplications c ON c.configurationId = p.configurationId AND c.applicationId = p.applicationId
+            JOIN applications a ON a.id = c.applicationId
+            JOIN applicationVersions v ON v.id = c.applicationVersionId AND v.applicationId = a.id
+            WHERE c.action = 1 AND btrim(a.pkg, E' \t\r\n') != ''
+              AND p.configurationId IN <include refid="permissionConfigurationIds"/>
+            GROUP BY p.configurationId, btrim(a.pkg, E' \t\r\n'), p.permission
+            HAVING count(DISTINCT p.state) > 1
+            <if test="applicationId != null">AND bool_or(p.applicationId = #{applicationId})</if>
+        )
+    </select>
+
     <insert id="insertApplicationConfigurations">
         INSERT INTO configurationApplications(configurationId, applicationId, applicationVersionId, remove, showIcon, action)
         VALUES

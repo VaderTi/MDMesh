@@ -17,6 +17,11 @@ A role is a set of permissions. Every [account](USER_MANAGEMENT.md) has one. Rol
 The role editor lists only editable roles. The built-in organization-admin and super-admin roles are protected on the
 server, including against direct API calls.
 
+Permissions are grouped by resource. Search by label or code, for example `edit devices` or `edit_devices`.
+**Selected only** shows the current draft. **Reset filters** restores the list when there are no matches.
+The permission filter keeps proposed additions and removals visible even when the matching boxes are hidden.
+Pressing Enter in the filter keeps the editor open. Only **Save role** applies the changes to the role.
+
 Only permission IDs from the server's assignable permission list are accepted, and an organization admin can add only
 permissions their own role holds.
 

@@ -5,7 +5,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { CommandHistoryItem } from '../api/commands';
 import { AppRoutes } from '../App';
-import { ROLES, renderInConsole, settled, stubApi } from '../test/console';
+import { mobileLayout, ROLES, renderInConsole, settled, stubApi } from '../test/console';
 
 const DEVICE = { id: 7, number: 'WH-1', description: 'Front desk', configurationId: 3, lastUpdate: Date.now() };
 
@@ -67,6 +67,17 @@ describe('the Apps tab', () => {
   // The device page is a lazy route. Load it here, so the first test's waits don't also cover compiling it cold, which
   // a busy machine stretches past Testing Library's timeout (src/test/setup.ts).
   beforeAll(() => import('./DeviceDetailPage'), 30_000);
+
+  it('stacks name, version and package even when a phone receives only the older scan report', async () => {
+    mobileLayout();
+    openApps({ history: [scan(9, 'done', APPS)] });
+    const row = await screen.findByRole('row', { name: /Scanner/ });
+    expect(within(row).getAllByRole('cell')).toHaveLength(1);
+    expect(row.textContent).toContain('Version 2.1 (21)');
+    expect(within(row).getByText('User')).toBeTruthy();
+    expect(row.textContent).toContain('com.acme.scanner');
+    await settled();
+  });
 
   it('lists the latest scan by name, user apps first, a missing or odd label as its package', async () => {
     openApps({ history: [scan(9, 'done', APPS), scan(3, 'done', [{ pkg: 'com.old', label: 'Old' }])] });

@@ -72,6 +72,7 @@ import {
   IconTrash,
   IconWarning,
   Input,
+  LinkButton,
   PageHeader,
   SectionLayout,
   SectionNav,
@@ -85,13 +86,16 @@ import {
   useToast,
 } from '../ui';
 import { scrollToProblem } from '../ui/scrollToProblem';
+import { setupWifi, wifiProblem } from '../enroll/checks';
 import { CORE_ACTION_ACCESS, CORE_PAGE_ACCESS } from '../ext/core/access';
 import { CoreConfigProvider, type CoreConfigSection } from '../ext/core/config';
 import { useConfigSections, type ConfigSectionMeta } from '../ext/hosts/ConfigSections';
 import { NoAccess } from '../ext/hosts/RoutePage';
 import { usePermission } from '../ext/permissions';
 import { paths } from '../routes';
-import { AssignedApps } from './configurations/AssignedApps';
+import { AssignedApps, type AppTarget } from './configurations/AssignedApps';
+import { reviewGroups, type EditTarget } from './configurations/review';
+import { actionOf, activeAppSettings, appLabel, canBeMain, installs, packagePermissions, permissionRules } from './configurations/assignmentRules';
 import { KioskBackgroundField, hostedPath, useKioskBackgroundInfo } from './configurations/KioskBackground';
 import { KioskBackgroundPreview } from './configurations/KioskPreview';
 import { kioskColours, type FitMode } from '../data/kioskScrim';
@@ -111,6 +115,7 @@ import {
   DeleteConfigModal,
   duplicateName,
   ApplyConfigModal,
+  type ConfigurationReview,
   trimName,
 } from './configurations/modals';
 import { devicesBlockingDelete, plural, usedByLine, wipedOnly, wipedOnlyLine } from './configurations/sync';
@@ -198,9 +203,24 @@ function EditorLoader({ id, from }: { id: string; from: string | null }) {
   const [syncFailed, setSyncFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => {
-    getSyncSummary().then(setSync, () => setSyncFailed(true));
+  const syncRequest = useRef(0);
+  const refreshSync = useCallback(() => {
+    const request = ++syncRequest.current;
+    setSync(null);
+    setSyncFailed(false);
+    getSyncSummary().then(
+      (rows) => {
+        if (request !== syncRequest.current) return;
+        if (Array.isArray(rows)) setSync(rows);
+        else setSyncFailed(true);
+      },
+      () => { if (request === syncRequest.current) setSyncFailed(true); },
+    );
   }, []);
+  useEffect(() => {
+    refreshSync();
+    return () => { syncRequest.current++; };
+  }, [refreshSync]);
 
   useEffect(() => {
     let cancelled = false;
@@ -308,6 +328,8 @@ function EditorLoader({ id, from }: { id: string; from: string | null }) {
       onRetryLibrary={() => setLibraryAttempt((n) => n + 1)}
       syncRow={syncRow}
       syncKnown={sync != null && !syncFailed}
+      syncPending={sync == null && !syncFailed}
+      refreshSync={refreshSync}
       crumbs={crumbs}
     />
   );
@@ -343,7 +365,13 @@ function sectionOf(f: FieldDef): SectionId {
   }
 }
 
-type Item = { eyebrow: string } | string;
+const groupTitles = defineMessages({
+  radios: { id: 'configEditor.group.radios', defaultMessage: 'Networks and radios' },
+  location: { id: 'configEditor.group.location', defaultMessage: 'Location' },
+  delivery: { id: 'configEditor.group.delivery', defaultMessage: 'Command delivery' },
+  installation: { id: 'configEditor.group.installation', defaultMessage: 'App installation and launch' },
+});
+type Item = { eyebrow: string } | { group: keyof typeof groupTitles } | string;
 
 /** Field order and sub-groups; every primary field not listed falls through to the end of its section. */
 const LAYOUT: Record<'kiosk' | 'network' | 'security' | 'enrollment', Item[]> = {
@@ -365,9 +393,16 @@ const LAYOUT: Record<'kiosk' | 'network' | 'security' | 'enrollment', Item[]> = 
     'textColor',
     'iconSize',
   ],
-  network: ['wifi', 'wifiRadio', 'bluetooth', 'locationServices', 'requestUpdates', 'locationIntervalMinutes', 'connectivityMode'],
-  security: ['camera', 'modifyAccounts', 'usbStorage', 'disableScreenshots', 'disableFactoryReset', 'disableSafeBoot', 'allowExternalAppInstalls', 'restrictAppUseToAssigned'],
-  enrollment: ['wifiSSID', 'wifiPassword', 'wifiSecurityType', 'qrParameters'],
+  network: [
+    { group: 'radios' }, 'wifi', 'wifiRadio', 'bluetooth',
+    { group: 'location' }, 'locationServices', 'requestUpdates', 'locationIntervalMinutes',
+    { group: 'delivery' }, 'connectivityMode',
+  ],
+  security: [
+    'camera', 'modifyAccounts', 'usbStorage', 'disableScreenshots', 'disableFactoryReset', 'disableSafeBoot',
+    { group: 'installation' }, 'allowExternalAppInstalls', 'restrictAppUseToAssigned',
+  ],
+  enrollment: ['wifiSSID', 'wifiSecurityType', 'wifiPassword', 'qrParameters'],
 };
 for (const [sec, items] of Object.entries(LAYOUT) as Array<[keyof typeof LAYOUT, Item[]]>) {
   const placed = new Set(items.filter((i): i is string => typeof i === 'string'));
@@ -388,7 +423,7 @@ const HELP: Record<string, string> = {
 
 const SECTION_SUB = {
   kiosk: 'Lock the screen to the apps marked “Show in kiosk”.',
-  network: `Radios, location and connectivity. ${GROUP_NOTES.Network ?? ''}`.trim(),
+  network: GROUP_NOTES.Network,
   security: `What people on the device can change. ${GROUP_NOTES.Restrictions ?? ''}`.trim(),
   enrollment: GROUP_NOTES.Enrollment ?? '',
 };
@@ -401,21 +436,12 @@ const norm = (v: unknown) => (v === undefined ? null : v);
 
 function appsSignature(c: Configuration): string {
   return ((c.applications ?? []) as ConfigApp[])
-    .map((a) => `${a.id}:${a.action ?? 1}:${a.showIcon === false ? 0 : 1}:${a.usedVersionId ?? ''}`)
+    .map((a) => `${a.id}:${actionOf(a)}:${a.showIcon === false ? 0 : 1}:${a.usedVersionId ?? ''}`)
     .sort()
     .join(',');
 }
 
-/** Order-free: setting a permission back to what it was is no change, wherever the rule moved in the list. */
-function appPermissionsSignature(c: Configuration): string {
-  const rules = Array.isArray(c.managedAppPermissions) ? (c.managedAppPermissions as Array<Record<string, unknown>>) : [];
-  return rules
-    .map((r) => `${String(r?.applicationId)} ${String(r?.permission)} ${String(r?.state)}`)
-    .sort()
-    .join(',');
-}
-
-function changedKeys(before: Configuration, after: Configuration): Set<string> {
+function changedKeys(before: Configuration, after: Configuration, permissionsChanged: boolean): Set<string> {
   const out = new Set<string>();
   for (const f of CONFIG_FIELDS) if (norm(before[f.key]) !== norm(after[f.key])) out.add(f.key);
   if (wifiRadioMode(before) !== wifiRadioMode(after)) out.add('wifiRadio');
@@ -427,7 +453,7 @@ function changedKeys(before: Configuration, after: Configuration): Set<string> {
     || norm(before.backgroundImageFocalX) !== norm(after.backgroundImageFocalX)
     || norm(before.backgroundImageFocalY) !== norm(after.backgroundImageFocalY)) out.add('backgroundImageFileId');
   if (appsSignature(before) !== appsSignature(after)) out.add('applications');
-  if (appPermissionsSignature(before) !== appPermissionsSignature(after)) out.add('managedAppPermissions');
+  if (permissionsChanged) out.add('managedAppPermissions');
   return out;
 }
 
@@ -452,6 +478,8 @@ function Editor({
   onRetryLibrary,
   syncRow,
   syncKnown,
+  syncPending,
+  refreshSync,
   crumbs,
 }: {
   initial: Configuration;
@@ -461,6 +489,8 @@ function Editor({
   onRetryLibrary: () => void;
   syncRow: ConfigSyncSummary | undefined;
   syncKnown: boolean;
+  syncPending: boolean;
+  refreshSync: () => void;
   crumbs: (label: string) => ReactNode;
 }) {
   const toast = useToast();
@@ -470,13 +500,14 @@ function Editor({
   const libraryReady = Array.isArray(library);
   const isNew = initial.id == null;
   const readOnly = !isNew && isLocked(initial);
-  const [draft, setDraft] = useState<Configuration>(() => ({ ...initial }));
+  const [input, setDraft] = useState<Configuration>(() => ({ ...initial }));
   // The unmodified starting point for change detection. Kept separate from `initial` because the configuration
   // endpoint omits `applications`: once the real assigned apps load, both draft and baseline get them.
   const [baseline, setBaseline] = useState<Configuration>(() => ({ ...initial }));
   const [busy, setBusy] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [review, setReview] = useState<{ fields: string[]; uninstall: string[]; kiosk: boolean } | null>(null);
+  const [review, setReview] = useState<ConfigurationReview | null>(null);
+  const revealApp = useRef<((target: AppTarget) => void) | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [copying, setCopying] = useState(false);
   // Duplicate (PUT /configurations/copy) and Delete both need copy_config (ext/core/access.ts).
@@ -509,8 +540,9 @@ function Editor({
     getConfigurationApps(appsSource)
       .then((assigned) => {
         if (cancelled) return;
-        setDraft((d) => ({ ...d, applications: assigned.map((a) => ({ ...a })) }));
-        setBaseline((b) => ({ ...b, applications: assigned.map((a) => ({ ...a })) }));
+        const applications = assigned.map((app) => ({ ...app, action: actionOf(app) }));
+        setDraft((d) => ({ ...d, applications }));
+        setBaseline((b) => ({ ...b, applications }));
         setAppsReady(true);
       })
       .catch(() => {
@@ -535,16 +567,18 @@ function Editor({
     return { ...d, [key]: value };
   }), []);
 
-  const changed = useMemo(() => changedKeys(baseline, draft), [baseline, draft]);
+  const draft = useMemo(() => activeAppSettings(baseline, input), [baseline, input]);
+  const { changes: permissionChanges, conflicts, cleanup } = useMemo(() => packagePermissions(baseline, draft), [baseline, draft]);
+  const changed = useMemo(() => changedKeys(baseline, draft, permissionChanges.length > 0), [baseline, draft, permissionChanges]);
 
   const kioskOn = draft.kioskMode === true;
   const allowed: ConfigApp[] = draft.applications ?? [];
-  const hasAssignedInstallApp = allowed.some((app) => (app.action ?? 1) === 1 && app.remove !== true);
+  const hasAssignedInstallApp = allowed.some(installs);
   const invalidAppUseAllowlist = draft.restrictAppUseToAssigned === true && !hasAssignedInstallApp;
   const allowedIds = useMemo(() => new Set(allowed.map((a) => a.id)), [allowed]);
   // Only an installed app that is shown in kiosk can be the main app.
   const mainAppChoices = apps.filter((a) =>
-    allowed.some((x) => x.id === a.id && (x.action ?? 1) === 1 && x.showIcon !== false),
+    allowed.some((x) => x.id === a.id && canBeMain(x)),
   );
 
   // The server marks a well-known default PIN; once the PIN is edited here that flag is stale.
@@ -569,7 +603,7 @@ function Editor({
   const changedIn = (sec: SectionId) => {
     let n = 0;
     for (const k of changed) {
-      if (k === 'applications') n += sec === 'apps' ? 1 : 0;
+      if (k === 'applications' || k === 'managedAppPermissions') n += sec === 'apps' ? 1 : 0;
       else if (k === 'backgroundImageFileId') n += sec === 'kiosk' ? 1 : 0;
       else if (FIELD[k] && sectionOf(FIELD[k]) === sec) n++;
     }
@@ -602,6 +636,7 @@ function Editor({
   };
   // Extension sections: their namespaces of `extensions`, read only when the template is or the role may not save.
   const host = useConfigSections({ draft, baseline, setDraft, readOnly: readOnly || !canSave, coreMeta, idBase: ids });
+  const hasSection = (section: SectionId) => host.nav.some(({ id }) => id === section);
   const count = readOnly ? 0 : changed.size + host.count;
   const guard = useLeaveGuard(count > 0, count);
 
@@ -611,6 +646,7 @@ function Editor({
       name: app.name,
       pkg: app.pkg,
       version: app.version,
+      requestedPermissions: app.requestedPermissions,
       // Same version the server would default to; lets the main-app picker resolve it.
       usedVersionId: app.latestVersion,
       action: 1,
@@ -619,38 +655,17 @@ function Editor({
     }));
     set('applications', [...allowed, ...entries]);
   }
-  /** Change the assigned apps; a main app that is no longer installed and shown in kiosk is cleared. */
-  function updateApps(id: number, next: (assigned: ConfigApp[]) => ConfigApp[]) {
-    setDraft((d) => {
-      const assigned = d.applications ?? [];
-      const target = assigned.find((a) => a.id === id);
-      const applications = next(assigned);
-      // Permission rules are valid only for applications this configuration installs. Drop them at the same time as
-      // the application assignment/action changes, rather than leaving an invisible rule for the server to reject.
-      const installed = new Set(applications.filter((app) => (app.action ?? 1) === 1).map((app) => app.id));
-      const managedAppPermissions = Array.isArray(d.managedAppPermissions)
-        ? d.managedAppPermissions.filter((rule) => !!rule && typeof rule === 'object' && installed.has(Number((rule as Record<string, unknown>).applicationId)))
-        : d.managedAppPermissions;
-      const after = applications.find((a) => a.id === id);
-      const stillMain = after != null && (after.action ?? 1) === 1 && after.showIcon !== false;
-      const mainAppId = !stillMain && target?.usedVersionId != null && target.usedVersionId === d.mainAppId ? null : d.mainAppId;
-      return { ...d, applications, managedAppPermissions, mainAppId };
-    });
-  }
-  const removeApp = (id: number) => updateApps(id, (list) => list.filter((a) => a.id !== id));
+  const removeApp = (id: number) => set('applications', allowed.filter((a) => a.id !== id));
   const setAppAction = (id: number, action: number) =>
-    updateApps(id, (list) => list.map((a) => (a.id === id ? { ...a, action } : a)));
-  // A hidden app cannot remain the kiosk's pinned main app: updateApps clears the stale selection.
+    set('applications', allowed.map((a) => a.id === id ? { ...a, action, remove: action === 2 } : a));
   const setAppKioskVisibility = (id: number, showIcon: boolean) =>
-    updateApps(id, (list) => list.map((a) => (a.id === id ? { ...a, showIcon } : a)));
+    set('applications', allowed.map((a) => a.id === id ? { ...a, showIcon } : a));
   const setAppPermission = (applicationId: number, permission: string, state: string) => setDraft((d) => {
-    const rules = Array.isArray(d.managedAppPermissions) ? d.managedAppPermissions as Array<Record<string, unknown>> : [];
-    const without = rules.filter((r) => !(r.applicationId === applicationId && r.permission === permission));
+    const without = permissionRules(d).filter((r) => !(r.applicationId === applicationId && r.permission === permission));
     return { ...d, managedAppPermissions: state === 'default' ? without : [...without, { applicationId, permission, state }] };
   });
   const appPermissionState = (applicationId: number, permission: string): string => {
-    const rules = Array.isArray(draft.managedAppPermissions) ? draft.managedAppPermissions as Array<Record<string, unknown>> : [];
-    return String(rules.find((r) => r.applicationId === applicationId && r.permission === permission)?.state ?? 'default');
+    return permissionRules(draft).find((r) => r.applicationId === applicationId && r.permission === permission)?.state ?? 'default';
   };
 
   function requestSave() {
@@ -674,15 +689,19 @@ function Editor({
       saving.fail('Still loading', 'The assigned apps are still loading — try again in a moment.');
       return;
     }
-    const installs = new Set(allowed.filter((app) => app.action === 1 || app.action == null).map((app) => app.pkg?.trim()).filter(Boolean));
-    const conflict = allowed.find((app) => app.action === 4 && app.pkg?.trim() && installs.has(app.pkg.trim()));
+    if (conflicts.length) {
+      scrollToProblem(document.getElementById('app-permission-conflicts'));
+      return;
+    }
+    const installPackages = new Set(allowed.filter(installs).map((app) => app.pkg?.trim()).filter(Boolean));
+    const conflict = allowed.find((app) => app.action === 4 && app.pkg?.trim() && installPackages.has(app.pkg.trim()));
     if (conflict) {
       toast.push('err', intl.formatMessage({ id: 'configuration.apps.conflict.title', defaultMessage: 'Conflicting app actions' }), intl.formatMessage({ id: 'configuration.apps.conflict.text', defaultMessage: '{pkg} is marked for both installation and uninstall. Choose one action.' }, { pkg: conflict.pkg }));
       return;
     }
     if (invalidAppUseAllowlist) {
       toast.push('err', 'Assign an allowed app', 'Add an app for installation or switch off “Allow only assigned apps to run”.');
-      scrollToProblem(document.getElementById('security'));
+      scrollToProblem(document.getElementById('apps'));
       return;
     }
     if (pinProblem) {
@@ -708,19 +727,42 @@ function Editor({
       !(baseline.applications ?? []).some((previous) => previous.id === app.id && previous.action === 4));
     const reviewFields = new Set([...changed, ...kioskKeys]);
     const changesDeviceSettings = [...reviewFields].some((key) => !FIELD[key]?.metadata && !FIELD[key]?.enrollQr);
-    if ((!isNew && changesDeviceSettings) || newlyUninstalled.length > 0) {
+    const oldMain = baseline.applications?.find((a) => a.usedVersionId === baseline.mainAppId);
+    if ((!isNew && changesDeviceSettings) || newlyUninstalled.length > 0 || permissionChanges.length > 0 || cleanup.length > 0) {
+      if (!isNew) refreshSync();
       setReview({
-        fields: [...reviewFields],
-        kiosk: kioskKeys.length > 0,
-        uninstall: newlyUninstalled.map((app) => app.name ?? app.pkg ?? String(app.id)),
+        groups: reviewGroups(baseline, draft, reviewFields, permissionChanges, intl),
+        kiosk: !isNew && baseline.kioskMode === true && !kioskOn,
+        inactive: cleanup.map(({ applicationId, permission, state }) => {
+          const app = baseline.applications?.find((a) => a.id === applicationId) ?? apps.find((a) => a.id === applicationId);
+          return { applicationId, label: appLabel(app ?? { id: applicationId }), permission, state };
+        }),
+        removedMain: oldMain && changed.has('mainAppId') && draft.mainAppId == null ? appLabel(oldMain) : undefined,
+        uninstall: newlyUninstalled.map(appLabel),
       });
       return;
     }
     void doSave();
   }
 
+  function editReviewedField({ key, app }: EditTarget) {
+    if (app) {
+      revealApp.current?.(app);
+      return;
+    }
+    if (LEGACY_KEYS.has(key)) setAdvanced(true);
+    // Let collapsed rows mount after the review dialog releases focus.
+    requestAnimationFrame(() => {
+      const control = fieldControl(key);
+      const identity = key === 'name' ? nameRef.current : key === 'description' ? document.querySelector<HTMLElement>('#identity textarea') : null;
+      const section = FIELD[key] ? sectionOf(FIELD[key]) : 'kiosk';
+      scrollToProblem(identity ?? (control?.matches(':disabled') || control?.closest('[inert]') ? null : control)
+        ?? document.getElementById(section));
+    });
+  }
+
   async function doSave() {
-    if (backgroundUploading || !appsReady || invalidAppUseAllowlist) return;
+    if (backgroundUploading || !appsReady || invalidAppUseAllowlist || conflicts.length) return;
     setBusy(true);
     try {
       // The whole configuration goes back (the server replaces every column and list), with the name as validated.
@@ -778,7 +820,25 @@ function Editor({
         ? 'This PIN was saved before exit PINs had to be 6 to 12 digits. Devices keep using it, but it is easier to guess. Set a new one.'
         : null;
 
+  const goToApps = (
+    <LinkButton tone="inline" onClick={() => scrollToProblem(document.getElementById(conflicts.length ? 'app-permission-conflicts' : 'apps'))}>
+      <FormattedMessage id="configEditor.apps.goTo" defaultMessage="Go to Apps" />
+    </LinkButton>
+  );
+  const wifi = setupWifi(draft);
+  const issue = wifiProblem(wifi);
+  const wifiNote = (
+    <Callout tone={issue ? 'warn' : 'info'} role="status">
+      {issue ?? (!wifi.ssid.trim()
+        ? <FormattedMessage id="configEditor.wifi.none" defaultMessage="No setup network in the QR code. Choose Wi-Fi on the device." />
+        : wifi.security === 'NONE'
+          ? <FormattedMessage id="configEditor.wifi.open" defaultMessage="The setup QR can include this open network. Any saved password is kept out of the code." />
+          : <FormattedMessage id="configEditor.wifi.ready" defaultMessage="The setup QR can include this network and its password." />)}{' '}
+      <FormattedMessage id="configEditor.wifi.radio" defaultMessage="After enrollment, Network controls the Wi-Fi radio." />
+    </Callout>
+  );
   const row = (key: string, opts: { divider?: boolean } = {}) => {
+    if (key === 'wifiPassword' && wifi.security === 'NONE') return null;
     const def = FIELD[key];
     if (!def) return null;
     // A PIN that stops the save stays editable with kiosk off, so it can be fixed or cleared without turning kiosk on.
@@ -815,7 +875,10 @@ function Editor({
         key={key}
         id={`${ids}-${key}`}
         label={label}
-        help={<FieldHelp text={help} more={def.more} />}
+        help={<>
+          <FieldHelp text={help} more={def.more} />
+          {noAllowlistApps && !readOnly && <> {goToApps}</>}
+        </>}
         adornment={
           def.agent || (changed.has(key) && !readOnly) ? (
             <>
@@ -828,7 +891,7 @@ function Editor({
         divider={opts.divider}
         className={def.type === 'textarea' ? 'v2-cfged-row--wide' : UNDER_LABEL.has(key) ? 'v2-cfged-row--under' : undefined}
         below={
-          showPinWarn ? (
+          key === (wifi.security === 'NONE' ? 'wifiSecurityType' : 'wifiPassword') ? wifiNote : showPinWarn ? (
             <Callout tone={pinProblem ? 'alert' : 'warn'} icon={<IconWarning size={16} />}>
               {pinWarn}
             </Callout>
@@ -1016,9 +1079,10 @@ function Editor({
   const renderItems = (items: Item[]) =>
     items.map((it) => {
       if (typeof it === 'string') return row(it);
+      const title = 'group' in it ? intl.formatMessage(groupTitles[it.group]) : it.eyebrow;
       return (
-        <div key={it.eyebrow} className="v2-cfged-eyebrow">
-          <Eyebrow as="h3">{it.eyebrow}</Eyebrow>
+        <div key={title} className="v2-cfged-eyebrow">
+          <Eyebrow as="h3">{title}</Eyebrow>
         </div>
       );
     });
@@ -1027,8 +1091,27 @@ function Editor({
   const kioskRows = LAYOUT.kiosk.filter((it) => it !== 'kioskMode' && !(pinOut && it === 'password'));
   const kioskOpen = kioskOn || kioskShown;
   const kioskSwitch = () => document.querySelector<HTMLElement>(`[aria-labelledby="${ids}-kioskMode"]`);
+  function fieldControl(key: string) {
+    if (key === 'wifiPassword' && wifi.security === 'NONE') key = 'wifiSecurityType';
+    const row = document.getElementById(`${ids}-${key}`)?.closest('.v2-fieldrow');
+    return row?.querySelector<HTMLElement>('.v2-fieldrow__control');
+  }
+  const jumpToField = (key: string) => {
+    const control = fieldControl(key);
+    const section = control?.closest('section');
+    if (!section || !control) return;
+    history.replaceState(history.state, '', '#' + section.id);
+    if (control.matches(':disabled')) {
+      section.tabIndex = -1;
+      scrollToProblem(control.closest<HTMLElement>('.v2-fieldrow'));
+      section.focus({ preventScroll: true });
+    } else scrollToProblem(control);
+  };
   const kioskBody = (
     <>
+      {hasSection('apps') && <LinkButton tone="inline" onClick={() => jumpToField('mainAppId')}>
+        <FormattedMessage id="configEditor.jump.apps" defaultMessage="Main app and apps shown in kiosk" />
+      </LinkButton>}
       {row('kioskMode')}
       {pinOut ? row('password') : null}
       <div className={`v2-cfged-grow v2-cfged-fold${kioskOn ? '' : ' is-open'}`} inert={kioskOn}>
@@ -1075,7 +1158,15 @@ function Editor({
 
   const section = (id: 'kiosk' | 'network' | 'security' | 'enrollment', title: string) => (
     <Card as="section" id={id} padding="rows" aria-labelledby={`${ids}-${id}-h`}>
-      <CardHeader titleId={`${ids}-${id}-h`} title={title} subtitle={SECTION_SUB[id]} spacing={12} />
+      <CardHeader titleId={`${ids}-${id}-h`} title={title} spacing={12} subtitle={id === 'network' ? <>
+        <LinkButton tone="inline" onClick={() => jumpToField('locationIntervalMinutes')}>
+          <FormattedMessage id="configEditor.jump.interval" defaultMessage="Location reporting interval" />
+        </LinkButton>{' · '}
+        <LinkButton tone="inline" onClick={() => jumpToField('connectivityMode')}>
+          <FormattedMessage {...groupTitles.delivery} />
+        </LinkButton>
+        <br />{SECTION_SUB.network}
+      </> : SECTION_SUB[id]} />
       {id === 'kiosk' ? kioskBody : renderItems(LAYOUT[id])}
     </Card>
   );
@@ -1111,10 +1202,13 @@ function Editor({
     );
   else if (syncKnown) subtitle = 'Not used by any device yet.';
 
+  const checkingUninstall = !isNew && syncPending && !!review?.uninstall.length;
   const saveBlocked = backgroundUploading ? (
     <FormattedMessage id="configs.editor.blocked.uploading" defaultMessage="The background image is still uploading." />
   ) : !appsReady ? (
     <FormattedMessage id="configs.editor.blocked.appsLoading" defaultMessage="The assigned apps haven’t loaded." />
+  ) : conflicts.length ? (
+    <FormattedMessage id="configEditor.apps.blocked.permissions" defaultMessage="Resolve conflicting permission rules in Apps." />
   ) : invalidAppUseAllowlist ? (
     <FormattedMessage id="configs.editor.blocked.appUseAllowlist" defaultMessage="Assign at least one app for installation or switch off this policy." />
   ) : undefined;
@@ -1126,7 +1220,7 @@ function Editor({
       size="lg"
       variant="primary"
       onClick={requestSave}
-      disabled={!appsReady || backgroundUploading || invalidAppUseAllowlist}
+      disabled={!!saveBlocked}
       disabledReason={saveBlocked}
       pending={busy}
       pendingLabel="Creating"
@@ -1152,6 +1246,7 @@ function Editor({
   let message: ReactNode;
   if (appsError && !appsReady) message = 'Saving is off until the assigned apps load.';
   else if (!appsReady) message = 'Loading the assigned apps';
+  else if (!backgroundUploading && (invalidAppUseAllowlist || conflicts.length)) message = <>{saveBlocked} {goToApps}</>;
   else if (kioskKeys.length > 0 && deviceCount != null && deviceCount > 0)
     message = `Kiosk settings change on ${plural(deviceCount, 'device')}. ${deviceCount === 1 ? 'It re-applies' : 'They re-apply'} kiosk at the next check-in.`;
   else if (kioskKeys.length > 0 && deviceCount == null)
@@ -1225,6 +1320,14 @@ function Editor({
             )
           }
         />
+        <div className="v2-cfged-related">
+          {hasSection('security') && <LinkButton tone="inline" onClick={() => jumpToField('allowExternalAppInstalls')}>
+            <FormattedMessage {...groupTitles.installation} />
+          </LinkButton>}
+          {hasSection('kiosk') && <LinkButton tone="inline" onClick={() => jumpToField('kioskMode')}>
+            <FormattedMessage id="configEditor.jump.kiosk" defaultMessage="Kiosk settings" />
+          </LinkButton>}
+        </div>
         {library === 'error' ? (
           <div className="v2-cfged-libnote">
             <ErrorState thing="the app library" detail="Apps can’t be added until it loads." onRetry={onRetryLibrary} />
@@ -1256,7 +1359,9 @@ function Editor({
           )}
         </FieldRow>
         <AssignedApps
+          ref={revealApp}
           apps={allowed}
+          conflicts={conflicts}
           ready={appsReady}
           error={appsError}
           readOnly={readOnly}
@@ -1265,14 +1370,17 @@ function Editor({
           onKioskVisibility={setAppKioskVisibility}
           onRemove={removeApp}
           resetKey={discards}
-          renderAppDetails={(app) => {
-            if ((app.action ?? 1) !== 1) return null;
-            const configured = (Array.isArray(draft.managedAppPermissions) ? draft.managedAppPermissions : [])
-              .filter((rule): rule is Record<string, unknown> => !!rule && typeof rule === 'object')
-              .filter((rule) => rule.applicationId === app.id && typeof rule.permission === 'string')
-              .map((rule) => String(rule.permission));
+          renderAppDetails={(app, repeated) => {
+            if (!installs(app)) return null;
+            const configured = permissionRules(draft).filter((rule) => rule.applicationId === app.id).map((rule) => rule.permission);
             const permissions = manageableAppPermissions(app.requestedPermissions, configured);
-            if (permissions.length === 0) return null;
+            const missing = app.requestedPermissions == null;
+            const notice = missing ? (
+              <FormattedMessage id="configuration.apps.permissionsUnknown" defaultMessage="Permission details unavailable for this version." />
+            ) : (
+              <FormattedMessage id="configuration.apps.permissionsNone" defaultMessage="This version requests no permissions that MDMesh can manage." />
+            );
+            if (permissions.length === 0) return <span className="v2-cfged-app__help">{notice}</span>;
             const location = permissions.filter(isLocation);
             const others = permissions.filter(name => !isLocation(name));
             const requested = manageableAppPermissions(app.requestedPermissions, []).filter(isLocation);
@@ -1280,16 +1388,15 @@ function Editor({
               ? { mode: 'mixed' as const, precise: false }
               : locationPolicy(location, name => appPermissionState(app.id, name));
             return (
-              <details className="v2-cfged-permission-app">
-                <summary>Permissions · {others.length + (location.length ? 1 : 0)} available</summary>
+              <details className="v2-cfged-permission-app" id={`app-permissions-${app.id}`}>
+                <summary aria-label={repeated ? intl.formatMessage({ id: 'configuration.apps.permissionsFor', defaultMessage: 'Permissions · {app}' }, { app: repeated }) : undefined}>Permissions · {others.length + (location.length ? 1 : 0)} available</summary>
+                {missing && <span className="v2-cfged-app__help">{notice}</span>}
                 {location.length > 0 && (
-                  <div className="v2-cfged-permission-app__row">
+                  <div className="v2-cfged-permission-app__row" data-permissions={location.join(' ')}>
                     <span>{intl.formatMessage(locationMessages.title)}</span>
                     <LocationAccess names={requested} value={policy} disabled={readOnly}
                       onChange={choice => setDraft(d => {
-                        const rules = Array.isArray(d.managedAppPermissions)
-                          ? d.managedAppPermissions as Array<Record<string, unknown>> : [];
-                        const keep = rules.filter(r => r.applicationId !== app.id || !isLocation(String(r.permission)));
+                        const keep = permissionRules(d).filter(r => r.applicationId !== app.id || !isLocation(r.permission));
                         const next = choice.mode === 'default' ? [] : requested.map(permission => ({
                           applicationId: app.id, permission, state: locationState(permission, choice),
                         }));
@@ -1298,10 +1405,10 @@ function Editor({
                   </div>
                 )}
                 {others.map((permission) => (
-                  <label className="v2-cfged-permission-app__row" key={permission}>
+                  <label className="v2-cfged-permission-app__row" key={permission} data-permissions={permission}>
                     <span>{managedAppPermissionLabel(permission)}</span>
                     {/* The shared Select: the 3:1 input border every select has (componentEdges.test.ts). */}
-                    <Select size="sm" aria-label={managedAppPermissionLabel(permission)} value={appPermissionState(app.id, permission)} disabled={readOnly} onChange={(e) => setAppPermission(app.id, permission, e.target.value)}>
+                    <Select size="sm" aria-label={[managedAppPermissionLabel(permission), repeated].filter(Boolean).join(' · ')} value={appPermissionState(app.id, permission)} disabled={readOnly} onChange={(e) => setAppPermission(app.id, permission, e.target.value)}>
                       <option value="default">Default</option><option value="grant">Grant</option><option value="deny">Deny</option>
                     </Select>
                   </label>
@@ -1310,15 +1417,9 @@ function Editor({
             );
           }}
         />
-        <details className="v2-cfged-apps__note">
-          <summary>What On devices does</summary>
-          <p>
-            “Do not install” keeps an app listed without installing it. “Remove” takes the app out of this
-            configuration; it is not uninstalled from devices yet.
-            <FormattedMessage id="configuration.apps.uninstall.note" defaultMessage="“Uninstall” removes the app and its data from every device using this configuration, and removes it again if it is installed later." />
-            {kioskOn ? ' “Show in kiosk” sets whether an installed app appears in the kiosk launcher.' : ''}
-          </p>
-        </details>
+        <div className="v2-cfged-apps__note">
+          <FormattedMessage id="configuration.apps.dropNote" defaultMessage="The × removes a row from this list. MDMesh keeps the installed app and its data. Choose Uninstall to remove the package and its data from devices." />
+        </div>
       </Card>
     ),
     kiosk: section('kiosk', 'Kiosk'),
@@ -1410,7 +1511,7 @@ function Editor({
             saveLabel={isNew ? 'Create configuration' : 'Save and apply'}
             busy={busy}
             busyLabel={isNew ? 'Creating' : 'Saving'}
-            saveDisabled={!appsReady || backgroundUploading || invalidAppUseAllowlist}
+            saveDisabled={!!saveBlocked}
             saveDisabledReason={saveBlocked}
           />
         )}
@@ -1426,12 +1527,14 @@ function Editor({
       <ApplyConfigModal
         review={review}
         configurationId={initial.id}
-        count={isNew ? 0 : syncRow && syncRow.total > 0 ? syncRow.total : null}
-        saveDisabled={backgroundUploading || invalidAppUseAllowlist}
+        sync={syncKnown ? syncRow : null}
+        syncPending={syncPending}
+        onEdit={editReviewedField}
+        saveDisabled={!!saveBlocked || checkingUninstall}
         saveDisabledReason={saveBlocked}
         onCancel={() => setReview(null)}
         onConfirm={() => {
-          if (backgroundUploading) return;
+          if (backgroundUploading || checkingUninstall) return;
           setReview(null);
           void doSave();
         }}

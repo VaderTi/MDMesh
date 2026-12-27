@@ -300,8 +300,11 @@ public class ApplicationDAO extends AbstractLinkedDAO<Application, ApplicationCo
      */
     @Transactional
     public void updateApplication(Application application) {
-        updateRecord(application, this.mapper::findById, this.mapper::updateApplication,
-                SecurityException::onApplicationAccessViolation);
+        updateRecord(application, this.mapper::findById, record -> {
+            mapper.lockPermissionConfigurations(null, record.getId());
+            this.mapper.updateApplication(record);
+            if (mapper.hasAppPermissionConflict(null, record.getId())) throw new AppPermissionConflictException();
+        }, SecurityException::onApplicationAccessViolation);
     }
 
     /**
@@ -540,12 +543,17 @@ public class ApplicationDAO extends AbstractLinkedDAO<Application, ApplicationCo
         // Links change for the persisted application only, and within the caller's configurations only
         final int applicationId = getLinkableApplication(user, request.getApplicationId()).getId();
         retainEditableConfigurations(user, request.getConfigurations(), ApplicationConfigurationLink::getConfigurationId);
+        Set<Integer> affected = request.getConfigurations().stream().filter(c -> c.getId() != null || c.getAction() > 0)
+                .map(ApplicationConfigurationLink::getConfigurationId).collect(Collectors.toSet());
+        if (!affected.isEmpty()) mapper.lockPermissionConfigurations(affected, null);
         final Map<Integer, String> before = configurationLinkStates(customerId, applicationId);
 
         final List<ApplicationConfigurationLink> activeLinks = request.getConfigurations()
                 .stream()
                 .filter(c -> c.getAction() == 1)
                 .collect(Collectors.toList());
+        Set<Integer> installing = activeLinks.stream().map(ApplicationConfigurationLink::getConfigurationId)
+                .collect(Collectors.toSet());
         if (!activeLinks.isEmpty()) {
             activeLinks.forEach(link -> {
                 final int deletedCount = this.mapper.deleteApplicationConfigurationLinksForSamePkg(
@@ -576,9 +584,9 @@ public class ApplicationDAO extends AbstractLinkedDAO<Application, ApplicationCo
                 .filter(c -> c.getId() == null && c.getAction() > 0)
                 .collect(Collectors.toList());
         this.insertApplicationConfigurations(applicationId, newLinks);
+        checkInstalledPermissions(installing);
 
-        this.mapper.recheckConfigurationMainApplications(customerId);
-        this.mapper.recheckConfigurationContentApplications(customerId);
+        recheckAssignedVersions(customerId, affected);
         // Kiosk mode is left as the configuration was saved, as on the configuration page: MDMesh kiosk runs the main
         // app, not the legacy content app.
         return changedConfigurations(before, configurationLinkStates(customerId, applicationId));
@@ -589,12 +597,20 @@ public class ApplicationDAO extends AbstractLinkedDAO<Application, ApplicationCo
     public Set<Integer> updateApplicationVersionConfigurations(LinkConfigurationsToAppVersionRequest request, User user) {
         final int applicationVersionId = request.getApplicationVersionId();
         final int applicationId = findApplicationVersionById(applicationVersionId).getApplicationId();
-        final Map<Integer, String> before = configurationLinkStates(user.getCustomerId(), applicationId);
-        this.removeApplicationConfigurationsByVersionId(applicationVersionId, user);
-
-        // If this version is set for installation, then other versions of same app must be set for de-installation
         final List<ApplicationVersionConfigurationLink> configurations = request.getConfigurations();
         retainEditableConfigurations(user, configurations, ApplicationVersionConfigurationLink::getConfigurationId);
+        // This endpoint replaces all editable links for the version. Include removals in the same lock order.
+        Set<Integer> affected = configurations.stream().map(ApplicationVersionConfigurationLink::getConfigurationId)
+                .collect(Collectors.toSet());
+        mapper.linkedConfigurationIds(user.getCustomerId(), applicationVersionId).stream()
+                .filter(user::mayUseConfiguration).forEach(affected::add);
+        if (!affected.isEmpty()) mapper.lockPermissionConfigurations(affected, null);
+        final Map<Integer, String> before = configurationLinkStates(user.getCustomerId(), applicationId);
+        Set<Integer> installing = configurations.stream().filter(link -> link.getAction() == 1)
+                .map(ApplicationVersionConfigurationLink::getConfigurationId).collect(Collectors.toSet());
+        this.removeApplicationConfigurationsByVersionId(applicationVersionId, user, affected);
+
+        // If this version is set for installation, then other versions of same app must be set for de-installation
         configurations.forEach(link -> {
             if (link.getAction() == 1) {
                 final int uninstalledCount = this.mapper.uninstallOtherVersions(
@@ -618,11 +634,23 @@ public class ApplicationDAO extends AbstractLinkedDAO<Application, ApplicationCo
         });
 
         this.insertApplicationVersionConfigurations(applicationVersionId, configurations);
+        checkInstalledPermissions(installing);
 
-        this.mapper.recheckConfigurationMainApplications(user.getCustomerId());
-        this.mapper.recheckConfigurationContentApplications(user.getCustomerId());
+        recheckAssignedVersions(user.getCustomerId(), affected);
         // No kiosk mode re-check, see updateApplicationConfigurations.
         return changedConfigurations(before, configurationLinkStates(user.getCustomerId(), applicationId));
+    }
+
+    private void recheckAssignedVersions(int customerId, Set<Integer> affected) {
+        if (affected.isEmpty()) return;
+        mapper.recheckConfigurationMainApplications(customerId, affected);
+        mapper.recheckConfigurationContentApplications(customerId, affected);
+    }
+
+    private void checkInstalledPermissions(Set<Integer> configurations) {
+        if (!configurations.isEmpty() && mapper.hasAppPermissionConflict(configurations, null)) {
+            throw new AppPermissionConflictException();
+        }
     }
 
     private Map<Integer, String> configurationLinkStates(int customerId, int applicationId) {
@@ -643,17 +671,19 @@ public class ApplicationDAO extends AbstractLinkedDAO<Application, ApplicationCo
         return changed;
     }
 
-    public void removeApplicationConfigurationsByVersionId(Integer applicationVersionId, User user) {
+    private void removeApplicationConfigurationsByVersionId(Integer applicationVersionId, User user, Set<Integer> affected) {
         final ApplicationVersion applicationVersion = findApplicationVersionById(applicationVersionId);
         final Application application = this.mapper.findById(applicationVersion.getApplicationId());
         final int userCustomerId = SecurityContext.get().getCurrentUser().get().getCustomerId();
 
         if (application.isCommon() || application.getCustomerId() == userCustomerId) {
+            // A concurrent edit can add a link outside the set locked and rechecked by this request.
+            if (affected.isEmpty()) return;
             if (!user.isAllConfigAvailable()) {
                 this.mapper.removeApplicationVersionConfigurationsForLimitedUser(userCustomerId, user.getId(),
-                        applicationVersionId);
+                        applicationVersionId, affected);
             } else {
-                this.mapper.removeApplicationVersionConfigurationsById(userCustomerId, applicationVersionId);
+                this.mapper.removeApplicationVersionConfigurationsById(userCustomerId, applicationVersionId, affected);
             }
         } else {
             throw SecurityException.onApplicationAccessViolation(application);

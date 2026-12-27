@@ -4,6 +4,7 @@
  * https://h-mdm.com
  *
  * Copyright (C) 2019 Headwind Solutions LLC (http://h-sms.com)
+ * Modified by the MDMesh contributors.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -55,16 +56,27 @@ public class DeviceListView implements Serializable {
      */
     private final PaginatedData<DeviceView> devices;
 
+    /** Present only when the server applied this filter. Earlier versions silently ignored unknown filters. */
+    private final Boolean unassignedOnly;
+
     /**
      * <p>Constructs new <code>DeviceListView</code> instance. This implementation does nothing.</p>
      */
     public DeviceListView(@NotNull Collection<Configuration> configurations,
                           @NotNull PaginatedData<DeviceView> devices) {
+        this(configurations, devices, false);
+    }
+
+    public DeviceListView(@NotNull Collection<Configuration> configurations,
+                          @NotNull PaginatedData<DeviceView> devices, boolean unassignedOnly) {
         this.configurations = configurations.stream()
                 .map(ConfigurationView::new)
                 .collect(Collectors.toMap(ConfigurationView::getId, c -> c));
         this.devices = devices;
+        this.unassignedOnly = unassignedOnly ? Boolean.TRUE : null;
     }
+
+    public Boolean getUnassignedOnly() { return unassignedOnly; }
 
     public Map<Integer, ConfigurationView> getConfigurations() {
         return configurations;

@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuthUser } from '../../api/auth';
 import type { Configuration } from '../../api/configurations';
 import { AppRoutes } from '../../App';
+import { chooseOption } from '../../test/select';
+import { wifiProblem } from '../../enroll/checks';
 import { ConfigEditorPage } from '../../pages/ConfigEditorPage';
 import { trimName } from '../../pages/configurations/modals';
 import { ROLES, registryOf, renderInConsole, settled } from '../../test/console';
@@ -129,6 +131,61 @@ async function typeDescription(text: string) {
 }
 
 describe('configuration sections: the host', () => {
+  it('previews QR eligibility with the same checks as Enroll and retains a hidden password', async () => {
+    const { fetch, puts } = open({ config: { wifiSSID: 'Setup', wifiPassword: 'short', wifiSecurityType: 'WPA' } });
+    await demoLabel();
+    const enrollment = within(document.getElementById('enrollment')!);
+    const security = enrollment.getByRole('combobox', { name: 'Setup Wi-Fi security' });
+    const password = () => enrollment.queryByLabelText('Setup Wi-Fi password');
+    expect(security.compareDocumentPosition(password()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const value of ['WPA', 'EAP'] as const) {
+      if (value === 'EAP') chooseOption(security, { value });
+      const problem = wifiProblem({ ssid: 'Setup', security: value, password: 'short' });
+      expect(enrollment.getByRole('status').textContent).toContain(problem);
+    }
+    chooseOption(security, { value: 'WPA' });
+    fireEvent.change(password()!, { target: { value: 'valid-key' } });
+    expect(enrollment.getByRole('status').textContent).toContain('can include this network and its password');
+    chooseOption(security, { value: 'NONE' });
+    expect(password()).toBeNull();
+    expect(enrollment.getByRole('status').textContent).toContain('open network');
+    expect(fetch.mock.calls.some(([input]) => String(input).endsWith('/agent/v1/token'))).toBe(false);
+    expect(puts).toHaveLength(0);
+    // Include a device setting so this save also reviews the (redacted) enrollment edits.
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Location reporting interval/ }), { target: { value: '35' } });
+    await save();
+    const dialog = within(await screen.findByRole('dialog', { name: 'Review configuration changes' }));
+    expect(dialog.queryByText(/valid-key/)).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save and apply' }));
+    await waitFor(() => expect(puts[0]).toMatchObject({ wifiSecurityType: 'NONE', wifiPassword: 'valid-key' }));
+    await settled();
+  });
+
+  it('keeps the original anchors and takes operators to a single field for each task', async () => {
+    open({ config: { kioskMode: true } });
+    await demoLabel();
+    const network = within(document.getElementById('network')!);
+    expect(network.getAllByRole('heading', { level: 3 }).map((node) => node.textContent))
+      .toEqual(['Networks and radios', 'Location', 'Command delivery']);
+    expect(network.getByRole('spinbutton', { name: /Location reporting interval/ })).toBeTruthy();
+    for (const [label, target] of [
+      ['Location reporting interval', 'locationIntervalMinutes'],
+      ['Command delivery', 'connectivityMode'],
+      ['App installation and launch', 'allowExternalAppInstalls'],
+      ['Kiosk settings', 'kioskMode'],
+      ['Main app and apps shown in kiosk', 'mainAppId'],
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      const rows = document.querySelectorAll(`[id$="-${target}"]`);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].closest('.v2-fieldrow')?.contains(document.activeElement)).toBe(true);
+      expect(document.querySelector('.v2-secnav [aria-current]')?.getAttribute('href'))
+        .toBe('#' + rows[0].closest('section')?.id);
+    }
+    expect(saveBar()).toBeNull();
+    await settled();
+  });
+
   it('places an extension section among core’s by order, in the page and the section nav', async () => {
     open();
     await demoLabel();
@@ -265,6 +322,21 @@ describe('configuration sections: changes', () => {
     await save();
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(screen.queryByRole('dialog', { name: 'Review configuration changes' })).toBeNull();
+  });
+
+  it('checks reach again at review and warns about turning off kiosk even with no visible devices', async () => {
+    const { fetch } = open({ config: { kioskMode: true, password: '182497' }, devices: 0 });
+    const toggle = await screen.findByRole('switch', { name: 'Kiosk mode' });
+    await settled();
+    const checks = () => fetch.mock.calls.filter(([url]) => String(url).endsWith('/syncSummary')).length;
+    const before = checks();
+    fireEvent.click(toggle);
+    await save();
+    const review = within(await screen.findByRole('dialog', { name: 'Review configuration changes' }));
+    await review.findByText(/0 devices use this configuration/);
+    expect(review.getByText(/Turning off kiosk/)).toBeTruthy();
+    expect(checks()).toBe(before + 1);
+    await settled();
   });
 
   it('asks before a kiosk change, with a section’s change in the same save', async () => {

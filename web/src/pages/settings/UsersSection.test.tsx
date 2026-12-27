@@ -512,13 +512,52 @@ describe('Users & roles administration', () => {
     expect(within(own).queryByText('Beyond your access')).toBeNull();
   });
 
+  it('searches by label and code within a resource and resets filters without writing', async () => {
+    const fetch = open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Roles' }));
+    await rowAction('Operators', 'Edit');
+    const dialog = within(await screen.findByRole('dialog'));
+    const filter = dialog.getByLabelText('Filter permissions');
+    for (const value of [' Edit devices ', 'edit_devices']) {
+      fireEvent.change(filter, { target: { value } });
+      expect(dialog.getAllByRole('checkbox')).toHaveLength(1);
+      expect(within(dialog.getByRole('group', { name: 'Devices' })).getByRole('checkbox')).toBeTruthy();
+    }
+    fireEvent.click(dialog.getByRole('button', { name: 'Selected only' }));
+    expect(dialog.getByText('No permissions match these filters.')).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Reset filters' }));
+    expect(dialog.getAllByRole('checkbox')).toHaveLength(2);
+    expect(dialog.getByRole('checkbox', { name: 'applications (applications)' })).toHaveProperty('checked', true);
+    expect(body(fetch, '/private/roles')).toBeUndefined();
+  });
+
+  it('shows changes hidden by the filter and ignores implicit submission and cancellation', async () => {
+    const fetch = open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Roles' }));
+    await rowAction('Operators', 'Edit');
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'applications (applications)' }));
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'edit devices (edit_devices)' }));
+    const filter = dialog.getByLabelText('Filter permissions');
+    fireEvent.change(filter, { target: { value: 'absent' } });
+    expect(dialog.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(dialog.getByText('Will add edit_devices')).toBeTruthy();
+    expect(dialog.getByText('Will remove applications')).toBeTruthy();
+    fireEvent.keyDown(filter, { key: 'Enter' });
+    fireEvent.submit(filter.closest('form')!);
+    expect(dialog.getByRole('button', { name: 'Save role' })).toHaveProperty('type', 'button');
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await settled();
+    expect(body(fetch, '/private/roles')).toBeUndefined();
+  });
+
   it('saves role permissions by ID and preserves the description', async () => {
     const fetch = open();
     fireEvent.click(await screen.findByRole('tab', { name: 'Roles' }));
     await rowAction('Operators', 'Edit');
     const dialog = within(await screen.findByRole('dialog'));
     fireEvent.click(dialog.getByRole('checkbox', { name: 'edit devices (edit_devices)' }));
-    fireEvent.submit(dialog.getByLabelText('Role name').closest('form')!);
+    fireEvent.click(dialog.getByRole('button', { name: 'Save role' }));
     await waitFor(() =>
       expect(body(fetch, '/private/roles')).toEqual({
         id: 7,

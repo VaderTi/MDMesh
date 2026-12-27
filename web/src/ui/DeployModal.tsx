@@ -1,13 +1,16 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { defineMessages, FormattedMessage, useIntl } from 'react-intl';
 import { searchDevices, type DeviceView } from '../api/devices';
 import { configReachMessages, listConfigurationNames, type ConfigurationSummary } from '../api/configurations';
 import { getAppConfigLinks, updateAppConfigLinks, type AppConfigLink } from '../api/applications';
-import { bulkInstall, commandErrorText } from '../api/commands';
+import { buildInstallCommand, bulkInstallToast, bulkQueueCommand, commandErrorText, mayHaveBeenQueued } from '../api/commands';
 import type { DeployModes, DeploySubject } from '../data/apps';
 import { presenceOf } from '../data/fleetHealth';
 import { useNow } from '../data/useNow';
 import { useToast } from './toast';
+import { BulkQueueSummary, queueOutcomes, queueReceipt, type BulkReceipt, type QueueOutcome } from './BulkQueueSummary';
+import { revealAndFocus } from './scrollToProblem';
+import { Callout } from './Card';
 import { Button } from './Button';
 import { Field } from './Field';
 import { ErrorState } from './ErrorState';
@@ -64,29 +67,45 @@ export function DeployModal({
   const mode: Mode = chosenMode === 'device' ? (modes.devices ? 'device' : 'config') : modes.configuration ? 'config' : 'device';
   const [devices, setDevices] = useState<DeviceView[] | null>(null);
   const [devicesError, setDevicesError] = useState(false);
+  const devicesRequest = useRef<AbortController | null>(null);
   const [configs, setConfigs] = useState<Pick<ConfigurationSummary, 'id' | 'name'>[]>([]);
   const [configsError, setConfigsError] = useState<string | null>(null);
   const [configsAttempt, setConfigsAttempt] = useState(0);
   const [picked, setPicked] = useState<Set<number>>(() => new Set());
+  const [receipt, setReceipt] = useState<BulkReceipt>();
+  const [verified, setVerified] = useState<Set<number>>();
+  const [sendError, setSendError] = useState('');
+  const heading = useRef<HTMLElement>(null);
   const [config, setConfig] = useState('');
   const [runAfter, setRunAfter] = useState(false);
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const now = useNow(30_000);
 
-  useEffect(() => {
-    let cancelled = false;
-    searchDevices({ pageSize: 1000 })
-      .then((r) => !cancelled && setDevices(r.devices?.items ?? []))
-      .catch(() => {
-        if (cancelled) return;
-        setDevices([]);
-        setDevicesError(true);
-      });
-    return () => {
-      cancelled = true;
-    };
+  const loadDevices = useCallback(async () => {
+    devicesRequest.current?.abort();
+    const request = new AbortController();
+    devicesRequest.current = request;
+    try {
+      const result = await searchDevices({ pageSize: 1000 }, request.signal);
+      if (request.signal.aborted) return;
+      setDevices(result.devices?.items ?? []);
+      setDevicesError(false);
+    } catch {
+      if (request.signal.aborted) return;
+      setDevices([]);
+      setDevicesError(true);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadDevices();
+    return () => devicesRequest.current?.abort();
+  }, [loadDevices]);
+
+  useEffect(() => {
+    if (receipt && heading.current) revealAndFocus(heading.current, 'nearest');
+  }, [receipt]);
 
   useEffect(() => {
     let cancelled = false;
@@ -104,10 +123,10 @@ export function DeployModal({
 
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    const list = devices ?? [];
+    const list = receipt ? (devices ?? []).filter((d) => verified?.has(d.id)) : devices ?? [];
     if (!q) return list;
     return list.filter((d) => `${d.number ?? ''} ${d.description ?? ''}`.toLowerCase().includes(q));
-  }, [devices, filter]);
+  }, [devices, filter, receipt, verified]);
 
   // A wiped device erased itself: there is nothing to install on, so it can't be picked (as on the Devices page).
   const pickable = useMemo(() => shown.filter((d) => d.wipedAt == null), [shown]);
@@ -133,15 +152,37 @@ export function DeployModal({
     });
   }
 
+  // Keep the entire batch visible across retries, including earlier acceptances and lost answers.
+  function record(outcomes: QueueOutcome[]) {
+    const app = [subject.label, subject.versionName || subject.versionCode, subject.packageName].filter(Boolean).join(' · ');
+    const action = intl.formatMessage({ id: 'devices.bulk.installAction', defaultMessage: 'Install {app}' }, { app });
+    const result = queueReceipt(action, outcomes, devices ?? []);
+    const updates = new Map(result.rows.map((row) => [row.id, row]));
+    setReceipt(receipt ? { action, rows: receipt.rows.map((row) => updates.get(row.id) ?? row) } : result);
+    setPicked(new Set());
+    setVerified(undefined);
+    setFilter('');
+  }
+
   async function pushNow() {
-    if (picked.size === 0) return;
+    const ids = [...picked];
+    if (busy || !modes.devices || !ids.length || (receipt && ids.some((id) => !verified?.has(id)))) return;
     setBusy(true);
+    setSendError('');
     try {
       const spec = { ...subject, runAfterInstall: runAfter };
-      toast.push(...(await bulkInstall(intl, [...picked], spec, subject.label)));
-      onClose();
+      const result = await bulkQueueCommand(ids, buildInstallCommand(spec));
+      const outcomes = queueOutcomes(ids, result);
+      if (!outcomes.some((row) => row.state === 'unconfirmed')) toast.push(...bulkInstallToast(intl, subject.label, result));
+      record(outcomes);
     } catch (e) {
-      toast.push('err', 'Install failed', commandErrorText(e));
+      const reason = commandErrorText(e);
+      if (mayHaveBeenQueued(e)) {
+        record(ids.map((id) => ({ id, state: 'unconfirmed', reason })));
+      } else {
+        setSendError(reason);
+        toast.push('err', 'Install failed', reason);
+      }
     } finally {
       setBusy(false);
     }
@@ -181,6 +222,7 @@ export function DeployModal({
     }
   }
 
+  const showPicker = !receipt || !!verified?.size;
   const canSubmit = mode === 'device' ? picked.size > 0 : !!config;
   const submitLabel =
     mode === 'device'
@@ -192,6 +234,7 @@ export function DeployModal({
   return (
     <Modal
       open={open}
+      className="v2-install-dialog"
       onClose={() => !busy && onClose()}
       dismissOnBackdrop={!busy}
       title={`Deploy ${subject.label}`}
@@ -213,9 +256,9 @@ export function DeployModal({
       footer={
         <>
           <Button size="lg" onClick={onClose} disabled={busy}>
-            Cancel
+            {mode === 'device' && receipt ? <FormattedMessage id="devices.bulk.close" defaultMessage="Close" /> : 'Cancel'}
           </Button>
-          <Button
+          {(mode !== 'device' || showPicker) && <Button
             size="lg"
             variant="primary"
             disabled={!canSubmit}
@@ -231,7 +274,7 @@ export function DeployModal({
             onClick={() => void (mode === 'device' ? pushNow() : assignConfig())}
           >
             {submitLabel}
-          </Button>
+          </Button>}
         </>
       }
     >
@@ -241,7 +284,7 @@ export function DeployModal({
           idBase={idBase}
           aria-label="How to deploy"
           value={mode}
-          onChange={setMode}
+          onChange={(next) => !busy && setMode(next)}
           items={[
             ...(modes.configuration ? [{ key: 'config' as const, label: 'Add to a configuration', disabled: !canAssign }] : []),
             ...(modes.devices ? [{ key: 'device' as const, label: intl.formatMessage(installOnce.tab) }] : []),
@@ -254,63 +297,82 @@ export function DeployModal({
         {mode === 'device' ? (
           <TabPanel idBase={idBase} tabKey="device" className="v2-deploy__panel">
             <p className="v2-deploy__note">{intl.formatMessage(installOnce.note)}</p>
-            <div className="v2-deploy__tools">
-              <SearchInput
-                className="v2-deploy__search"
-                aria-label="Filter devices"
-                placeholder="Filter devices"
-                value={filter}
-                onChange={setFilter}
-              />
-              {pickable.length > 0 ? (
-                <Checkbox
-                  label={allShownPicked ? 'Clear shown' : `Select all ${pickable.length} shown`}
-                  checked={allShownPicked}
-                  indeterminate={!allShownPicked && pickable.some((d) => picked.has(d.id))}
-                  onChange={toggleShown}
+            {receipt && <BulkQueueSummary
+              heading={heading} receipt={receipt} devices={devices ?? []} visible={devices ?? []}
+              canSelect={modes.devices} settling={busy} failed={devicesError}
+              refresh={async () => {
+                setPicked(new Set());
+                setVerified(undefined);
+                setSendError('');
+                await loadDevices();
+              }}
+              onSelect={(ids) => {
+                setFilter('');
+                setVerified(ids);
+                setPicked(ids);
+              }}
+            />}
+            {sendError && <Callout tone="alert" role="alert">{sendError}</Callout>}
+            {showPicker && <>
+              <div className="v2-deploy__tools">
+                <SearchInput
+                  className="v2-deploy__search"
+                  aria-label="Filter devices"
+                  placeholder="Filter devices"
+                  value={filter}
+                  onChange={setFilter}
                 />
-              ) : null}
-            </div>
-            {devices === null ? (
-              <div className="v2-deploy__list" aria-busy="true">
-                <SkeletonRows compact count={4} label="Loading devices" />
+                {pickable.length > 0 ? (
+                  <Checkbox
+                    label={allShownPicked ? 'Clear shown' : `Select all ${pickable.length} shown`}
+                    checked={allShownPicked}
+                    disabled={busy}
+                    indeterminate={!allShownPicked && pickable.some((d) => picked.has(d.id))}
+                    onChange={toggleShown}
+                  />
+                ) : null}
               </div>
-            ) : (
-              <ul className="v2-deploy__list" aria-label="Devices">
-                {shown.length === 0 ? (
-                  <li className="v2-deploy__empty">
-                    {devicesError ? 'Couldn’t load devices.' : devices.length === 0 ? 'No devices yet.' : 'No devices match.'}
-                  </li>
-                ) : (
-                  shown.map((d) => {
-                    // As on the Devices page, without its configuration check (this dialog doesn't load it).
-                    const presence = STATUS_META[presenceOf(d.lastUpdate, false, now, d.wipedAt)];
-                    return (
-                      <li key={d.id}>
-                        <label className="v2-deploy__row">
-                          <Checkbox
-                            checked={picked.has(d.id)}
-                            disabled={d.wipedAt != null}
-                            onChange={() => toggle(d.id)}
-                          />
-                          <StatusDot tone={presence.tone} shape={presence.shape} />
-                          <span className="v2-visually-hidden">{presence.label}, </span>
-                          <span className="v2-deploy__num">{d.number || '—'}</span>
-                          <span className="v2-deploy__desc">{d.description}</span>
-                          <RelativeTime className="v2-deploy__seen" value={d.lastUpdate} />
-                        </label>
-                      </li>
-                    );
-                  })
-                )}
-              </ul>
-            )}
-            <div className="v2-deploy__foot">
-              <Checkbox label="Launch the app after install" checked={runAfter} onChange={(e) => setRunAfter(e.target.checked)} />
-              <span className="v2-deploy__count" aria-live="polite">
-                {picked.size} selected
-              </span>
-            </div>
+              {devices === null ? (
+                <div className="v2-deploy__list" aria-busy="true">
+                  <SkeletonRows compact count={4} label="Loading devices" />
+                </div>
+              ) : (
+                <ul className="v2-deploy__list" aria-label="Devices">
+                  {shown.length === 0 ? (
+                    <li className="v2-deploy__empty">
+                      {devicesError ? 'Couldn’t load devices.' : devices.length === 0 ? 'No devices yet.' : 'No devices match.'}
+                    </li>
+                  ) : (
+                    shown.map((d) => {
+                      // As on the Devices page, without its configuration check (this dialog doesn't load it).
+                      const presence = STATUS_META[presenceOf(d.lastUpdate, false, now, d.wipedAt)];
+                      return (
+                        <li key={d.id}>
+                          <label className="v2-deploy__row">
+                            <Checkbox
+                              checked={picked.has(d.id)}
+                              disabled={busy || d.wipedAt != null}
+                              onChange={() => toggle(d.id)}
+                            />
+                            <StatusDot tone={presence.tone} shape={presence.shape} />
+                            <span className="v2-visually-hidden">{presence.label}, </span>
+                            <span className="v2-deploy__num">{d.number || '—'}</span>
+                            <span className="v2-deploy__desc">{d.description}</span>
+                            <RelativeTime className="v2-deploy__seen" value={d.lastUpdate} />
+                          </label>
+                        </li>
+                      );
+                    })
+                  )}
+                </ul>
+              )}
+              <div className="v2-deploy__foot">
+                <Checkbox label="Launch the app after install" checked={runAfter} disabled={busy} onChange={(e) => setRunAfter(e.target.checked)} />
+                <span className="v2-deploy__count" aria-live="polite">
+                  {picked.size} selected
+                </span>
+              </div>
+            </>}
           </TabPanel>
         ) : (
           <TabPanel idBase={idBase} tabKey="config" className="v2-deploy__panel">

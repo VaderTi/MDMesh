@@ -10,6 +10,15 @@ For the release you update to, read the page at [its tag](https://github.com/MDM
 
 ## Version notes
 
+### Configuration cards and devices without a configuration
+
+Update the console and server together for app counts and the **Unassigned** filter. An older server cannot
+confirm these results. The console then shows unavailable counts and keeps the filtered list empty.
+
+If an earlier release left devices on a deleted configuration, open **Configurations** and follow **Assign**
+to find them. Select the devices and choose **Change configuration**. They appear in the new configuration's
+sync status after assignment. No database changes are needed.
+
 ### Individual app permissions
 
 Deploy the server and console together to save several edits in one request. The server still accepts single
@@ -227,9 +236,9 @@ From 0.6.x, in this order:
   configuration are then refused, and the legacy launcher creates no devices without a configuration, until you choose
   one on **Settings**.
 
-  Devices an earlier version left on a deleted configuration stay on it. **Devices** doesn't list them, and an API
-  save of one is refused with `error.configuration.not.found` and changes nothing, unless it moves the device to
-  another configuration. To list them on a quick start:
+  Devices an earlier version left on a deleted configuration stay on it. An API save is refused with
+  `error.configuration.not.found` unless it moves the device to another configuration. On current releases, open
+  **Configurations** and follow **Assign**. To list them on a quick start with an older console:
 
   ```sh
   docker compose exec -T postgres psql -U mdmesh -d mdmesh -c "SELECT id, number FROM devices d WHERE configurationId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM configurations c WHERE c.id = d.configurationId)"

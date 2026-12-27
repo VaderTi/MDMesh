@@ -85,6 +85,7 @@ describe.each([
     await settled();
     expectShown(screen.queryAllByRole('toolbar', { name: 'Quick actions' }));
     expectShown(panel.queryAllByText('Remote actions'));
+    expectShown(panel.queryAllByRole('link', { name: /^Edit / }));
     expectShown(screen.queryAllByRole('button', { name: /Rename device/ }));
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(expect.arrayContaining(['Control', 'Telemetry', 'Location']));
   });
@@ -117,6 +118,8 @@ describe.each([
     expectShown(main().queryAllByRole('button', { name: 'Cancel rollout' }));
     expectShown(main().queryAllByRole('button', { name: 'Promote to everyone else' }));
     expectShown(main().queryAllByRole('link', { name: 'Enroll a device' }));
+    expectShown(main().queryAllByRole('heading', { name: 'Enrollment' }));
+    expectShown(main().queryAllByRole('link', { name: /^Enrollment/ }));
   });
 
   it('Apps: Deploy, and the checksum and remove entries (edit_application_versions, edit_applications), the library kept', async () => {
@@ -219,6 +222,33 @@ const custom = (permissions: string[]): AuthUser => ({
   id: 40,
   login: 'custom',
   userRole: { id: 40, permissions: permissions.map((name) => ({ name })) },
+});
+
+it.each(['Наблюдатель', 'Сотрудники склада'])('keeps the custom account role name %s', async (name) => {
+  const user = custom([]);
+  open('/settings', { ...user, userRole: { ...user.userRole, name } });
+  await main().findByText(name);
+  await settled();
+  expect(main().queryByRole('heading', { name: 'Enrollment' })).toBeNull();
+});
+
+it('does not offer an editor for a configuration outside the role’s scope', async () => {
+  const fetch = stubApi(api);
+  const base = fetch.getMockImplementation()!;
+  fetch.mockImplementation(async (input, init) => String(input).endsWith('/private/configurations/3')
+    ? Response.json({ status: 'ERROR', message: 'error.permission.denied' }) : base(input, init));
+  renderInConsole(<AppRoutes />, { path: '/devices/WH-1', user: { ...ROLES.user, allConfigAvailable: false } });
+  await main().findByText('Remote actions');
+  await settled();
+  expect(main().queryByRole('link', { name: /^Edit / })).toBeNull();
+  expect(fetch.mock.calls.filter(([input]) => String(input).endsWith('/private/configurations/3'))).toHaveLength(1);
+});
+
+it('editing a device does not imply access to its configuration', async () => {
+  open('/devices/WH-1', custom(['edit_devices']));
+  await main().findByText('Remote actions');
+  await settled();
+  expect(main().queryByRole('link', { name: /^Edit / })).toBeNull();
 });
 
 // Pushing to devices queues app.install (AgentAdminResource, edit_devices); adding to a configuration is
@@ -432,7 +462,7 @@ describe('the Overview with no device enrolled', () => {
     { role: 'User scoped to some devices', user: { ...ROLES.user, allDevicesAvailable: false }, firstRun: false },
   ])('$role: the first-run steps only for a role that may enroll and sees the whole fleet', async ({ user, firstRun }) => {
     open('/', user, empty);
-    await main().findAllByText('No devices yet');
+    await main().findAllByText(user.allDevicesAvailable === false ? 'No accessible devices' : 'No devices yet');
     expect(main().queryAllByRole('heading', { name: 'Enroll your first device' }).length > 0).toBe(firstRun);
   });
 });

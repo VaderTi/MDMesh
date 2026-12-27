@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { defineMessages, FormattedMessage, useIntl, type IntlShape, type MessageTag, type NoMessageValues } from 'react-intl';
 import {
@@ -35,7 +35,10 @@ import {
   IconSync,
   IconWarning,
   Input,
+  Pagination,
   SearchInput,
+  Select,
+  STATUS_META,
   CopyText,
   Modal,
   Segmented,
@@ -51,7 +54,7 @@ import {
 import { capitalise, commandStatus, configNeedsPanel, fmtWhen, isoTime, shortRevision } from './deviceDetailFormat';
 import type { DeviceView } from '../api/devices';
 import { classifyOutcome, outcomeSummary, unsupportedOutcomeReason, type Outcome } from '../data/configOutcomes';
-import { commandBy, commandDetail, commandName, commandTime, type CommandBy } from '../data/deviceActivity';
+import { ACTIVITY_PAGE_SIZE, commandBy, commandDetail, commandName, commandTime, type CommandBy } from '../data/deviceActivity';
 import { appInstallPause, appInstallWait, configResult, waitsForApp } from '../api/configSync';
 import { fmtDateTime } from '../ui/format';
 import { versionAtLeast } from '../data/kiosk';
@@ -61,7 +64,10 @@ export const TEMPLATE: Record<string, CommandTemplateExt> = Object.fromEntries(A
 const commandCardMessages = defineMessages({
   commandId: { id: 'device.activity.commandId', defaultMessage: 'Command ID' },
   searchCommandId: { id: 'device.activity.searchCommandId', defaultMessage: 'Search command ID' },
-  noMatchingId: { id: 'device.activity.noMatchingCommandId', defaultMessage: 'No command ID in the current history matches.' },
+  noMatches: { id: 'device.activity.noMatchingCommands', defaultMessage: 'No matching command in the latest 200. Clear the filters to see all loaded commands.' },
+  result: { id: 'device.activity.commandResult', defaultMessage: 'Command result' },
+  all: { id: 'device.activity.allResults', defaultMessage: 'All results' },
+  limit: { id: 'device.activity.commandLimit', defaultMessage: 'Search covers up to 200 recent commands' },
 });
 
 /* ===============================================================================================================
@@ -146,6 +152,7 @@ const configPanelMessages = defineMessages<{
 });
 
 export function ConfigPanel({
+  canConfigure,
   status,
   configName,
   isDeviceOwner,
@@ -155,6 +162,7 @@ export function ConfigPanel({
   now,
   events,
 }: {
+  canConfigure?: boolean;
   status: ConfigStatus | null;
   configName: string | undefined;
   /** Telemetry security.isDeviceOwner (undefined when not reported). */
@@ -237,7 +245,7 @@ export function ConfigPanel({
       </p>
     </details>
   );
-  const edit = (
+  const edit = canConfigure && (
     <ButtonLink to={paths.configuration(cfgId)} className="v2-btn--wrap">
       Edit {configName ?? 'configuration'}
     </ButtonLink>
@@ -855,25 +863,48 @@ function CommandDetail({ text }: { text: string }) {
   );
 }
 
+type CommandFilter = { search: string; status: string; page: number };
+
 export function CommandsCard({
   timing,
   title,
   items,
   now,
   loaded,
+  filter,
+  onFilter,
+  exact,
+  created,
 }: {
   title: string;
   items: CommandHistoryItem[];
+  filter: CommandFilter;
+  onFilter: (filter: CommandFilter) => void;
+  exact: boolean;
+  created: string | null;
   timing?: (command: CommandHistoryItem) => React.ReactNode;
   now: number;
   loaded: boolean;
 }) {
   const titleId = useId();
   const intl = useIntl();
-  const [idSearch, setIdSearch] = useState('');
-  const visibleItems = idSearch.trim()
-    ? items.filter((c) => String(c.id ?? '').toLowerCase().includes(idSearch.trim().toLowerCase()))
-    : items;
+  const search = filter.search.trim().toLowerCase();
+  const searchBox = useRef<HTMLInputElement>(null);
+  const hasItems = items.length > 0;
+  useLayoutEffect(() => {
+    if (!exact || !hasItems) return;
+    searchBox.current?.focus({ preventScroll: true });
+    searchBox.current?.scrollIntoView?.({ block: 'center' });
+  }, [exact, hasItems, search, created]);
+  const statuses = [...new Set(items.map((item) => item.status))];
+  if (filter.status && !statuses.includes(filter.status)) statuses.push(filter.status);
+  const matches = items.filter((item) => {
+    if (filter.status && item.status !== filter.status) return false;
+    const id = String(item.id ?? '').toLowerCase();
+    return exact ? id === search && (!created || String(item.createdAt) === created) : id.includes(search);
+  });
+  const page = Math.min(filter.page, Math.ceil(matches.length / ACTIVITY_PAGE_SIZE) || 1);
+  const visibleItems = matches.slice((page - 1) * ACTIVITY_PAGE_SIZE, page * ACTIVITY_PAGE_SIZE);
   const columns: Column<CommandHistoryItem>[] = [
     {
       key: 'command',
@@ -938,31 +969,42 @@ export function CommandsCard({
         inset
         title={title}
         titleId={titleId}
-        actions={
-          items.length ? (
-            <span className="v2-device-meta">
-              {items.length} command{items.length === 1 ? '' : 's'}
-            </span>
-          ) : null
-        }
+        actions={<span className="v2-device-meta">{intl.formatMessage(commandCardMessages.limit)}</span>}
       />
       {items.length ? (
         <div className="v2-device-cmds__toolbar">
           <SearchInput
-            value={idSearch}
-            onChange={setIdSearch}
+            ref={searchBox}
+            value={filter.search}
+            onChange={(value) => onFilter({ ...filter, search: value, page: 1 })}
             aria-label={intl.formatMessage(commandCardMessages.searchCommandId)}
             placeholder={intl.formatMessage(commandCardMessages.searchCommandId)}
           />
-          {idSearch.trim() ? <span className="v2-device-meta">{visibleItems.length} / {items.length}</span> : null}
+          <Select
+            aria-label={intl.formatMessage(commandCardMessages.result)}
+            value={filter.status}
+            onChange={(e) => onFilter({ ...filter, status: e.target.value, page: 1 })}
+          >
+            <option value="">{intl.formatMessage(commandCardMessages.all)}</option>
+            {statuses.map((status) => {
+              const { kind, label } = commandStatus(status, intl);
+              return <option key={status} value={status}>{label ?? STATUS_META[kind].label}</option>;
+            })}
+          </Select>
+          {search || filter.status ? <span role="status" className="v2-device-meta">{matches.length} / {items.length}</span> : null}
         </div>
       ) : null}
+      {matches.length > ACTIVITY_PAGE_SIZE && (
+        <Pagination page={page} pageSize={ACTIVITY_PAGE_SIZE} total={matches.length}
+          onPageChange={(value) => onFilter({ ...filter, page: value })} noun={title} />
+      )}
       {!loaded && !items.length ? (
         <SkeletonRows compact count={4} label={`Loading ${title.toLowerCase()}`} />
       ) : items.length && visibleItems.length ? (
-        <Table<CommandHistoryItem> aria-label={title} rowPad={10} rows={visibleItems} rowKey={(c) => String(c.id)} columns={columns} />
-      ) : items.length ? (
-        <div className="v2-device-cmds__empty">{intl.formatMessage(commandCardMessages.noMatchingId)}</div>
+        <Table<CommandHistoryItem> aria-label={title} rowPad={10} rows={visibleItems} rowKey={(c) => String(c.id)} columns={columns}
+          className={exact ? 'v2-device-linked-command' : undefined} />
+      ) : items.length || exact ? (
+        <div className="v2-device-cmds__empty">{intl.formatMessage(commandCardMessages.noMatches)}</div>
       ) : (
         <div className="v2-device-cmds__empty">
           <EmptyState bare icon={<IconHistory />} title="No commands yet">

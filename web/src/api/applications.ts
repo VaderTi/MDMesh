@@ -21,6 +21,7 @@ export interface Application {
   system?: boolean;
   /** The latest version's applicationVersions.id, not a version code: a list row's `versionCode` is that version's. */
   latestVersion?: number;
+  requestedPermissions?: string | null;
   runAfterInstall?: boolean;
   /** Library list only: whether the latest version has a stored APK SHA-256. */
   hasApkHash?: boolean;

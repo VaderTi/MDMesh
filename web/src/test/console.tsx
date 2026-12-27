@@ -12,6 +12,7 @@ import { RegistryProvider } from '../ext/RegistryContext';
 import type { ExtensionDefinition } from '../ext/types';
 import { IntlRoot } from '../i18n/IntlRoot';
 import { ThemeProvider } from '../ui/theme';
+import { MOBILE_QUERY } from '../ui/useMediaQuery';
 import { ToastProvider } from '../ui/toast';
 import { newCallCount, pendingCalls } from './pending';
 
@@ -170,6 +171,12 @@ export async function settled(timeout = 10_000) {
 
 /** Whether a control takes a press: neither disabled nor pending (a busy Button is aria-disabled, ui/Button). */
 export const usable = (el: Element) => !el.matches(':disabled') && el.getAttribute('aria-disabled') !== 'true';
+
+/** Enter the console's mobile layout without changing unrelated media preferences. */
+export function mobileLayout() {
+  const media = window.matchMedia;
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ ...media(query), matches: query === MOBILE_QUERY }));
+}
 
 /**
  * Render `ui` signed in as `user` (the stored-user hint AuthProvider starts from), at `path`; a list is the history

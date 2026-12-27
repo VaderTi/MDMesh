@@ -176,6 +176,7 @@ function answer<T>(status: number, contentType: string | null, text: string, mar
     // e.g. an HTML error page from a proxy — surface it as an API error, not a crash.
     throw new ApiError(UNREADABLE, 'ERROR', status);
   }
+  if (envelope === null) throw new ApiError(UNREADABLE, 'ERROR', status);
   if (envelope.status && envelope.status !== 'OK') {
     throw new ApiError(
       envelope.message ?? SERVER_FAILED,

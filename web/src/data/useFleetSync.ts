@@ -58,7 +58,7 @@ function summarize(d: DeviceView, s: ConfigStatus | null): SyncVerdict {
 /** Whether a device has answered (or failed) a question asked after this one. */
 const heardSince = (heard: ReadonlyMap<number, number>, id: number, question: number) => (heard.get(id) ?? 0) > question;
 
-export function useFleetSync(devices: DeviceView[], loading: boolean, visible: DeviceView[]): FleetSync {
+export function useFleetSync(devices: DeviceView[], loading: boolean, visible: DeviceView[], scope = devices, at?: number): FleetSync {
   const [summary, setSummary] = useState<'pending' | 'failed' | 'answered'>('pending');
   /** The last answer about each device, its own or its clean configuration's. */
   const [results, setResults] = useState<Record<number, Answer>>({});
@@ -113,6 +113,8 @@ export function useFleetSync(devices: DeviceView[], loading: boolean, visible: D
   /** Asks about the devices not asked yet; resolves once each has answered or failed. */
   const probe = useCallback(
     (list: DeviceView[]): Promise<unknown> => {
+      // The summary may have returned after the tab was hidden. The list refreshes when visible again.
+      if (document.hidden) return Promise.resolve();
       const todo = list.filter((d) => d.configurationId != null && !requested.current.has(d.id));
       for (const d of todo) requested.current.add(d.id);
       return Promise.all(todo.map((d) => ask(d)));
@@ -192,13 +194,14 @@ export function useFleetSync(devices: DeviceView[], loading: boolean, visible: D
 
   const check: SyncCheck = useMemo(() => {
     if (loading && devices.length === 0) return 'pending';
-    const online = devices.filter((d) => d.wipedAt == null && isOnline(d.lastUpdate));
+    // Keep probes independent of the filters, but only missing answers in the current slice affect its counts.
+    const online = scope.filter((d) => d.wipedAt == null && isOnline(d.lastUpdate, at));
     const unknown = online.filter((d) => syncOf(d) === undefined).length;
     if (unknown === 0) return 'complete';
     const none = unknown === online.length;
     if (asking && (!again || none || summary === 'failed')) return 'pending';
     return none || summary === 'failed' ? 'failed' : 'partial';
-  }, [devices, loading, summary, asking, again, syncOf]);
+  }, [devices, scope, at, loading, summary, asking, again, syncOf]);
 
   const askFailed = useCallback((d: DeviceView) => failed[d.id] === true, [failed]);
   const refresh = useCallback(

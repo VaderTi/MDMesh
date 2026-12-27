@@ -74,6 +74,7 @@ export interface Crumb {
   label: ReactNode;
   /** Router path; the last crumb (current page) has none. */
   to?: string;
+  state?: unknown;
   mono?: boolean;
 }
 
@@ -87,7 +88,7 @@ export function Breadcrumb({ items, className }: { items: ReadonlyArray<Crumb>; 
           return (
             <li key={i}>
               {c.to && !last ? (
-                <Link to={c.to} className={cx(c.mono && 'v2-mono')}>
+                <Link to={c.to} state={c.state} className={cx(c.mono && 'v2-mono')}>
                   {c.label}
                 </Link>
               ) : (

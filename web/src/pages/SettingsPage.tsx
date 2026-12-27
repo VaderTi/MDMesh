@@ -62,9 +62,8 @@ function roleLabel(u: AuthUser | null): string {
   if (u.superAdmin || u.userRole?.superAdmin) return 'Super admin';
   if (u.userRole?.id === 2) return 'Admin';
   if (u.userRole?.id === 3) return 'User';
-  // A custom role keeps its name when it is plain text; the seeded names are Russian (Headwind's seed).
   const name = u.userRole?.name?.trim();
-  if (name && /^[\x20-\x7E]+$/.test(name)) return name;
+  if (name) return name;
   return u.userRole ? 'Custom role' : '—';
 }
 
@@ -125,6 +124,7 @@ export function SettingsPage() {
   const [pwSession, setPwSession] = useState(0);
   // Enrolling writes to devices (ext/core/access.ts).
   const canEnroll = usePermission(CORE_ACTION_ACCESS.editDevices);
+  const canSetNewDevices = usePermission(CORE_ACTION_ACCESS.setNewDevices);
   // Users & roles shows once the server says this account administers users (ext/core/access.ts manageUsers).
   const mayAdminister = usePermission(CORE_ACTION_ACCESS.manageUsers);
   const [management, setManagement] = useState<{
@@ -162,7 +162,7 @@ export function SettingsPage() {
           ? { meta: 'Running', metaTone: 'warn' }
           : {},
     },
-    showUsers ? [] : [S.users],
+    [...(showUsers ? [] : [S.users]), ...(canEnroll || canSetNewDevices ? [] : [S.enrollment])],
   );
   const sideNav = <SectionNav items={nav} aria-label="Settings sections" />;
 

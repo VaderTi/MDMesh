@@ -6,6 +6,10 @@
 configuration. When you change it, every device that uses it applies the change and reports the result for each
 setting.
 
+On **Configurations**, each card shows the assigned app count, the main app and its version when known.
+The list loads one summary for all the cards. Open a configuration to see its full app list.
+If the summary fails, **Retry** refreshes the cards. A dash in **Apps** means the count is unavailable.
+
 1. Open **Configurations** and select **New configuration**.
 2. If there are built-in templates, choose **Blank configuration**, or **Based on** a template to copy its settings
    and apps, then select **Create**. With no templates, a blank configuration opens directly.
@@ -20,6 +24,11 @@ setting.
 <a id="what-a-configuration-contains"></a>The editor has these sections: **Identity**, **Apps**, **Kiosk**, **Network**, **Security**, **Enrollment** and
 **Legacy launcher settings**. A setting you change is marked **Changed** until you save.
 
+When **Review configuration changes** opens, compare the old and new values by group. **Edit** takes you
+back to the field. For secrets, the review shows only that the value changed. The console rechecks how many
+assigned devices you can see and how many support configuration sync. Wiped devices are excluded. Individual
+settings can require a newer agent. Devices outside your view can also receive these changes.
+
 ## Apps
 
 Select **Add apps** to pick apps from your app library (the **Uploaded** and **System** tabs). For each app, **On
@@ -28,8 +37,14 @@ devices** says what happens:
 | On devices | What happens |
 |---|---|
 | **Install** | Devices install it: within seconds with a live connection, otherwise at their next check-in. |
-| **Do not install** | The app stays listed but is not installed. |
-| **Remove** | The app is taken out of this configuration. It is **not** uninstalled from devices. |
+| **Do not install** | Keep the row and any existing installation and data. Skip new installations. |
+| **Remove (legacy)** | Keep the row. MDMesh keeps the app and data. A legacy launcher receives a removal request and may delete both. |
+| **Uninstall** | Keep the row. Remove the package and its data, including other versions and future installations, on devices applying the policy. |
+
+Use **Remove row** to drop the assignment from the list. This sends no uninstall request.
+When several entries share a name or package, check the version and package before choosing one. You can
+review the selected APK's requested permissions before saving. An unavailable manifest is marked separately.
+The uninstall warning shows visible assignments. The number of devices with that package installed is unknown.
 
 The library takes your own APK uploads, apps from the F-Droid catalog, and links to an APK. Every install is checked
 against the app's SHA-256: uploads and F-Droid apps have one already, and for a link you add it. The agent installs
@@ -45,6 +60,11 @@ or leave it at **Default** (agent 0.5.0 or later, Device Owner). Each device app
 installed app support. With protocol 1.21 the device can finish applying the configuration while an app is missing.
 It keeps the rules and applies them when the assigned package is installed. Check the installation command for
 download or installation failures. See [When an app is missing](device-permissions.md#when-an-app-is-missing).
+
+Before saving, switching back to **Install** or showing the app in kiosk again restores the previous choices
+unless you changed them yourself. Review the listed permission rules and main app that would be removed.
+All installed versions of an Android package share a permission decision. If one grants a permission and another
+denies it, use the links to those versions to resolve the conflict before saving.
 
 To override a shared choice for one device, open **Devices → select a device → Permissions** and save a rule under
 **This device**. **Inherit** restores the current shared choice. Copying a configuration copies only shared rules.

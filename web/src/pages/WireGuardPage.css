@@ -29,6 +29,31 @@
   gap: var(--space-1);
 }
 
+.wg-compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.wg-compact .wg-cell {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.v2 .wg-compact .v2-spill {
+  min-height: var(--control-xs);
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+}
+
+.wg-compact .wg-row-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  white-space: normal;
+}
+
 .wg-cell small,
 .wg-help,
 .wg-profile-facts dt {

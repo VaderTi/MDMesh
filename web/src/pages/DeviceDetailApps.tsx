@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useIntl, type IntlShape } from 'react-intl';
 import type { Application } from '../api/applications';
 import type { CommandHistoryItem, QueueCommandRequest } from '../api/commands';
 import type { AppInfo } from '../api/deviceApps';
+import { useCompactTable } from '../ui/CompactActions';
 import {
   breakAfter,
   Button,
@@ -110,6 +111,18 @@ export const appColumns = (intl: IntlShape): Column<AppInfo>[] => [
   },
 ];
 
+export function compactAppColumn<Row extends AppInfo>(intl: IntlShape, actions?: (app: Row) => ReactNode): Column<Row> {
+  const [name, pkg, version] = appColumns(intl);
+  return {
+    key: 'app', header: name.header, cell: (app) => <div className="v2-device-compact">
+      <strong><bdi>{name.cell(app)}</bdi></strong>
+      <span className="v2-device-meta">{version.header} {version.cell(app)}</span>
+      {app.label !== app.pkg && <bdi className="v2-device-meta">{pkg.cell(app)}</bdi>}
+      {actions?.(app)}
+    </div>,
+  };
+}
+
 function downloadCsv(name: string, text: string) {
   const url = URL.createObjectURL(new Blob(['\uFEFF' + text], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
@@ -151,6 +164,7 @@ export function AppsTab({
 }) {
   const titleId = useId();
   const intl = useIntl();
+  const narrow = useCompactTable();
   const [query, setQuery] = useState('');
 
   const latest = useMemo(() => latestScan(history), [history]);
@@ -272,10 +286,15 @@ export function AppsTab({
       ) : (
         <Table
           aria-label="Installed apps"
-          columns={[...appColumns(intl), { key: 'type', header: 'Type', cell: (a) => (a.system ? 'System' : 'User') }]}
+          columns={narrow ? [compactAppColumn<AppInfo>(intl, (app) => <span className="v2-device-meta">
+            {intl.formatMessage(app.system ? { id: 'device.scan.system', defaultMessage: 'System' }
+              : { id: 'device.scan.user', defaultMessage: 'User' })}
+          </span>)] :
+            [...appColumns(intl), { key: 'type', header: 'Type', cell: (a) => (a.system ? 'System' : 'User') }]}
           rows={shown}
           rowKey={(a) => a.pkg}
-          minWidth={560}
+          headless={narrow}
+          minWidth={narrow ? undefined : 560}
           empty="No apps match."
         />
       )}

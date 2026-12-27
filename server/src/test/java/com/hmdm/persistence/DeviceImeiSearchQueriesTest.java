@@ -638,6 +638,14 @@ public class DeviceImeiSearchQueriesTest {
                 "INSERT INTO " + schema + ".userDeviceGroupsAccess (userId,groupId) VALUES (" + restricted + "," + group + ")");
         matches(request(c,admin,"77777"), visible, hidden);
         matches(request(c,restricted,"77777"), visible);
+        DeviceSearchRequest filtered = request(c, restricted, "77777");
+        filtered.setSync(DeviceSearchRequest.SyncFilter.OUT_OF_SYNC);
+        filtered.setSyncDeviceIds(new Integer[] { hidden, visible });
+        matches(filtered, visible);
+        filtered.setSyncDeviceIds(new Integer[] { hidden });
+        matches(filtered);
+        filtered.setSyncDeviceIds(new Integer[0]);
+        matches(filtered);
         DeviceSearchRequest r = request(c,admin,"777771234567890");
         r.setFastSearch(true);
         matches(r);

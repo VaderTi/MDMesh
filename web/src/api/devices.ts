@@ -7,11 +7,16 @@ import { apiErrorText } from './errorText';
 //   { configurations: { [id]: ConfigurationView }, devices: PaginatedData<DeviceView> }
 // where PaginatedData = { items: DeviceView[], totalItemsCount: number }.
 
+export type SyncFilter = 'IN_SYNC' | 'OUT_OF_SYNC' | 'UNSUPPORTED' | 'NEVER_SEEN' | 'DEFERRED';
+
 /** Request shape — see com.hmdm.persistence.domain.DeviceSearchRequest. */
 export interface DeviceSearchRequest {
   value?: string;
   groupId?: number;
   configurationId?: number;
+  /** Active devices with no existing configuration, including records left on a deleted configuration. */
+  unassignedOnly?: boolean;
+  sync?: SyncFilter;
   minAndroidUsers?: number;
   maxAndroidUsers?: number;
   pageSize?: number;
@@ -82,6 +87,21 @@ export interface PaginatedData<T> {
 export interface DeviceListView {
   configurations?: Record<string, ConfigurationLookup>;
   devices: PaginatedData<DeviceView>;
+  /** Only a server that applied the filter returns this. An older one silently ignores unknown request fields. */
+  unassignedOnly?: boolean;
+}
+
+/** Unfiltered results from an older server must never become an unassigned count or bulk-action target list. */
+export function unassignedTotal(result: DeviceListView): number | null {
+  if (result?.unassignedOnly !== true || !Array.isArray(result.devices?.items)) return null;
+  const { items, totalItemsCount } = result.devices;
+  if (!Number.isSafeInteger(totalItemsCount) || totalItemsCount < items.length ||
+    items.some((d) => d.configurationId != null || d.wipedAt != null)) return null;
+  return totalItemsCount;
+}
+
+export async function countUnassignedDevices(signal?: AbortSignal): Promise<number | null> {
+  return unassignedTotal(await searchDevices({ unassignedOnly: true, pageSize: 1 }, signal));
 }
 
 /** Reassign one or more devices to a configuration — see DeviceResource#updateDevice

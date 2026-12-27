@@ -29,16 +29,13 @@ import com.hmdm.persistence.domain.AgentEnrollmentToken;
 import com.hmdm.persistence.domain.Configuration;
 import com.hmdm.persistence.domain.DeviceLocationPolicy;
 import com.hmdm.persistence.domain.Device;
-import com.hmdm.persistence.domain.DeviceAppPermission;
 import com.hmdm.rest.json.agent.EnrolledDeviceView;
 import com.hmdm.persistence.domain.DeviceState;
-import com.hmdm.persistence.domain.DeviceSyncRow;
 import com.hmdm.notification.AgentWakeHub;
 import com.hmdm.rest.json.AgentBulkCommandRequest;
 import com.hmdm.rest.json.Response;
 import com.hmdm.rest.json.agent.CommandHistoryView;
 import com.hmdm.rest.json.agent.ConfigStatusView;
-import com.hmdm.rest.json.agent.ConfigSyncSummary;
 import com.hmdm.rest.resource.support.AdminCommandPolicy;
 import com.hmdm.rest.resource.support.InstallHashes;
 import com.hmdm.rest.resource.support.KioskCommandImages;
@@ -707,57 +704,8 @@ public class AgentAdminResource {
     public Response getSyncSummary() {
         Optional<Integer> customerId = SecurityContext.get().getCurrentCustomerId();
         if (!customerId.isPresent()) return Response.PERMISSION_DENIED();
-        return unsecureDAO.inOneSnapshot(() -> syncSummary(customerId.get()));
-    }
-
-    private Response syncSummary(Integer customerId) {
-        Map<Integer, DesiredConfigBuilder> baseByConfig = new HashMap<>();
-        Map<Integer, ConfigSyncSummary> out = new LinkedHashMap<>();
-        Set<String> accessible = deviceDAO.getDeviceNumbersAccessibleToUser();
-        List<DeviceSyncRow> rows = commandDAO.listDevicesForSync(customerId).stream()
-                .filter(row -> accessible.contains(row.getDeviceNumber())).collect(Collectors.toList());
-        Integer[] ids = rows.stream().filter(row -> !row.isWiped()).map(DeviceSyncRow::getDeviceId).toArray(Integer[]::new);
-        Map<Integer, List<DeviceAppPermission>> overrides = ids.length == 0 ? Collections.emptyMap()
-                : unsecureDAO.getDeviceAppPermissionsForDevices(ids).stream()
-                        .collect(Collectors.groupingBy(DeviceAppPermission::getDeviceId));
-        Map<Integer, List<DeviceAppOverride>> rules = unsecureDAO.getAppOverrides(ids).stream()
-                .filter(r -> r.getSerialNumber() == 0).collect(Collectors.groupingBy(DeviceAppOverride::getDeviceId));
-        Map<Integer, DeviceLocationPolicy> locations = unsecureDAO.getDeviceLocationPolicies(ids)
-                .stream().collect(Collectors.toMap(p -> p.getDeviceId(), p -> p));
-        for (DeviceSyncRow row : rows) {
-            Integer cfgId = row.getConfigurationId();
-            ConfigSyncSummary s = out.computeIfAbsent(cfgId, id -> { ConfigSyncSummary x = new ConfigSyncSummary(); x.setConfigurationId(id); return x; });
-            if (row.isWiped()) {
-                s.setWiped(s.getWiped() + 1);
-                continue;
-            }
-            s.setTotal(s.getTotal() + 1);
-            // containsKey/put, not computeIfAbsent: a configuration whose plugin fails has a null document, which
-            // computeIfAbsent wouldn't keep, so the document would be rebuilt (and fail again) for every device on it.
-            if (!baseByConfig.containsKey(cfgId)) {
-                baseByConfig.put(cfgId, configReconciler.summaryBase(cfgId));
-            }
-            DesiredConfigBuilder base = rules.containsKey(row.getDeviceId())
-                    ? configReconciler.summaryBase(cfgId, rules.get(row.getDeviceId())) : baseByConfig.get(cfgId);
-            DesiredConfig doc = base == null ? null : base.forDevice(
-                    overrides.getOrDefault(row.getDeviceId(), Collections.emptyList()), locations.get(row.getDeviceId()),
-                    row.getWifiRadioOverride());
-            Set<String> tokens = AgentCapabilityTokens.flatten(row.getCapabilitiesJson());
-            // Per device: an agent without app permission support is compared with what it can apply.
-            String current = ConfigReconciler.statusRevision(doc, tokens);
-            boolean supported = AgentCapabilityTokens.isAllowed(DesiredConfigBuilder.CAPABILITY, tokens);
-            if (!supported) {
-                s.setUnsupported(s.getUnsupported() + 1);
-            } else if (row.getAppliedConfigRevision() == null) {
-                s.setNeverSeen(s.getNeverSeen() + 1);
-            } else if (row.getAppliedConfigRevision().equals(current)) {
-                s.setInSync(s.getInSync() + 1);
-                if (row.isLastApplyDeferred()) s.setDeferred(s.getDeferred() + 1);
-            } else {
-                s.setOutOfSync(s.getOutOfSync() + 1);
-            }
-        }
-        return Response.OK(new ArrayList<>(out.values()));
+        return unsecureDAO.inOneSnapshot(() -> Response.OK(configReconciler.syncSummary(
+                customerId.get(), deviceDAO.getDeviceNumbersAccessibleToUser())));
     }
 
     // =================================================================================================================

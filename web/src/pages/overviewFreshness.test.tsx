@@ -3,9 +3,10 @@
 // holds. The next refresh comes 60 s after the last one started, so the card's countdown is the real one.
 // Rendered through the real routes against a stubbed API.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useNavigate } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
-import { renderInConsole, settled, stubApi } from '../test/console';
+import { renderInConsole, ROLES, settled, stubApi } from '../test/console';
 import { fadeTiming } from './overview/Freshness';
 import { REFRESH_MS } from './overview/useOverviewData';
 
@@ -63,6 +64,189 @@ const later = (wait: number) =>
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+function Back() {
+  const navigate = useNavigate();
+  return <button onClick={() => void navigate(-1)}>Browser back</button>;
+}
+
+describe('overview coverage', () => {
+  const LOAD = { timeout: 10_000 };
+  const main = () => within(screen.getByRole('main'));
+  const searches = '/devices/search';
+
+  it.each([
+    { state: 'not reported', sync: 'NEVER_SEEN', chip: 'Not reported', pending: false },
+    { state: 'out of sync', sync: 'OUT_OF_SYNC', chip: 'Out of sync', pending: true },
+  ])('does not equate an online $state device with a confirmed configuration', async ({ state, sync, chip, pending }) => {
+    const fetch = stubApi((p) => {
+      if (p.endsWith(searches)) return { devices: { items: [DEVICES[0]], totalItemsCount: 1 }, configurations: { 3: { id: 3, name: 'HQ' } } };
+      if (p.endsWith('/syncSummary')) return [{ configurationId: 3, total: 1, inSync: 0,
+        outOfSync: pending ? 1 : 0, unsupported: 0, neverSeen: pending ? 0 : 1 }];
+      if (p.endsWith('/configStatus')) return {
+        configurationId: 3, supported: true, inSync: false, appliedRevision: pending ? 'old' : null,
+        lastCommand: pending ? { status: 'pending', id: 3 } : null,
+      };
+      if (p.includes('/events?')) return [];
+      return null;
+    });
+    renderInConsole(<AppRoutes />, { path: '/' });
+    await main().findByText('Every device is online.', {}, LOAD);
+    await settled();
+    expect(main().queryByText(/Every device is online and in sync|All clear/)).toBeNull();
+    expect(main().getByText('No online device needs attention')).toBeTruthy();
+    const stats = within(main().getByRole('region', { name: 'Fleet status' }));
+    fireEvent.click(stats.getByRole('link', { name: `1 ${state}` }));
+    await main().findByText('Front desk', {}, LOAD);
+    await settled();
+    expect(main().getByRole('button', { name: `Remove ${chip}` })).toBeTruthy();
+    expect(fetch.mock.calls.some(([p, init]) => String(p).endsWith(searches)
+      && JSON.parse(String(init?.body)).sync === sync)).toBe(true);
+  }, 20_000);
+
+  it.each([12, 2, 0])('distinguishes %i failed feed requests from confirmed empty timelines, retries only failures', async (failures) => {
+    const items = Array.from({ length: 1000 }, (_, i) => ({ id: i + 1, number: `A-${i}`, lastUpdate: NOW - i }));
+    let down = failures;
+    let calls = 0;
+    stubApi((p) => {
+      if (p.endsWith(searches)) return { devices: { items, totalItemsCount: 1500 } };
+      if (p.endsWith('/syncSummary')) return [];
+      if (p.includes('/events?')) {
+        calls++;
+        if (down > 0) {
+          down--;
+          throw new Error('device timeline unavailable');
+        }
+        return [];
+      }
+      return null;
+    });
+    renderInConsole(<AppRoutes />, { path: '/' });
+    await main().findByText(/Showing status for 1,000 of 1,500 devices/, {}, LOAD);
+    await settled();
+    expect(main().queryByText(/Every device|All clear|Most of the fleet/)).toBeNull();
+    expect(main().getByText(/Partial fleet coverage/)).toBeTruthy();
+    expect(main().getByText(new RegExp(`${12 - failures} of 12 recently seen devices checked`))).toBeTruthy();
+    expect(calls).toBe(12);
+    if (failures) {
+      expect(main().getByText(failures === 12 ? 'Couldn’t load recent activity' : 'No matches in the available events')).toBeTruthy();
+      expect(main().queryByText('No recent events')).toBeNull();
+      fireEvent.click(main().getByRole('button', { name: 'Retry missing activity' }));
+      await settled();
+    }
+    expect(await main().findByText('No recent events', {}, LOAD)).toBeTruthy();
+    expect(calls).toBe(12 + failures);
+    expect(main().queryByRole('button', { name: 'Retry missing activity' })).toBeNull();
+  }, 20_000);
+
+  it('keeps successful events on retry, disambiguates names and restores the original feed filter on Back', async () => {
+    const items = ['aaaa1234567890111111', 'aaaa1234567890222222'].map((number, i) =>
+      ({ id: i + 1, number, description: 'Lobby', lastUpdate: NOW - i }));
+    let down = true;
+    stubApi((p) => {
+      if (p.endsWith(searches)) return { devices: { items, totalItemsCount: items.length } };
+      if (p.endsWith('/syncSummary') || p.includes('/commands')) return [];
+      if (p.includes('/events?')) {
+        if (p.includes(items[1].number) && down) throw new Error('no response');
+        return [{ id: 8, type: 'boot', ts: NOW }, { id: 9, type: 'commandResult', ts: NOW - 1, detail: '3-456:done' }];
+      }
+      return null;
+    });
+    renderInConsole(<><AppRoutes /><Back /></>, { path: '/' });
+    const feed = async () => within(await main().findByRole('list', { name: 'Recent activity' }, LOAD));
+    expect((await feed()).getAllByRole('listitem')).toHaveLength(2);
+    down = false;
+    fireEvent.click(main().getByRole('button', { name: 'Retry missing activity' }));
+    await settled();
+    expect((await feed()).getAllByRole('listitem')).toHaveLength(4);
+    const commands = (await feed()).getAllByRole('link').filter((el) => el.getAttribute('href')?.includes('command=3'));
+    expect(commands[0].getAttribute('href')).toContain('activity=commands&command=3&created=456');
+    fireEvent.click(main().getByRole('radio', { name: 'Device events' }));
+    const first = (await feed()).getByRole('link', { name: /Lobby.*aaaa…111111/ });
+    expect(first.getAttribute('href')).toContain('?tab=activity&activity=events&event=8');
+    expect((await feed()).getByRole('link', { name: /Lobby.*aaaa…222222/ })).toBeTruthy();
+    fireEvent.click((await feed()).getByRole('button', { name: /Full device number for aaaa…111111/ }));
+    const popover = await screen.findByRole('dialog');
+    expect(popover.textContent).toContain(items[0].number);
+    fireEvent.keyDown(popover, { key: 'Escape' });
+    fireEvent.click(first);
+    await main().findByRole('tab', { name: /Activity/, selected: true }, LOAD);
+    await settled();
+    fireEvent.click(screen.getByText('Browser back'));
+    expect((await feed()).getAllByRole('listitem')).toHaveLength(2);
+    expect(main().getByRole('radio', { name: 'Device events', checked: true })).toBeTruthy();
+    await settled();
+  }, 20_000);
+
+  it.each([
+    { role: 'Observer', user: ROLES.observer, outside: true },
+    { role: 'restricted configuration user', user: { ...ROLES.user, allConfigAvailable: false }, outside: false },
+  ])('links a $role to accessible devices, including a configuration beyond the first 1000', async ({ user, outside }) => {
+    const assigned = { ...DEVICES[1], configurationId: 7 };
+    const sample = outside ? Array.from({ length: 1000 }, (_, i) =>
+      ({ id: i + 10, number: `A-${i}`, configurationId: 3 })) : [DEVICES[0], assigned];
+    const total = outside ? 1001 : 2;
+    const a = { id: 3, name: 'Allowed A' };
+    const b = { id: 7, name: 'Restricted B' };
+    const fetch = stubApi((p, init) => {
+      if (p.endsWith(searches)) {
+        const { configurationId } = JSON.parse(String(init?.body));
+        if (configurationId === 7) return { devices: { items: [assigned], totalItemsCount: 1 }, configurations: { 7: b } };
+        return { devices: { items: sample, totalItemsCount: total }, configurations: outside ? { 3: a } : { 3: a, 7: b } };
+      }
+      if (p.endsWith('/configurations/search') || p.endsWith('/configurations/list')) return [a];
+      if (p.endsWith('/syncSummary')) return [3, 7].map((id) => ({
+        configurationId: id, total: id === 7 ? 1 : total - 1, inSync: id === 7 ? 1 : total - 1,
+        outOfSync: 0, unsupported: 0, neverSeen: 0,
+      }));
+      if (p.includes('/events?')) return [];
+      return null;
+    });
+    renderInConsole(<AppRoutes />, { path: '/', user });
+    const group = within(await main().findByRole('region', { name: 'By configuration' }, LOAD));
+    const link = await group.findByRole('link', { name: outside ? 'Configuration 7' : 'Restricted B' }, LOAD);
+    expect(link.getAttribute('href')).toBe('/devices?config=7');
+    expect(!!group.queryByText('Manage')).toBe(!outside);
+    fireEvent.click(link);
+    await main().findByText('Back office', {}, LOAD);
+    await settled();
+    expect(main().getByRole('button', { name: 'Remove Configuration · Restricted B' })).toBeTruthy();
+    expect(main().getByRole('radio', { name: 'Offline 1' })).toBeTruthy();
+    expect(main().getByRole('radio', { name: 'All 1' })).toBeTruthy();
+    expect(main().getByText(outside ? 'Fleet total · 1,001' : 'Fleet total · 2')).toBeTruthy();
+    expect(fetch.mock.calls.some(([p, init]) => String(p).endsWith(searches)
+      && JSON.parse(String(init?.body)).configurationId === 7)).toBe(true);
+    expect(fetch.mock.calls.some(([p]) => String(p).endsWith('/configurations/7'))).toBe(false);
+  }, 20_000);
+
+  it('links an observer to the assigned offline device behind a sync count, not to the configuration editor', async () => {
+    const items = [DEVICES[1]];
+    const fetch = stubApi((p) => {
+      if (p.endsWith(searches)) return { devices: { items, totalItemsCount: 1 }, configurations: { 3: { id: 3, name: 'Retail' } } };
+      if (p.endsWith('/syncSummary')) return [{ configurationId: 3, total: 1, inSync: 0, outOfSync: 1, neverSeen: 0, unsupported: 0 }];
+      if (p.includes('/events?')) return [];
+      return null;
+    });
+    renderInConsole(<AppRoutes />, { path: '/', user: ROLES.observer });
+    const group = within(await main().findByRole('region', { name: 'By configuration' }, LOAD));
+    await group.findByText('1 out of sync', {}, LOAD);
+    expect(group.queryByText('Manage')).toBeNull();
+    expect(group.getByRole('link', { name: 'Retail' }).getAttribute('href')).toBe('/devices?config=3');
+    const stats = within(main().getByRole('region', { name: 'Fleet status' }));
+    expect(stats.getByRole('link', { name: '1 out of sync' }).getAttribute('href')).toBe('/devices?sync=OUT_OF_SYNC');
+    fireEvent.click(group.getByRole('link', { name: '1 out of sync' }));
+    await main().findByText('Back office', {}, LOAD);
+    await settled();
+    expect(main().getByRole('radio', { name: 'Offline 1' })).toBeTruthy();
+    expect(main().getByRole('button', { name: 'Remove Out of sync' })).toBeTruthy();
+    expect(fetch.mock.calls.some(([p, init]) => String(p).endsWith(searches)
+      && JSON.parse(String(init?.body)).sync === 'OUT_OF_SYNC'
+      && JSON.parse(String(init?.body)).configurationId === 3)).toBe(true);
+    fireEvent.click(main().getByRole('button', { name: 'Remove Out of sync' }));
+    await settled();
+    expect(main().getByRole('button', { name: 'Remove Configuration · Retail' })).toBeTruthy();
+  }, 20_000);
 });
 
 describe('fadeTiming: the dot’s fade, timed to the next refresh', () => {

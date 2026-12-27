@@ -77,6 +77,16 @@ export function restData(method, p, page = '') {
   // --- end v2 device-detail fixtures ---
   // --- v2 configurations + enroll fixtures --- (full configuration rows: the editor's fields plus Enroll's Wi-Fi)
   if (method === 'GET' && p.endsWith('/configurations/search')) return configRows;
+  if (method === 'GET' && p.endsWith('/configurations/app-summary')) {
+    return configRows.map(({ id, mainAppId }) => {
+      const apps = cfx.appsFor(id).filter((app) => app.selected);
+      const main = mainAppId == null ? null : apps.find((app) => app.usedVersionId === mainAppId);
+      return {
+        configurationId: id, assignedCount: apps.length, mainAppId,
+        mainAppName: main?.name, mainAppPkg: main?.pkg, mainAppVersion: main?.version,
+      };
+    });
+  }
   // The same configurations' ids and names (LookupItem), as the server's /list answers: Deploy's picker.
   if (method === 'GET' && p.endsWith('/configurations/list')) return configRows.map(({ id, name }) => ({ id, name }));
   if (method === 'GET' && /\/configurations\/applications\/\d+$/.test(p)) return cfx.appsFor(Number(p.split('/').pop()));
@@ -168,6 +178,10 @@ export async function newContext(
   await context.route('**/rest/**', async (route) => {
     const url = new URL(route.request().url());
     const p = url.pathname.replace(/^\/rest/, '');
+    if (p === '/private/devices/search' && route.request().postDataJSON()?.unassignedOnly) {
+      const items = fx.devices.filter((d) => d.configurationId == null && !d.wipedAt);
+      return route.fulfill({ json: ok({ unassignedOnly: true, configurations: {}, devices: { items, totalItemsCount: items.length } }) });
+    }
     let page = '';
     try { page = new URL(route.request().frame().url()).pathname; } catch { /* no frame (e.g. a worker): shared data */ }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(envelopeFor(restData(route.request().method(), p, page))) });

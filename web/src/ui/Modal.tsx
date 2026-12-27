@@ -24,6 +24,8 @@ export interface ModalProps {
    * loads after opening), else the footer's first button (the safe one, Cancel), else the close button.
    */
   initialFocus?: RefObject<HTMLElement | null>;
+  /** Return true when a dialog action takes focus to another field instead of back to its opener. */
+  focusOnClose?: () => boolean;
   /** Keep the dialog open on backdrop clicks. */
   dismissOnBackdrop?: boolean;
   /**
@@ -136,6 +138,7 @@ export function Modal({
   footer,
   size = 'md',
   initialFocus,
+  focusOnClose,
   dismissOnBackdrop = true,
   dirty = false,
   role = 'dialog',
@@ -248,6 +251,7 @@ export function Modal({
             // the dialog did removed it with its list item (a Delete), to the item's neighbour (ui/focusPlace).
             e.preventDefault();
             awaitingBody.current = null;
+            if (focusOnClose?.()) return;
             if (returnTo.current) focusPlace(returnTo.current);
             else if (document.activeElement === document.body || !document.activeElement) focusMain();
           }}

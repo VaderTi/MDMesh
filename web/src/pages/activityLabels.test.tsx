@@ -1,7 +1,7 @@
 // The activity wording on the Overview feed and the device's Activity tab: a command result names its command and
 // step (from the device's command history), kiosk exit and return have labels, and the Overview shows an event's own
 // detail, never the device's description in its place. Rendered through the real routes, against a stubbed API.
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
 import { renderInConsole, settled, stubApi } from '../test/console';
@@ -62,7 +62,7 @@ function holdHistories() {
 }
 
 describe('activity wording', () => {
-  it('Overview: names the command and its result, labels kiosk exit and return, never shows the description', async () => {
+  it('Overview: names the device, command and result, and labels kiosk exit and return', async () => {
     stubApi(api);
     renderInConsole(<AppRoutes />, { path: '/' });
     const feed = within(await screen.findByRole('list', { name: 'Recent activity' }, LOAD));
@@ -72,7 +72,7 @@ describe('activity wording', () => {
     expect(rows[1]).toContain('Install app: failed · com.acme.scan · checksum mismatch');
     expect(rows[2]).toContain('WH-1 left kiosk mode With the exit PIN, on the device');
     expect(rows[4]).toContain('WH-1 returned to kiosk mode From the device');
-    expect(rows.some((r) => r.includes('Front desk'))).toBe(false);
+    expect(rows.every((r) => r.includes('Front desk · WH-1'))).toBe(true);
     expect(rows.some((r) => r.includes('1234') || r.includes('kioskExit'))).toBe(false);
     await settled();
   });
@@ -131,6 +131,26 @@ describe('activity wording', () => {
     await settled();
   });
 
+  it('opens the exact command from Overview and focuses the search field', async () => {
+    stubApi(api);
+    renderInConsole(<AppRoutes />, { path: '/' });
+    const feed = within(await screen.findByRole('list', { name: 'Recent activity' }, LOAD));
+    const link = (await feed.findByText('Lock: done', undefined, LOAD)).closest('li')!.querySelector('a')!;
+    fireEvent.click(link);
+    expect(await screen.findByRole('searchbox', { name: 'Search command ID' }, LOAD)).toHaveProperty('value', '1234');
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search command ID' }));
+    expect(screen.getByText('1234')).toBeTruthy();
+    expect(screen.queryByText('1300')).toBeNull();
+    await settled();
+  });
+
+  it('never substitutes a reused ID when a result links to an older command', async () => {
+    stubApi(api);
+    renderInConsole(<AppRoutes />, { path: '/devices/WH-1?tab=activity&activity=commands&command=1234&created=123' });
+    expect(await screen.findByText(/No matching command/, undefined, LOAD)).toBeTruthy();
+    expect(screen.queryByText('1234')).toBeNull();
+  });
+
   it('device Activity tab: the same wording', async () => {
     stubApi(api);
     renderInConsole(<AppRoutes />, { path: '/devices/WH-1?tab=activity' });
@@ -140,6 +160,8 @@ describe('activity wording', () => {
     expect(list.getByText('Left kiosk mode')).toBeTruthy();
     expect(list.getByText('Returned to kiosk mode')).toBeTruthy();
     expect(list.queryByText('kioskExit')).toBeNull();
+    expect(list.getByText('Lock: done').closest('li')!.querySelector('a')!.getAttribute('href'))
+      .toBe('/devices/WH-1?tab=activity&activity=commands&command=1234');
     await settled();
   });
 });

@@ -91,13 +91,15 @@ function loadStoredUser(): AuthUser | null {
   }
 }
 
-/** What the console decides on: the super-admin flag, the permission names, the device-group limit and whether the
- *  user may manage updates. */
+/** Account label, effective permissions, device and configuration scope, and update management. */
 const roleOf = (u: AuthUser) =>
   JSON.stringify([
+    u.userRole?.id,
+    u.userRole?.name,
     !!(u.superAdmin || u.userRole?.superAdmin),
     (u.userRole?.permissions ?? []).map((p) => p.name).sort(),
     u.allDevicesAvailable !== false,
+    u.allConfigAvailable !== false,
     u.deploymentAdmin === true,
   ]);
 
@@ -114,6 +116,7 @@ function withRole(current: AuthUser, fresh: AuthUser | null): AuthUser | null {
     ...current,
     superAdmin: !!fresh.superAdmin,
     allDevicesAvailable: fresh.allDevicesAvailable !== false,
+    allConfigAvailable: fresh.allConfigAvailable ?? current.allConfigAvailable,
     // Absent (a server before 0.3.8) counts as no: the console only hides what the updater would refuse.
     deploymentAdmin: fresh.deploymentAdmin === true,
     userRole: {

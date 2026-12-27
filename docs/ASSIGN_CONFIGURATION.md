@@ -18,7 +18,12 @@ configuration ([enrolling devices](ENROLL.md)).
 
 The device gets the new configuration's settings and installs the apps it doesn't have yet.
 
-On the Configurations page, a link shows how many devices have no configuration, and leads to them.
+On **Configurations**, the link for devices with no configuration counts all active devices you can see that
+have no configuration or refer to one that was deleted. Wiped devices are excluded. Select **Assign** to open
+the filtered list, then use **Change configuration**. Without permission to edit devices the link says **View**.
+The count includes matches beyond the first 1,000. Use search to narrow a long list. Clearing the filter keeps
+these devices in the regular list. Moving devices also requires access to the destination configuration so the
+console can check which apps it would uninstall.
 
 ## How a configuration reaches devices
 

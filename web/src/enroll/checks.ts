@@ -4,6 +4,16 @@
 
 import type { WifiConfig } from './provisioning';
 
+/** Both the editor preview and Enroll start with the saved setup network. Keep legacy fields untouched. */
+export function setupWifi(config: Record<string, unknown>): Required<WifiConfig> {
+  const security = config.wifiSecurityType;
+  return {
+    ssid: typeof config.wifiSSID === 'string' ? config.wifiSSID : '',
+    password: typeof config.wifiPassword === 'string' ? config.wifiPassword : '',
+    security: security === 'NONE' || security === 'WEP' || security === 'EAP' ? security : 'WPA',
+  };
+}
+
 export interface AddressProblem {
   /**
    * blocks: devices that scan this code can't enroll; caution: only some can, or later moves will hurt. Both are

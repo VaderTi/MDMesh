@@ -79,7 +79,7 @@ describe('sorting Devices', () => {
     expect(search.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }, SLOW);
 
-  it('a header sorts, a second click reverses, and the Sort picker goes back; the Filter button counts the sort', async () => {
+  it('a header sorts, a second click reverses, and the Sort picker or removable label goes back', async () => {
     await open();
     expect(filterButton().getAttribute('aria-label')).toBe('Filter');
     fireEvent.click(main().getByRole('button', { name: 'Device' }));
@@ -87,7 +87,8 @@ describe('sorting Devices', () => {
     fireEvent.click(main().getByRole('button', { name: /Device/ }));
     expect(order()).toEqual(['Zulu', 'Charlie', 'Bravo']);
     expect(filterButton().getAttribute('aria-label')).toBe('Filter, sorted by Name, reversed');
-    expect(filterButton().textContent).toBe('Filter1');
+    expect(filterButton().textContent).toBe('Filter');
+    expect(main().getByRole('button', { name: 'Remove sorted by Name, reversed' })).toBeTruthy();
 
     const picker = sortPicker();
     expect(picker.textContent).toBe('Name, reversed');
@@ -95,6 +96,10 @@ describe('sorting Devices', () => {
     expect(order()).toEqual(['Zulu', 'Bravo', 'Charlie']);
     expect(filterButton().getAttribute('aria-label')).toBe('Filter');
     expect(filterButton().textContent).toBe('Filter');
+    fireEvent.click(main().getByRole('button', { name: 'Device' }));
+    fireEvent.click(main().getByRole('button', { name: 'Remove sorted by Name' }));
+    expect(order()).toEqual(['Zulu', 'Bravo', 'Charlie']);
+    expect(document.activeElement).toBe(filterButton());
   }, SLOW);
 
   it('saves the sort, view and page size per user; the URL’s view wins; the default sort saves as none', async () => {

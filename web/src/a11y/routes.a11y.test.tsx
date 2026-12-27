@@ -29,10 +29,14 @@ function api(path: string, init?: RequestInit): unknown {
   const post = init?.method === 'POST';
   if (p === '/public/auth/options') return { recovery: false };
   if (p === '/private/users/current') return ROLES.superAdmin;
+  if (p === '/private/devices/search' && JSON.parse(String(init?.body)).unassignedOnly) {
+    return { unassignedOnly: true, devices: { items: [], totalItemsCount: 0 }, configurations: {} };
+  }
   if (p === '/private/devices/search') return { devices: { items: DEVICES, totalItemsCount: DEVICES.length }, configurations: { 3: CONFIG } };
   const byNumber = /^\/private\/devices\/number\/([^/]+)$/.exec(p);
   if (byNumber) return DEVICES.find((d) => d.number === decodeURIComponent(byNumber[1])) ?? null;
   if (p === '/private/configurations/search') return [CONFIG];
+  if (p === '/private/configurations/app-summary') return [{ configurationId: CONFIG.id, assignedCount: 0 }];
   if (p === '/private/configurations/list') return [{ id: 3, name: 'Warehouse' }];
   if (p === '/private/configurations/3') return { ...CONFIG, applications: null };
   if (/^\/private\/configurations\/applications\/\d+$/.test(p)) return [];

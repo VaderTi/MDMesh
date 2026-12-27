@@ -51,11 +51,13 @@ public interface WireGuardMapper {
             "WHERE d.customerId = #{customer} AND g.id = #{group} ORDER BY d.number LIMIT 101")
     List<String> groupDevices(@Param("customer") int customer, @Param("group") int group);
 
-    @Select("SELECT a.*, c.status AS commandStatus FROM wg_assignments a LEFT JOIN agentCommand c ON c.id = a.commandId " +
+    @Select("SELECT a.*, d.description AS deviceDescription, c.status AS commandStatus " +
+            "FROM wg_assignments a JOIN devices d ON d.number = a.deviceNumber LEFT JOIN agentCommand c ON c.id = a.commandId " +
             "WHERE a.deviceNumber = #{number} ORDER BY a.name, a.id")
     List<WireGuardAssignment> assignments(String number);
 
-    @Select("SELECT a.*, c.status AS commandStatus FROM wg_assignments a JOIN devices d ON d.number = a.deviceNumber " +
+    @Select("SELECT a.*, d.description AS deviceDescription, c.status AS commandStatus " +
+            "FROM wg_assignments a JOIN devices d ON d.number = a.deviceNumber " +
             "LEFT JOIN agentCommand c ON c.id = a.commandId WHERE d.customerId = #{customer} ORDER BY a.deviceNumber, a.name, a.id")
     List<WireGuardAssignment> fleet(int customer);
 

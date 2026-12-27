@@ -4,19 +4,38 @@
 
 <a id="devices"></a>Once a device is enrolled ([enrolling devices](ENROLL.md)), the console shows what it reports and lets you act on it.
 The **Devices** page lists every device with its status. Search, filters and sorting narrow the list.
+The status counts describe the current selection of filters. **Fleet total** includes all devices you can see.
+Remove individual filters to widen the results. The list refreshes about once a minute while visible and when
+you return to the tab. If a refresh fails, check the last successful update and retry before acting.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="readme/page-devices-dark.webp">
   <img src="readme/page-devices-light.webp" alt="The Devices page: search and filters above a list of devices, each with its status, configuration, Android version and when it was last seen">
 </picture>
 
-The **Overview** lists the devices that need attention. A row has a button when the next step is a sync or an agent
-update.
+**Overview** checks online devices for issues. The configuration counts include offline devices with a last
+known result. Select an out-of-sync count to see the corresponding devices. Deferred settings are included
+in the in-sync count. Check the coverage and time of the last check before interpreting a partial result.
+**Retry missing activity** requests the failed event feeds again.
+
+Open a device and use the **Devices** breadcrumb to return to the same search, filters, page and row.
+The console holds the search in memory for that visit. Reloading the page discards it. A previous bulk
+selection stays cleared. Clearing the search keeps the other filters.
 
 ## The device page
 
 Select a device to open its page. It has tabs for remote actions, telemetry (hardware, battery, storage, network),
-apps, activity and location.
+apps, users, VPN, activity and location. When the strip overflows, **All sections** shows the current tab
+and lets you open any section. On small screens the **Actions** menu sits beside the user, app or tunnel.
+
+In **Activity**, **Events** and **Commands** show up to 200 recent entries each, 25 per page. A command result
+in **Overview** or **Events** opens **Commands** with the corresponding ID. Search and the result filter cover
+all loaded commands. To approve diagnostics, open **Diagnostics** and enter the eight digits shown on the phone.
+Only accounts with the diagnostics permission see this action.
+
+Selecting a recent event opens its row or explains that it falls outside the available history. If telemetry,
+events or commands fail to load, use **Retry** or wait for the next automatic check. A warning marks retained
+data with the time of the last successful load.
 
 The **Apps** tab lists the device's apps that have a launcher icon, from its latest scan. It has a search and a CSV
 export.

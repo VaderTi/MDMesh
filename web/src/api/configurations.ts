@@ -123,8 +123,22 @@ export interface Configuration {
  * Every configuration's columns — same endpoint as the list. A row has no `files`, `applicationSettings`,
  * `applicationUsageParameters`, `extensions` or assigned `applications`, so never save one: edit from getConfiguration.
  */
-export async function getConfigurations(): Promise<Configuration[]> {
-  return apiClient.get<Configuration[]>('/private/configurations/search');
+export async function getConfigurations(signal?: AbortSignal): Promise<Configuration[]> {
+  return apiClient.get<Configuration[]>('/private/configurations/search', signal);
+}
+
+/** Card data only. Editing still requires getConfigurationApps with the complete assignment rows. */
+export interface ConfigurationAppSummary {
+  configurationId: number;
+  assignedCount: number;
+  mainAppId?: number | null;
+  mainAppName?: string | null;
+  mainAppPkg?: string | null;
+  mainAppVersion?: string | null;
+}
+
+export function getConfigurationAppSummary(signal?: AbortSignal): Promise<ConfigurationAppSummary[]> {
+  return apiClient.get<ConfigurationAppSummary[]>('/private/configurations/app-summary', signal);
 }
 
 /**

@@ -31,7 +31,7 @@ import java.io.Serializable;
 import java.util.Date;
 
 @ApiModel(description = "A request for searching the devices")
-@JsonIgnoreProperties(value = {"customerId", "userId"}, ignoreUnknown = true)
+@JsonIgnoreProperties(value = {"customerId", "userId", "syncDeviceIds"}, ignoreUnknown = true)
 public class DeviceSearchRequest implements Serializable {
 
     private static final long serialVersionUID = -8435796711101758494L;
@@ -44,10 +44,25 @@ public class DeviceSearchRequest implements Serializable {
     @ApiModelProperty("An ID of a configuration to search devices for")
     private Integer configurationId;
 
+    @ApiModelProperty("Only active devices with no existing configuration")
+    @lombok.Getter @lombok.Setter
+    private boolean unassignedOnly;
+
     @lombok.Getter @lombok.Setter
     private Integer minAndroidUsers;
     @lombok.Getter @lombok.Setter
     private Integer maxAndroidUsers;
+
+    /** Same buckets as the configuration summary. Deferred is a subset of in sync. */
+    public enum SyncFilter { IN_SYNC, OUT_OF_SYNC, UNSUPPORTED, NEVER_SEEN, DEFERRED }
+
+    @lombok.Getter @lombok.Setter
+    private SyncFilter sync;
+
+    /** Resolved by the server before pagination. The regular access filters still apply. */
+    @ApiModelProperty(hidden = true)
+    @lombok.Getter @lombok.Setter
+    private Integer[] syncDeviceIds;
 
     @ApiModelProperty(hidden = true)
     private int customerId;

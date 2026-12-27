@@ -8,8 +8,9 @@ import { chooseOption, selectValue } from '../../test/select';
 import { applyCssAt } from '../../test/cssAt';
 import { describe, expect, it, vi } from 'vitest';
 import type { ConfigApp } from '../../api/configurations';
+import type { Application } from '../../api/applications';
 import { AppRoutes } from '../../App';
-import { renderInConsole } from '../../test/console';
+import { renderInConsole, settled } from '../../test/console';
 import { APP_CONTROLS_THRESHOLD } from './AssignedApps';
 
 
@@ -30,8 +31,9 @@ const TEN: Array<[number, string, string, number]> = [
 const assigned = (list = TEN): ConfigApp[] =>
   list.map(([id, name, pkg, action]) => ({ id, name, pkg, version: '1.0', action, showIcon: true, usedVersionId: 100 + id, remove: false }));
 
-/** Configuration 7 with `apps` assigned, and one more app in the library (Agenda) to add. */
-function open(apps = assigned(), configuration: Record<string, unknown> = {}, deviceCount = 0) {
+const agenda = { id: 11, name: 'Agenda', pkg: 'com.acme.agenda', version: '2.0', type: 'app', latestVersion: 111 };
+/** Configuration 7 with `apps` assigned, and one more app in the library (Agenda) to add by default. */
+function open(apps = assigned(), configuration: Record<string, unknown> = {}, deviceCount = 0, library: Application[] = [agenda], unsupported = 0) {
   const puts: Record<string, unknown>[] = [];
   const answer = (path: string, init?: RequestInit): unknown => {
     const p = new URL(path, 'http://console').pathname.replace('/rest', '');
@@ -43,10 +45,10 @@ function open(apps = assigned(), configuration: Record<string, unknown> = {}, de
     if (p === '/private/configurations/7') return { id: 7, name: 'Warehouse', kioskMode: false, extensions: {}, ...configuration };
     if (p === '/private/configurations/applications/7') return apps.map((a) => ({ ...a, selected: true }));
     if (p.startsWith('/private/applications/search')) {
-      return [{ id: 11, name: 'Agenda', pkg: 'com.acme.agenda', version: '2.0', type: 'app', latestVersion: 111 }];
+      return library;
     }
     if (p === '/private/agent/v1/configurations/syncSummary') {
-      return [{ configurationId: 7, total: deviceCount, inSync: deviceCount, outOfSync: 0, unsupported: 0, neverSeen: 0 }];
+      return [{ configurationId: 7, total: deviceCount, inSync: deviceCount - unsupported, outOfSync: 0, unsupported, neverSeen: 0 }];
     }
     return null;
   };
@@ -71,18 +73,365 @@ const search = () => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Se
 const filter = () => screen.getByRole('radiogroup', { name: 'On devices' });
 const pick = (name: RegExp) => fireEvent.click(within(filter()).getByRole('radio', { name }));
 const sortBy = (label: string) => chooseOption(screen.getByRole('combobox', { name: 'Sort' }), label);
-const actionOf = (name: string) => screen.getByRole('combobox', { name: `On devices, ${name}` });
+const actionOf = (name: string) => screen.getByRole('combobox', { name: new RegExp(`^On devices, ${name}( · |$)`) });
 const saveBar = () => screen.queryByRole('region', { name: 'Unsaved changes' });
 const live = () => document.querySelector('.v2-cfged-appsbar [aria-live="polite"]')!;
-const loaded = () => screen.findByRole('combobox', { name: 'On devices, Chrome' });
+const loaded = () => screen.findByRole('combobox', { name: /^On devices, Chrome( · |$)/ });
+
+async function addAgenda() {
+  fireEvent.click(screen.getByRole('button', { name: 'Add apps' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add apps' });
+  fireEvent.click(await within(dialog).findByRole('checkbox', { name: /Agenda/ }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Add 1' }));
+}
 
 async function save(confirm = true) {
   const button = within(saveBar()!).getByRole<HTMLButtonElement>('button', { name: 'Save and apply' });
   await waitFor(() => expect(button.disabled).toBe(false));
   fireEvent.click(button);
   const review = screen.queryByRole('dialog', { name: 'Review configuration changes' });
-  if (confirm && review) fireEvent.click(within(review).getByRole('button', { name: 'Save and apply' }));
+  if (confirm && review) {
+    const apply = within(review).getByRole<HTMLButtonElement>('button', { name: 'Save and apply' });
+    await waitFor(() => expect(apply.disabled).toBe(false));
+    fireEvent.click(apply);
+  }
 }
+
+describe('assigned apps: dependent settings and package rules', () => {
+  const camera = 'android.permission.CAMERA';
+  const deny = { applicationId: 1, permission: camera, state: 'deny' };
+  const chrome = { ...assigned()[0], requestedPermissions: camera };
+  const kiosk = { kioskMode: true, mainAppId: 101, managedAppPermissions: [deny] };
+  const main = () => screen.getByRole('combobox', { name: 'Main app' });
+  const cameraField = () => screen.getByRole('combobox', { name: /^Camera( · |$)/ });
+  const saveButton = () => within(saveBar()!).getByRole<HTMLButtonElement>('button', { name: 'Save and apply' });
+  const review = () => screen.findByRole('dialog', { name: 'Review configuration changes' });
+
+  it('shows the changed permission, distinguishes assigned and supported devices, and returns to a filtered-out field', async () => {
+    const apps = assigned();
+    apps[0] = chrome;
+    const { puts } = open(apps, kiosk, 6, [agenda], 2);
+    await loaded();
+    const details = screen.getByText('Permissions · 1 available');
+    fireEvent.click(details);
+    chooseOption(cameraField(), 'Grant');
+    fireEvent.click(details);
+    fireEvent.change(search(), { target: { value: 'zebra' } });
+    expect(document.querySelector('a[href="#apps"]')?.textContent).toContain('1 changed');
+    await save(false);
+    const dialog = await review();
+    expect(dialog.textContent).toContain('6 devices use this configuration');
+    expect(dialog.textContent).toContain('Configuration sync · 4 supported, 2 unsupported');
+    expect(dialog.textContent).toContain('Deny → Grant');
+    expect(dialog.textContent).not.toContain('Turning off kiosk');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit Chrome · 1.0 · com.android.chrome · Camera' }));
+    await waitFor(() => expect(document.activeElement).toBe(cameraField()));
+    expect(cameraField().closest('details')?.open).toBe(true);
+    expect(puts).toHaveLength(0);
+  });
+
+  it('keeps secrets out of the review and returns to the edited PIN without saving', async () => {
+    const { puts } = open([chrome], {
+      ...kiosk, password: '817234', wifiSSID: 'WarehouseNet', wifiPassword: 'old-wifi-secret', wifiSecurityType: 'WPA',
+    });
+    await loaded();
+    const pin = screen.getByDisplayValue('817234');
+    fireEvent.change(pin, { target: { value: '785641' } });
+    fireEvent.change(screen.getByLabelText('Setup Wi-Fi password'), { target: { value: 'new-wifi-secret' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Extra QR parameters' }), {
+      target: { value: '{"android.app.extra.PROVISIONING_LOCALE":"fr_FR"}' },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show in kiosk, Chrome' }));
+    await save(false);
+    const dialog = await review();
+    expect(dialog.innerHTML).not.toMatch(/817234|785641|wifi-secret|fr_FR|PROVISIONING_LOCALE/);
+    expect(within(dialog).getAllByText('Value changed')).toHaveLength(3);
+    expect(dialog.textContent).toContain('On → Off');
+    expect(dialog.textContent).not.toContain('Turning off kiosk');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit Kiosk exit PIN' }));
+    await waitFor(() => expect(document.activeElement).toBe(pin));
+    expect(puts).toHaveLength(0);
+  });
+
+  it('adds a version and a deny rule in one save, then reopens both', async () => {
+    const { puts } = open([chrome], {}, 0, [{ ...agenda, requestedPermissions: camera }]);
+    await loaded();
+    await addAgenda();
+    const row = within(actionOf('Agenda').closest('tr')!);
+    fireEvent.click(row.getByText('Permissions · 1 available'));
+    chooseOption(row.getByRole('combobox', { name: 'Camera' }), 'Deny');
+    expect(puts).toHaveLength(0);
+    await save();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({
+      managedAppPermissions: [{ ...deny, applicationId: agenda.id }],
+      applications: [{ id: 1 }, { id: agenda.id, usedVersionId: 111, requestedPermissions: camera }],
+    });
+    cleanup();
+    open(puts[0].applications as ConfigApp[], { managedAppPermissions: puts[0].managedAppPermissions });
+    await loaded();
+    const reopened = within(actionOf('Agenda').closest('tr')!);
+    fireEvent.click(reopened.getByText('Permissions · 1 available'));
+    expect(selectValue(reopened.getByRole('combobox', { name: 'Camera' }))).toBe('deny');
+  });
+
+  it('distinguishes an empty or unmanageable manifest from missing inventory', async () => {
+    open([{ ...chrome, requestedPermissions: '' }, { ...assigned()[1], requestedPermissions: 'android.permission.INTERNET' }, assigned()[2]]);
+    await loaded();
+    expect(screen.getAllByText(/requests no permissions that MDMesh can manage/)).toHaveLength(2);
+    expect(screen.getByText(/Permission details unavailable/).closest('tr')).toBe(actionOf('Field Ops').closest('tr'));
+  });
+
+  it('distinguishes 14 versions and sends the selected assignment ID and version', async () => {
+    const versions = Array.from({ length: 14 }, (_, i) => ({
+      ...chrome, id: i + 1, version: `1.${i}`, usedVersionId: 101 + i,
+    }));
+    const { puts } = open(versions, { kioskMode: true });
+    const actions = await screen.findAllByRole('combobox', { name: /^On devices, Chrome · / });
+    for (const [role, prefix] of [['combobox', 'On devices,'], ['button', 'Remove row ·'], ['checkbox', 'Show in kiosk,']]) {
+      const controls = screen.getAllByRole(role, { name: new RegExp(`^${prefix} Chrome · 1\\.\\d+ · com.android.chrome`) });
+      expect(new Set(controls.map((c) => c.getAttribute('aria-label'))).size).toBe(14);
+    }
+    chooseOption(actions[8], 'Do not install');
+    await save();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect((puts[0].applications as ConfigApp[]).filter((app) => app.action === 0)).toEqual([
+      expect.objectContaining({ id: 9, usedVersionId: 109 }),
+    ]);
+  });
+
+  it('keeps the selected package and version visible in the picker and in the main app list', async () => {
+    const releases = [agenda, { ...agenda, id: 12, latestVersion: 112, version: '2.1' }];
+    const { puts } = open([chrome], { kioskMode: true }, 0, releases);
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Add apps' }));
+    const picker = within(await screen.findByRole('dialog', { name: 'Add apps' }));
+    for (const app of releases) {
+      fireEvent.click(picker.getByRole('checkbox', { name: `Agenda · ${app.version} · com.acme.agenda` }));
+    }
+    expect(picker.getByText('Selected versions').parentElement?.textContent).toContain('Agenda · 2.1 · com.acme.agenda');
+    fireEvent.click(picker.getByRole('button', { name: 'Add 2' }));
+    chooseOption(main(), 'Agenda · 2.1 · com.acme.agenda');
+    await save(false);
+    const dialog = await review();
+    expect(dialog.textContent).toContain('— → Agenda · 2.1 · com.acme.agenda');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save and apply' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ mainAppId: 112, applications: [
+      { id: 1 }, { id: 11, usedVersionId: 111 }, { id: 12, usedVersionId: 112 },
+    ] });
+  });
+
+  it('waits for updated assignments before confirming uninstall', async () => {
+    const { puts } = open([chrome]);
+    await loaded();
+    const fetch = vi.mocked(globalThis.fetch);
+    const base = fetch.getMockImplementation()!;
+    let reply!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { reply = resolve; });
+    fetch.mockImplementation((url, init) => String(url).endsWith('/syncSummary') ? pending : base(url, init));
+    chooseOption(actionOf('Chrome'), 'Uninstall');
+    await save(false);
+    const dialog = within(await review());
+    const apply = dialog.getByRole<HTMLButtonElement>('button', { name: 'Save and apply' });
+    expect(apply.disabled).toBe(true);
+    expect(puts).toHaveLength(0);
+    reply(Response.json({ status: 'OK', data: [{ configurationId: 7, total: 3, unsupported: 1 }] }));
+    await dialog.findByText(/Assigned devices visible to you · 3/);
+    expect(apply.disabled).toBe(false);
+    await settled();
+  });
+
+  it('keeps removing a row separate from skip, legacy removal and uninstall', async () => {
+    const { puts } = open(assigned(TEN.slice(0, 4)));
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove row · Chrome' }));
+    chooseOption(actionOf('Zebra DataWedge'), 'Do not install');
+    chooseOption(actionOf('Field Ops'), 'Remove (legacy)');
+    chooseOption(actionOf('Microsoft Teams'), 'Uninstall');
+    expect(screen.getByText(/A legacy launcher receives a removal request/)).toBeTruthy();
+    expect(screen.getByText(/even after reinstallation/)).toBeTruthy();
+    await save();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].applications).toMatchObject([
+      { id: 2, action: 0, remove: false }, { id: 3, action: 2, remove: true }, { id: 4, action: 4, remove: false },
+    ]);
+  });
+
+  it('restores app rules and the main app after undoing an action or visibility change', async () => {
+    const { puts } = open([chrome], kiosk);
+    await loaded();
+    chooseOption(actionOf('Chrome'), 'Do not install');
+    expect(selectValue(main())).toBe('');
+    chooseOption(actionOf('Chrome'), 'Install');
+    fireEvent.click(screen.getByText('Permissions · 1 available'));
+    expect(selectValue(cameraField())).toBe('deny');
+    expect(selectValue(main())).toBe('101');
+    await waitFor(() => expect(saveBar()).toBeNull());
+    const show = screen.getByRole('checkbox', { name: 'Show in kiosk, Chrome' });
+    fireEvent.click(show);
+    expect(selectValue(main())).toBe('');
+    expect(selectValue(cameraField())).toBe('deny');
+    fireEvent.click(show);
+    expect(selectValue(main())).toBe('101');
+    await waitFor(() => expect(saveBar()).toBeNull());
+    expect(puts).toHaveLength(0);
+  });
+
+  it('ignores inactive rules on undo but lists them before a real save, even for a rename', async () => {
+    const hidden = { ...assigned()[1], action: 0 };
+    const { puts } = open([chrome, hidden], {
+      managedAppPermissions: [deny, { ...deny, applicationId: 2 }, { ...deny, applicationId: agenda.id }],
+    });
+    await loaded();
+    expect(saveBar()).toBeNull();
+    chooseOption(actionOf('Chrome'), 'Do not install');
+    chooseOption(actionOf('Chrome'), 'Install');
+    await waitFor(() => expect(saveBar()).toBeNull());
+    fireEvent.change(screen.getByDisplayValue('Warehouse'), { target: { value: 'Storage' } });
+    await save(false);
+    const dialog = await review();
+    expect(dialog.textContent).toContain('Saving will remove the following inactive permission rules');
+    expect(dialog.textContent).toContain('Zebra DataWedge · 1.0 · com.symbol.datawedge · Camera · Deny');
+    expect(dialog.textContent).toContain('Agenda · 2.0 · com.acme.agenda · Camera · Deny');
+    expect(within(dialog).getByRole('list', { name: 'Changed settings' }).textContent).not.toContain('App permissions');
+    expect(puts).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save and apply' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ name: 'Storage', managedAppPermissions: [deny] });
+  });
+
+  it('restores an inactive rule if the app is set back to Install before saving', async () => {
+    const hidden = { ...assigned()[1], action: 0 };
+    const dormant = { ...deny, applicationId: hidden.id };
+    const { puts } = open([chrome, hidden], { managedAppPermissions: [dormant] });
+    await loaded();
+    chooseOption(actionOf('Zebra DataWedge'), 'Install');
+    await save(false);
+    const dialog = await review();
+    expect(dialog.textContent).not.toContain('inactive permission rules');
+    expect(dialog.textContent).toContain('Package rule after saving · Deny');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save and apply' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].managedAppPermissions).toEqual([dormant]);
+  });
+
+  it('keeps an edited permission and a replacement chosen while the old main app was unavailable', async () => {
+    const { puts } = open([chrome, assigned()[1]], kiosk, 3,
+      [{ id: 2, name: 'Zebra DataWedge', pkg: TEN[1][2], latestVersion: 102 }]);
+    await loaded();
+    fireEvent.click(screen.getByText('Permissions · 1 available'));
+    chooseOption(cameraField(), 'Grant');
+    chooseOption(actionOf('Chrome'), 'Uninstall');
+    chooseOption(main(), { value: '102' });
+    chooseOption(actionOf('Chrome'), 'Install');
+    expect(selectValue(main())).toBe('102');
+    await save(false);
+    const dialog = await review();
+    expect(dialog.textContent).toContain('Deny → Grant');
+    expect(dialog.textContent).not.toContain('Turning off kiosk');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save and apply' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ mainAppId: 102, managedAppPermissions: [{ ...deny, state: 'grant' }] });
+  });
+
+  it('lists the lost main app and permissions before confirmation, and Discard restores both', async () => {
+    const { puts } = open([chrome], kiosk, 3);
+    await loaded();
+    chooseOption(actionOf('Chrome'), 'Remove (legacy)');
+    await save(false);
+    const dialog = await review();
+    expect(dialog.textContent).toContain('Chrome · 1.0 · com.android.chrome will no longer be the main app');
+    expect(dialog.textContent).toContain('com.android.chrome · Camera');
+    expect(dialog.textContent).toContain('Deny → Rule removed');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    fireEvent.click(within(saveBar()!).getByRole('button', { name: 'Discard' }));
+    expect(selectValue(main())).toBe('101');
+    fireEvent.click(screen.getByText('Permissions · 1 available'));
+    expect(selectValue(cameraField())).toBe('deny');
+    expect(puts).toHaveLength(0);
+    chooseOption(actionOf('Chrome'), 'Remove (legacy)');
+    await save();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({
+      mainAppId: null, managedAppPermissions: [], applications: [{ id: 1, action: 2, remove: true }],
+    });
+  });
+
+  it('links to both conflicting versions even through a filter, then keeps two matching rules', async () => {
+    const apps = assigned();
+    apps[0] = chrome;
+    apps[1] = { ...apps[1], version: '2.0', pkg: chrome.pkg, requestedPermissions: camera };
+    const { puts } = open(apps, { managedAppPermissions: [deny] });
+    await loaded();
+    fireEvent.change(search(), { target: { value: 'zebra' } });
+    fireEvent.click(screen.getByText('Permissions · 1 available'));
+    chooseOption(cameraField(), 'Grant');
+    expect(saveButton().disabled).toBe(true);
+    expect(puts).toHaveLength(0);
+    for (const [label, value] of [['Chrome · 1.0', 'deny'], ['Zebra DataWedge · 2.0', 'grant']]) {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${label}`) }));
+      expect(selectValue(document.activeElement as HTMLElement)).toBe(value);
+      expect(document.activeElement?.closest('details')?.open).toBe(true);
+    }
+    chooseOption(document.activeElement as HTMLElement, 'Deny');
+    expect(saveButton().disabled).toBe(false);
+    expect(document.querySelector('a[href="#apps"]')?.textContent).toContain('1 changed');
+    await save(false);
+    const dialog = await review();
+    expect(dialog.textContent).toContain('Package rule after saving · Deny');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save and apply' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].managedAppPermissions).toEqual([deny, { ...deny, applicationId: 2 }]);
+  });
+
+  it('checks a newly added version against existing package rules before the first save', async () => {
+    const { puts } = open([chrome], { managedAppPermissions: [deny] }, 0,
+      [{ ...agenda, pkg: TEN[0][2], requestedPermissions: camera }]);
+    await loaded();
+    await addAgenda();
+    const row = within(actionOf('Agenda').closest('tr')!);
+    fireEvent.click(row.getByText('Permissions · 1 available'));
+    chooseOption(row.getByRole('combobox', { name: /^Camera · Agenda/ }), 'Grant');
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.getByRole('button', { name: /Agenda · 2.0 · com.android.chrome · Grant/ })).toBeTruthy();
+    expect(puts).toHaveLength(0);
+  });
+
+  it('keeps identically named apps in different packages independent', async () => {
+    const other = { ...chrome, id: 2, pkg: 'org.example.chrome', usedVersionId: 102 };
+    const { puts } = open([chrome, other], { managedAppPermissions: [deny] });
+    const toggles = await screen.findAllByText('Permissions · 1 available');
+    fireEvent.click(toggles[1]);
+    chooseOption(within(toggles[1].closest('tr')!).getByRole('combobox', { name: /^Camera · Chrome · 1.0 · org.example.chrome/ }), 'Grant');
+    await save();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].managedAppPermissions).toEqual([deny, { ...deny, applicationId: 2, state: 'grant' }]);
+  });
+
+  it.each([2, undefined])('replaces an installation with a removed app (action %s) while keeping the allowlist', async (action) => {
+    const removed = { ...assigned()[1], action, remove: true };
+    const { puts } = open([chrome, removed], { restrictAppUseToAssigned: true });
+    await loaded();
+    expect(selectValue(actionOf('Zebra DataWedge'))).toBe('2');
+    chooseOption(actionOf('Chrome'), 'Do not install');
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.click(within(saveBar()!).getByRole('button', { name: 'Go to Apps' }));
+    expect(document.activeElement?.closest('#apps')).toBeTruthy();
+    chooseOption(actionOf('Zebra DataWedge'), 'Install');
+    expect(saveButton().disabled).toBe(false);
+    await save();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ restrictAppUseToAssigned: true, applications: [
+      { id: 1, action: 0, remove: false }, { id: 2, action: 1, remove: false },
+    ] });
+    cleanup();
+    open(puts[0].applications as ConfigApp[], { restrictAppUseToAssigned: true });
+    await loaded();
+    expect(selectValue(actionOf('Zebra DataWedge'))).toBe('1');
+    expect(screen.queryByText(/Assign at least one app/)).toBeNull();
+  });
+});
 
 describe('assigned apps: search, filter and sort', () => {
   it('previews changes and affected devices before sending them', async () => {
@@ -96,7 +445,8 @@ describe('assigned apps: search, filter and sort', () => {
     const modal = within(await screen.findByRole('dialog', { name: 'Review configuration changes' }));
     expect(modal.getByText(/2 devices use this configuration/)).toBeTruthy();
     expect(modal.getByRole('list', { name: 'Changed settings' }).textContent).toContain('Apps');
-    expect(modal.getByText(/Uninstall Chrome\?/)).toBeTruthy();
+    expect(modal.getByText(/Uninstall Chrome · 1.0 · com.android.chrome\?/).textContent).toContain('its data');
+    expect(modal.getByText(/Assigned devices visible to you · 2/)).toBeTruthy();
     expect(modal.getByRole('link', { name: /View affected devices/ }).getAttribute('href')).toBe('/devices?config=7');
     expect(puts).toHaveLength(0);
     fireEvent.click(modal.getByRole('button', { name: 'Keep editing' }));
@@ -186,7 +536,7 @@ describe('assigned apps: search, filter and sort', () => {
 
     const second = open(chrome, { managedAppPermissions: [rule] });
     await loaded();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Chrome' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove row · Chrome' }));
     await save();
     await waitFor(() => expect(second.puts).toHaveLength(1));
     expect(second.puts[0].managedAppPermissions).toEqual([]);
@@ -235,7 +585,7 @@ describe('assigned apps: search, filter and sort', () => {
     open();
     await loaded();
     const radios = within(filter()).getAllByRole('radio').map((r) => r.textContent);
-    expect(radios).toEqual(['All 10', 'Install 6', 'Do not install 2', 'Remove 2', 'Uninstall 0']);
+    expect(radios).toEqual(['All 10', 'Install 6', 'Do not install 2', 'Remove (legacy) 2', 'Uninstall 0']);
     pick(/^Remove/);
     expect(names()).toEqual(['Barcode Reader', 'Wallet']);
     expect(live().textContent).toBe('Showing 2 of 10 apps');
@@ -270,7 +620,7 @@ describe('assigned apps: search, filter and sort', () => {
     // Still there, with its new state; the counts follow the edit.
     expect(names()).toContain('Chrome');
     expect(selectValue(actionOf('Chrome'))).toBe('2');
-    expect(within(filter()).getAllByRole('radio').map((r) => r.textContent)).toEqual(['All 10', 'Install 5', 'Do not install 2', 'Remove 3', 'Uninstall 0']);
+    expect(within(filter()).getAllByRole('radio').map((r) => r.textContent)).toEqual(['All 10', 'Install 5', 'Do not install 2', 'Remove (legacy) 3', 'Uninstall 0']);
     expect(saveBar()?.textContent).toContain('1 unsaved change');
     // A new view files it by its new state.
     pick(/^Remove/);
@@ -298,10 +648,7 @@ describe('assigned apps: search, filter and sort', () => {
     open();
     await loaded();
     pick(/^Remove/);
-    fireEvent.click(screen.getByRole('button', { name: 'Add apps' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add apps' });
-    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /Agenda/ }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add 1' }));
+    await addAgenda();
     await waitFor(() => expect(names()).toEqual(['Agenda', 'Barcode Reader', 'Wallet']));
     pick(/^Install/);
     expect(names()).toContain('Agenda');
@@ -326,7 +673,7 @@ describe('assigned apps: search, filter and sort', () => {
     await loaded();
     pick(/^Install/);
     chooseOption(actionOf('Chrome'), { value: '0' });
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Maps' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove row · Maps' }));
     // A new view files Chrome under Do not install: Install no longer shows it.
     pick(/^Remove/);
     pick(/^Install/);
@@ -345,15 +692,12 @@ describe('assigned apps: search, filter and sort', () => {
     fireEvent.change(search(), { target: { value: 'barcode' } });
     expect(names()).toEqual(['Barcode Reader']);
     // Down to the threshold: no controls, every app in stored order.
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Barcode Reader' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove row · Barcode Reader' }));
     expect(screen.queryByRole('radiogroup', { name: 'On devices' })).toBeNull();
     expect(names()).toHaveLength(APP_CONTROLS_THRESHOLD);
     chooseOption(actionOf('Microsoft Teams'), { value: '2' });
     // Past it again: no search or filter left from before, and the filter sees the state changed meanwhile.
-    fireEvent.click(screen.getByRole('button', { name: 'Add apps' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add apps' });
-    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /Agenda/ }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add 1' }));
+    await addAgenda();
     await waitFor(() => expect(screen.queryByRole('radiogroup', { name: 'On devices' })).toBeTruthy());
     expect(search().value).toBe('');
     expect(within(filter()).getByRole('radio', { name: /^All/ }).getAttribute('aria-checked')).toBe('true');
@@ -449,6 +793,6 @@ describe('assigned apps table width', () => {
     expect(cells.map((c) => label(c).getAttribute('aria-hidden'))).toEqual(['true', 'true']);
     // The word beside the box says its state, or why it can't change, as its description.
     const box = within(cells[1]).getByRole('checkbox');
-    expect(document.getElementById(box.getAttribute('aria-describedby')!)!.textContent).toBe(box.matches(':disabled') ? 'Removed' : 'Shown');
+    expect(document.getElementById(box.getAttribute('aria-describedby')!)!.textContent).toBe(box.matches(':disabled') ? 'Outside kiosk' : 'Shown');
   });
 });

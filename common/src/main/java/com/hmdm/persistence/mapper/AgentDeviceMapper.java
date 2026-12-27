@@ -182,7 +182,8 @@ public interface AgentDeviceMapper {
             "          FROM agentCommand c " +
             "          WHERE c.deviceNumber = d.number AND c.type = 'config.apply' ORDER BY c.id DESC LIMIT 1), false) " +
             "AS lastApplyDeferred " +
-            "FROM devices d LEFT JOIN device_state s ON s.deviceNumber = d.number " +
-            "WHERE d.customerId = #{customerId} AND d.configurationId IS NOT NULL"})
+            "FROM devices d JOIN configurations cfg ON cfg.id = d.configurationId AND cfg.customerId = d.customerId " +
+            "LEFT JOIN device_state s ON s.deviceNumber = d.number " +
+            "WHERE d.customerId = #{customerId}"})
     List<DeviceSyncRow> listDevicesForSync(@Param("customerId") int customerId);
 }

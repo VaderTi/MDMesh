@@ -78,6 +78,7 @@ export interface Application {
     type?: string;
     system?: boolean;
     latestVersion?: number;
+    requestedPermissions?: string | null;
     runAfterInstall?: boolean;
     hasApkHash?: boolean;
     commonApplication?: boolean;
@@ -818,12 +819,13 @@ export interface ModalProps {
     footer?: ReactNode;
     size?: 'sm' | 'md' | 'lg' | 'full';
     initialFocus?: RefObject<HTMLElement | null>;
+    focusOnClose?: () => boolean;
     dismissOnBackdrop?: boolean;
     dirty?: boolean;
     role?: 'dialog' | 'alertdialog';
     className?: string;
 }
-export declare function Modal({ open, onClose, title, description, children, footer, size, initialFocus, dismissOnBackdrop, dirty, role, className, }: ModalProps): import("react").JSX.Element;
+export declare function Modal({ open, onClose, title, description, children, footer, size, initialFocus, focusOnClose, dismissOnBackdrop, dirty, role, className, }: ModalProps): import("react").JSX.Element;
 
 // ---- ui/PageHeader ----
 export interface PageHeaderProps {
@@ -841,6 +843,7 @@ export declare function PageHeader({ title, subtitle, actions, titleAdornment, b
 export interface Crumb {
     label: ReactNode;
     to?: string;
+    state?: unknown;
     mono?: boolean;
 }
 export declare function Breadcrumb({ items, className }: {

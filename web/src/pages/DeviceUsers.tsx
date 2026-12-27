@@ -10,6 +10,7 @@ import {
   Button, Callout, Card, CardHeader, Field, IconPencil, IconPlus, IconTrash, Input, Modal,
   RelativeTime, Segmented, Select, SkeletonRows, StatusPill, Table, type Column,
 } from '../ui';
+import { CompactActions, useCompactTable } from '../ui/CompactActions';
 import { hasAppReport } from '../data/androidUserApps';
 import { paths } from '../routes';
 import { UserApps, UserOperation, waitingForApps } from './DeviceUserApps';
@@ -130,6 +131,7 @@ export function DeviceUsers({ number, deviceName, configurationId, canEdit, hist
   number: string; deviceName?: string; configurationId?: number; canEdit: boolean; history: CommandHistoryItem[]; loaded: boolean; refresh: () => void; now: number;
 }) {
   const intl = useIntl();
+  const narrow = useCompactTable();
   const titleId = useId();
   const [params, setParams] = useSearchParams();
   const [change, setChange] = useState<Change>();
@@ -254,63 +256,89 @@ export function DeviceUsers({ number, deviceName, configurationId, canEdit, hist
           <UserTiming command={command} /></details>}
     </li>;
   };
-  const columns: Column<AndroidUser>[] = [
-    { key: 'name', header: intl.formatMessage({ id: 'device.users.name', defaultMessage: 'User' }),
-      className: 'v2-device-users__name', cell: (user) => {
-        const last = lastFor(user, false);
-        return <>
-          <bdi>{displayName(intl, user)}</bdi>
-          {user.type === 'owner' && user.alias ? <div className="v2-device-meta">
-            <FormattedMessage id="device.users.owner" defaultMessage="Owner" />
-          </div> : null}
-          {user.createdName && user.alias && user.alias !== user.createdName ? <div className="v2-device-meta">
-            <FormattedMessage id="device.users.original" defaultMessage="Created as {name}" values={{ name: <bdi>{user.createdName}</bdi> }} />
-          </div> : null}
-          {last && <UserOperation command={last} live />}
-        </>;
-      } },
+  const nameCell = (user: AndroidUser) => {
+    const last = lastFor(user, false);
+    return <>
+      <bdi>{displayName(intl, user)}</bdi>
+      {user.type === 'owner' && user.alias ? <div className="v2-device-meta">
+        <FormattedMessage id="device.users.owner" defaultMessage="Owner" />
+      </div> : null}
+      {user.createdName && user.alias && user.alias !== user.createdName ? <div className="v2-device-meta">
+        <FormattedMessage id="device.users.original" defaultMessage="Created as {name}" values={{ name: <bdi>{user.createdName}</bdi> }} />
+      </div> : null}
+      {last && <UserOperation command={last} live />}
+    </>;
+  };
+  const stateCell = ({ sessionState: state }: AndroidUser) =>
+    <StatusPill status={fresh && state === 'foreground' ? 'online' : 'offline'}
+      label={intl.formatMessage(fresh ? session[state] ?? session.unknown : session.unknown)} />;
+  const appsCell = (user: AndroidUser) => {
+    const last = lastFor(user, true);
+    return <div>
+      {hasAppReport(user) ? <>
+        <Link to={`${paths.device(number)}?tab=apps&user=${user.serialNumber}`}
+          aria-label={intl.formatMessage({ id: 'device.users.apps.buttonForUser',
+            defaultMessage: 'Apps ({count, number}) for {user}, serial {serial}' },
+            { count: user.appCount, user: displayName(intl, user), serial: String(user.serialNumber) })}>
+          <FormattedMessage id="device.users.apps.button" defaultMessage="Apps ({count, number})" values={{ count: user.appCount }} />
+        </Link>
+        <div className="v2-device-meta">
+          {!fresh || user.sessionState === 'stopped' || now - user.appsCollectedAt >= maxAge
+            ? <FormattedMessage id="device.users.apps.saved" defaultMessage="Saved {when}"
+              values={{ when: <RelativeTime value={user.appsCollectedAt} /> }} />
+            : <RelativeTime value={user.appsCollectedAt} />}
+        </div>
+      </> : <FormattedMessage id="device.users.apps.missing" defaultMessage="No report" />}
+      {last && <UserOperation command={last} waiting={waitingForApps(last, user.appsCollectedAt)} live />}
+    </div>;
+  };
+  const userActions = (user: AndroidUser) => {
+    const deleteBlocked = !manage || pending || !canDelete(user);
+    const deleteReason = reason ?? (!canDelete(user) ? intl.formatMessage({
+      id: 'device.users.safety', defaultMessage: 'Open this user on the device, return to Owner and sync the device.',
+    }) : undefined);
+    const rename = () => setChange({ kind: 'rename', user });
+    const remove = () => setChange({ kind: 'remove', user });
+    if (narrow) return <CompactActions target={`${displayName(intl, user)} · #${user.serialNumber}`} items={[
+      { key: 'rename', label: intl.formatMessage(actions.rename), icon: <IconPencil />, reason: !manage ? reason : undefined, onSelect: rename },
+      ...(user.type === 'secondary' ? [{
+        key: 'remove', label: intl.formatMessage(actions.remove), icon: <IconTrash />, disabled: deleteBlocked,
+        reason: deleteReason, danger: true, onSelect: remove,
+      }] : []),
+    ]} />;
+    return <div className="v2-device-users__actions">
+      <Button variant="ghost" size="sm" icon={<IconPencil />} disabled={!manage} disabledReason={!manage ? reason : undefined}
+        onClick={rename}>{intl.formatMessage(actions.rename)}</Button>
+      {user.type === 'secondary' && <Button variant="danger" size="sm" icon={<IconTrash />}
+        disabled={deleteBlocked} disabledReason={deleteReason} onClick={remove}>{intl.formatMessage(actions.remove)}</Button>}
+    </div>;
+  };
+  const nameHeader = intl.formatMessage({ id: 'device.users.name', defaultMessage: 'User' });
+  const lastActivity = intl.formatMessage({ id: 'device.users.lastActivity', defaultMessage: 'Last activity' });
+  const columns: Column<AndroidUser>[] = narrow ? [{
+    key: 'user', header: nameHeader, cell: (user) => <div className="v2-device-compact">
+      <div className="v2-device-compact__name">{nameCell(user)}</div>
+      <div className="v2-device-compact__line">
+        {stateCell(user)}
+        <span className="v2-device-meta">#{user.serialNumber} · {lastActivity} <RelativeTime value={user.lastActivityAt} /></span>
+      </div>
+      <div className="v2-device-compact__line">{appsCell(user)}{canEdit && userActions(user)}</div>
+    </div>,
+  }] : [
+    { key: 'name', header: nameHeader, className: 'v2-device-users__name', cell: nameCell },
     { key: 'serial', header: intl.formatMessage({ id: 'device.users.serial', defaultMessage: 'Serial' }),
       mono: true, cell: (user) => user.serialNumber },
     { key: 'session', header: intl.formatMessage({ id: 'device.users.session', defaultMessage: 'Session' }),
-      cell: ({ sessionState: state }) => <StatusPill status={fresh && state === 'foreground' ? 'online' : 'offline'}
-        label={intl.formatMessage(fresh ? session[state] ?? session.unknown : session.unknown)} /> },
-    { key: 'last', header: intl.formatMessage({ id: 'device.users.lastActivity', defaultMessage: 'Last activity' }),
+      cell: stateCell },
+    { key: 'last', header: lastActivity,
       cell: (user) => <RelativeTime value={user.lastActivityAt} /> },
     { key: 'apps', header: intl.formatMessage({ id: 'device.users.apps', defaultMessage: 'Non-system apps' }),
-      cell: (user) => {
-        const last = lastFor(user, true);
-        return <div>
-          {hasAppReport(user) ? <>
-            <Link to={`${paths.device(number)}?tab=apps&user=${user.serialNumber}`}
-              aria-label={intl.formatMessage({ id: 'device.users.apps.buttonForUser',
-                defaultMessage: 'Apps ({count, number}) for {user}, serial {serial}' },
-                { count: user.appCount, user: displayName(intl, user), serial: String(user.serialNumber) })}>
-              <FormattedMessage id="device.users.apps.button" defaultMessage="Apps ({count, number})" values={{ count: user.appCount }} />
-            </Link>
-            <div className="v2-device-meta">
-              {!fresh || user.sessionState === 'stopped' || now - user.appsCollectedAt >= maxAge
-                ? <FormattedMessage id="device.users.apps.saved" defaultMessage="Saved {when}"
-                  values={{ when: <RelativeTime value={user.appsCollectedAt} /> }} />
-                : <RelativeTime value={user.appsCollectedAt} />}
-            </div>
-          </> : <FormattedMessage id="device.users.apps.missing" defaultMessage="No report" />}
-          {last && <UserOperation command={last} waiting={waitingForApps(last, user.appsCollectedAt)} live />}
-        </div>;
-      } },
+      cell: appsCell },
   ];
-  if (canEdit) columns.push({
+  if (canEdit && !narrow) columns.push({
     key: 'actions', header: intl.formatMessage({ id: 'device.users.actions', defaultMessage: 'Actions' }),
     headerHidden: true, shrink: true, align: 'right',
-    cell: (user) => <div className="v2-device-users__actions">
-      <Button variant="ghost" size="sm" icon={<IconPencil />} disabled={!manage} disabledReason={!manage ? reason : undefined}
-        onClick={() => setChange({ kind: 'rename', user })}>{intl.formatMessage(actions.rename)}</Button>
-      {user.type === 'secondary' && <Button variant="danger" size="sm" icon={<IconTrash />}
-        disabled={!manage || pending || !canDelete(user)}
-        disabledReason={reason ?? (!canDelete(user) ? intl.formatMessage({
-          id: 'device.users.safety', defaultMessage: 'Open this user on the device, return to Owner and sync the device.',
-        }) : undefined)}
-        onClick={() => setChange({ kind: 'remove', user })}>{intl.formatMessage(actions.remove)}</Button>}
-    </div>,
+    cell: userActions,
   });
   return <>
     <Card padding="list" clip aria-labelledby={titleId}>
@@ -344,7 +372,7 @@ export function DeviceUsers({ number, deviceName, configurationId, canEdit, hist
           : <FormattedMessage id="device.users.deliveryOnCheckIn" defaultMessage="Commands will be sent the next time the device checks in." />
         }</span>}
       </div> : null}
-      {!!users.length && <Table aria-label={title} rows={users} rowKey={(user) => String(user.serialNumber)} columns={columns} />}
+      {!!users.length && <Table aria-label={title} rows={users} rowKey={(user) => String(user.serialNumber)} headless={narrow} columns={columns} />}
       {users.some((user) => !hasAppReport(user)) && <div className="v2-device-users__summary v2-device-meta">
         <FormattedMessage id="device.users.apps.missingHelp"
           defaultMessage="A missing app report can mean the agent needs an update, the user hasn’t unlocked yet or Android hasn’t granted access." />

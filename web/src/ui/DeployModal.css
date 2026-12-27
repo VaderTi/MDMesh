@@ -59,7 +59,7 @@
 .v2 .v2-deploy__num {
   font-family: var(--font-mono);
   font-weight: var(--weight-medium);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 /* A description wraps in full: it is how people tell devices apart here. */
 .v2 .v2-deploy__desc {
@@ -95,4 +95,19 @@
   line-height: var(--lh-meta);
   color: var(--secondary);
   font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .v2 .v2-deploy__row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    gap: var(--space-1) var(--space-2);
+    padding-block: var(--space-2);
+  }
+  .v2 .v2-deploy__desc {
+    grid-column: 3 / -1;
+    grid-row: 2;
+  }
+  .v2 .v2-deploy__desc:empty {
+    display: none;
+  }
 }

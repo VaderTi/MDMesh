@@ -1,4 +1,7 @@
 {
+  "api.error.appPermissionConflict": {
+    "defaultMessage": "Installed versions of the same package grant and deny the same permission. Choose one rule for all versions in the configuration."
+  },
   "api.error.commandInvalid": {
     "defaultMessage": "The command was incomplete, so it wasn’t queued. Reload the page and try again."
   },
@@ -90,6 +93,12 @@
   "apps.deploy.version": {
     "defaultMessage": "· version {name}"
   },
+  "apps.library.deployVersion": {
+    "defaultMessage": "Deploy {app}"
+  },
+  "apps.library.moreVersion": {
+    "defaultMessage": "More for {app}"
+  },
   "apps.library.remove.usedIn": {
     "defaultMessage": "Used in {names}: remove it there first",
     "description": "A disabled menu item in place of Remove from library; names are one or two configurations"
@@ -155,12 +164,21 @@
   "configEditor.apps.actionColumn": {
     "defaultMessage": "On devices"
   },
+  "configEditor.apps.blocked.permissions": {
+    "defaultMessage": "Resolve conflicting permission rules in Apps."
+  },
   "configEditor.apps.controlName": {
     "defaultMessage": "{column}, {app}",
     "description": "The name of a control in an app's row: its column header, then the app, e.g. \"On devices, Chrome\"."
   },
+  "configEditor.apps.goTo": {
+    "defaultMessage": "Go to Apps"
+  },
   "configEditor.apps.kioskColumn": {
     "defaultMessage": "Show in kiosk"
+  },
+  "configEditor.apps.resolvePermissions": {
+    "defaultMessage": "Choose one rule for each permission across all versions of a package."
   },
   "configEditor.enrollment.qrInvalid": {
     "defaultMessage": "Not one JSON object yet. Fix it to save."
@@ -189,6 +207,27 @@
   "configEditor.enrollment.qrUnusedWifi": {
     "defaultMessage": "{keys}: left out of the Enroll page's code. Wi-Fi comes from the setup Wi-Fi above and the Enroll page."
   },
+  "configEditor.group.delivery": {
+    "defaultMessage": "Command delivery"
+  },
+  "configEditor.group.installation": {
+    "defaultMessage": "App installation and launch"
+  },
+  "configEditor.group.location": {
+    "defaultMessage": "Location"
+  },
+  "configEditor.group.radios": {
+    "defaultMessage": "Networks and radios"
+  },
+  "configEditor.jump.apps": {
+    "defaultMessage": "Main app and apps shown in kiosk"
+  },
+  "configEditor.jump.interval": {
+    "defaultMessage": "Location reporting interval"
+  },
+  "configEditor.jump.kiosk": {
+    "defaultMessage": "Kiosk settings"
+  },
   "configEditor.kiosk.folded": {
     "defaultMessage": "Kiosk mode is off, so {count, plural, one {# kiosk setting doesn’t} other {# kiosk settings don’t}} apply"
   },
@@ -200,6 +239,18 @@
   },
   "configEditor.kiosk.turnOn": {
     "defaultMessage": "Turn on kiosk mode"
+  },
+  "configEditor.wifi.none": {
+    "defaultMessage": "No setup network in the QR code. Choose Wi-Fi on the device."
+  },
+  "configEditor.wifi.open": {
+    "defaultMessage": "The setup QR can include this open network. Any saved password is kept out of the code."
+  },
+  "configEditor.wifi.radio": {
+    "defaultMessage": "After enrollment, Network controls the Wi-Fi radio."
+  },
+  "configEditor.wifi.ready": {
+    "defaultMessage": "The setup QR can include this network and its password."
   },
   "configs.appPicker.blocked.noApp": {
     "defaultMessage": "Pick at least one app."
@@ -225,14 +276,59 @@
   "configuration.apps.conflict.title": {
     "defaultMessage": "Conflicting app actions"
   },
+  "configuration.apps.drop": {
+    "defaultMessage": "Remove row · {app}"
+  },
+  "configuration.apps.dropHelp": {
+    "defaultMessage": "Remove this row only. MDMesh keeps the installed app and its data."
+  },
+  "configuration.apps.dropNote": {
+    "defaultMessage": "The × removes a row from this list. MDMesh keeps the installed app and its data. Choose Uninstall to remove the package and its data from devices."
+  },
+  "configuration.apps.install": {
+    "defaultMessage": "Install"
+  },
+  "configuration.apps.installHelp": {
+    "defaultMessage": "Keeps this row. Installs or updates the app without clearing its data."
+  },
+  "configuration.apps.legacy": {
+    "defaultMessage": "Remove (legacy)"
+  },
+  "configuration.apps.legacyHelp": {
+    "defaultMessage": "Keeps this row. MDMesh keeps the app and data. A legacy launcher receives a removal request and may erase both."
+  },
+  "configuration.apps.outOfKiosk": {
+    "defaultMessage": "Outside kiosk"
+  },
+  "configuration.apps.permissionsFor": {
+    "defaultMessage": "Permissions · {app}"
+  },
+  "configuration.apps.permissionsNone": {
+    "defaultMessage": "This version requests no permissions that MDMesh can manage."
+  },
+  "configuration.apps.permissionsUnknown": {
+    "defaultMessage": "Permission details unavailable for this version."
+  },
+  "configuration.apps.selected": {
+    "defaultMessage": "Selected versions"
+  },
+  "configuration.apps.skip": {
+    "defaultMessage": "Do not install"
+  },
+  "configuration.apps.skipHelp": {
+    "defaultMessage": "Keeps this row, the installed app and its data. No new installation."
+  },
   "configuration.apps.uninstall": {
     "defaultMessage": "Uninstall"
   },
-  "configuration.apps.uninstall.confirm": {
-    "defaultMessage": "Uninstall {apps}? These apps and their data will be removed from every device using this configuration."
+  "configuration.apps.uninstall.confirmPolicy": {
+    "defaultMessage": "Uninstall {apps}? This removes the entire package and its data on devices that apply this policy, even if a different version is installed. It also removes future installations."
   },
-  "configuration.apps.uninstall.note": {
-    "defaultMessage": "“Uninstall” removes the app and its data from every device using this configuration, and removes it again if it is installed later."
+  "configuration.apps.uninstall.scope": {
+    "defaultMessage": "Assigned devices visible to you · {count}. The number with this package installed is unknown."
+  },
+  "configuration.apps.uninstallHelp": {
+    "defaultMessage": "Keeps this row. Removes the entire package and its data, even after reinstallation."
   },
   "configuration.editor.reach": {
     "defaultMessage": "Devices using this configuration with a live connection get the changes within seconds, the others at their next check-in, usually within 10 minutes."
@@ -240,32 +336,74 @@
   "configuration.editor.reachExcept": {
     "defaultMessage": "Devices using this configuration with a live connection get the changes within seconds, the others at their next check-in, usually within 10 minutes, except {count, plural, one {# device that has an agent} other {# devices that have agents}} too old for configuration sync."
   },
+  "configuration.list.appSummary": {
+    "defaultMessage": "all app counts and main apps"
+  },
+  "configuration.list.countUnavailable": {
+    "defaultMessage": "Unassigned device count unavailable"
+  },
+  "configuration.list.unassigned": {
+    "defaultMessage": "{count, plural, one {# device has no configuration} other {# devices have no configuration}} · {action, select, assign {Assign} other {View}}"
+  },
   "configuration.noDevices": {
     "defaultMessage": "No device uses this configuration yet."
   },
   "configuration.notSaved": {
     "defaultMessage": "This configuration is not saved yet."
   },
-  "configuration.review.devices": {
-    "defaultMessage": "{count, plural, one {# device uses} other {# devices use}} this configuration. Supported agents apply changes at their next check-in."
+  "configuration.review.appField": {
+    "defaultMessage": "{app} · {field}"
+  },
+  "configuration.review.appearance": {
+    "defaultMessage": "Kiosk appearance"
+  },
+  "configuration.review.background": {
+    "defaultMessage": "Background image"
+  },
+  "configuration.review.checking": {
+    "defaultMessage": "Checking assigned devices and configuration sync support"
+  },
+  "configuration.review.edit": {
+    "defaultMessage": "Edit"
+  },
+  "configuration.review.editField": {
+    "defaultMessage": "Edit {field}"
   },
   "configuration.review.fields": {
     "defaultMessage": "Changed settings"
   },
+  "configuration.review.inactiveRules": {
+    "defaultMessage": "Saving will remove the following inactive permission rules. These apps were not set to Install."
+  },
   "configuration.review.kiosk": {
     "defaultMessage": "Turning off kiosk lifts it on devices that entered kiosk through this configuration."
+  },
+  "configuration.review.mainCleared": {
+    "defaultMessage": "{app} will no longer be the main app. No replacement is selected."
   },
   "configuration.review.noDevices": {
     "defaultMessage": "No devices currently use this configuration."
   },
-  "configuration.review.permissions": {
-    "defaultMessage": "App permissions"
+  "configuration.review.packageRule": {
+    "defaultMessage": "Package rule after saving · {state}"
+  },
+  "configuration.review.private": {
+    "defaultMessage": "Value changed"
+  },
+  "configuration.review.ruleRemoved": {
+    "defaultMessage": "Rule removed"
+  },
+  "configuration.review.scope": {
+    "defaultMessage": "Among devices you can see, {count, plural, one {# device uses} other {# devices use}} this configuration. Configuration sync · {supported} supported, {unsupported} unsupported. Wiped devices excluded. Support for individual settings can vary."
   },
   "configuration.review.title": {
     "defaultMessage": "Review configuration changes"
   },
   "configuration.review.unknownDevices": {
     "defaultMessage": "The device count is unavailable. Devices with a supported agent can apply changes at their next check-in."
+  },
+  "configuration.review.unlisted": {
+    "defaultMessage": "Not listed"
   },
   "configuration.review.viewDevices": {
     "defaultMessage": "View affected devices (opens in a new tab)"
@@ -333,11 +471,38 @@
   "device.actions.destructive": {
     "defaultMessage": "Destructive actions"
   },
+  "device.activity.allResults": {
+    "defaultMessage": "All results"
+  },
   "device.activity.commandId": {
     "defaultMessage": "Command ID"
   },
-  "device.activity.noMatchingCommandId": {
-    "defaultMessage": "No command ID in the current history matches."
+  "device.activity.commandLimit": {
+    "defaultMessage": "Search covers up to 200 recent commands"
+  },
+  "device.activity.commandResult": {
+    "defaultMessage": "Command result"
+  },
+  "device.activity.commands": {
+    "defaultMessage": "Commands"
+  },
+  "device.activity.diagnostics": {
+    "defaultMessage": "Diagnostics · Phone code required"
+  },
+  "device.activity.eventLimit": {
+    "defaultMessage": "Up to 200 recent events"
+  },
+  "device.activity.events": {
+    "defaultMessage": "Events"
+  },
+  "device.activity.history": {
+    "defaultMessage": "Activity history"
+  },
+  "device.activity.missingEvent": {
+    "defaultMessage": "This event is outside the latest 200 events or is no longer available."
+  },
+  "device.activity.noMatchingCommands": {
+    "defaultMessage": "No matching command in the latest 200. Clear the filters to see all loaded commands."
   },
   "device.activity.searchCommandId": {
     "defaultMessage": "Search command ID"
@@ -608,8 +773,14 @@
   "device.locationPolicy.apply": {
     "defaultMessage": "Apply"
   },
+  "device.locationPolicy.config": {
+    "defaultMessage": "Configuration"
+  },
   "device.locationPolicy.confirmTracking": {
     "defaultMessage": "This will allow MDMesh to collect location. Apply this reporting policy?"
+  },
+  "device.locationPolicy.discard": {
+    "defaultMessage": "Discard changes"
   },
   "device.locationPolicy.doNotTrackEffective": {
     "defaultMessage": "Do not track is effective. The server discards location reports from older agents."
@@ -623,8 +794,8 @@
   "device.locationPolicy.historyStopped": {
     "defaultMessage": "Location reporting is effectively off for this device. Existing points may have been reported before this policy took effect."
   },
-  "device.locationPolicy.inherit": {
-    "defaultMessage": "Use profile"
+  "device.locationPolicy.interval": {
+    "defaultMessage": "Reporting interval"
   },
   "device.locationPolicy.intervalMinutes": {
     "defaultMessage": "{count, plural, one {# minute} other {# minutes}}"
@@ -638,17 +809,29 @@
   "device.locationPolicy.loading": {
     "defaultMessage": "Loading location policy"
   },
+  "device.locationPolicy.noFix": {
+    "defaultMessage": "The first point will appear when the device reports a location."
+  },
   "device.locationPolicy.off": {
     "defaultMessage": "Off"
   },
   "device.locationPolicy.on": {
     "defaultMessage": "On"
   },
+  "device.locationPolicy.open": {
+    "defaultMessage": "View reporting settings"
+  },
+  "device.locationPolicy.override": {
+    "defaultMessage": "Device override"
+  },
   "device.locationPolicy.passive": {
     "defaultMessage": "Last known (passive)"
   },
+  "device.locationPolicy.preview": {
+    "defaultMessage": "After applying · Services {services} · Reporting {reporting} · Interval {interval}"
+  },
   "device.locationPolicy.profile": {
-    "defaultMessage": "Profile: services {services}; reporting {reporting}."
+    "defaultMessage": "Configuration · Services {services} · Reporting {reporting}"
   },
   "device.locationPolicy.refresh": {
     "defaultMessage": "Refresh actual state"
@@ -656,17 +839,26 @@
   "device.locationPolicy.reporting": {
     "defaultMessage": "Location reporting"
   },
-  "device.locationPolicy.reset": {
-    "defaultMessage": "Reset"
-  },
   "device.locationPolicy.saved": {
     "defaultMessage": "Location policy saved"
   },
   "device.locationPolicy.services": {
     "defaultMessage": "Location services"
   },
+  "device.locationPolicy.stale": {
+    "defaultMessage": "Could not refresh the location policy. Settings may be out of date."
+  },
   "device.locationPolicy.title": {
     "defaultMessage": "Location"
+  },
+  "device.locationPolicy.unavailable": {
+    "defaultMessage": "Location policy unavailable"
+  },
+  "device.locationPolicy.unsaved": {
+    "defaultMessage": "Showing saved settings. You have unapplied changes in Control."
+  },
+  "device.locationPolicy.useConfiguration": {
+    "defaultMessage": "Use configuration"
   },
   "device.locationPolicy.user": {
     "defaultMessage": "User controlled"
@@ -1037,6 +1229,18 @@
   "device.presence.syncUnchecked": {
     "defaultMessage": "configuration sync could not be checked"
   },
+  "device.rail.lastFix": {
+    "defaultMessage": "Last fix"
+  },
+  "device.refresh.failed": {
+    "defaultMessage": "Could not load this section. Retrying automatically."
+  },
+  "device.refresh.retry": {
+    "defaultMessage": "Retry"
+  },
+  "device.refresh.stale": {
+    "defaultMessage": "Data may be out of date. Last loaded {time} ({age})."
+  },
   "device.retryApply.appAccessUnsupported": {
     "defaultMessage": "The device agent cannot suspend apps outside the allowlist. Sending the configuration again changes nothing; update the agent."
   },
@@ -1082,6 +1286,12 @@
   },
   "device.sync.stage.waiting": {
     "defaultMessage": "Waiting"
+  },
+  "device.tabs.all": {
+    "defaultMessage": "All sections · {hidden} hidden"
+  },
+  "device.tabs.current": {
+    "defaultMessage": "{label} · Current section"
   },
   "device.telemetry.lastObservedWifi": {
     "defaultMessage": "Last observed Wi-Fi"
@@ -1711,6 +1921,9 @@
   "devices.activity.userSwitched": {
     "defaultMessage": "switched Android users"
   },
+  "devices.bulk.action": {
+    "defaultMessage": "{action} {count, plural, one {# device} other {# devices}}"
+  },
   "devices.bulk.blocked.configuration": {
     "defaultMessage": "Pick a configuration."
   },
@@ -1726,8 +1939,47 @@
   "devices.bulk.blocked.param": {
     "defaultMessage": "Fill in {field}."
   },
+  "devices.bulk.changed": {
+    "defaultMessage": "Device selection changed"
+  },
+  "devices.bulk.checkFailed": {
+    "defaultMessage": "Couldn’t verify the selected devices. Try again."
+  },
+  "devices.bulk.checked": {
+    "defaultMessage": "Last check · {missing, number} unavailable or outside this list."
+  },
+  "devices.bulk.checking": {
+    "defaultMessage": "Checking devices"
+  },
+  "devices.bulk.close": {
+    "defaultMessage": "Close"
+  },
+  "devices.bulk.customKiosk": {
+    "defaultMessage": "Custom kiosk"
+  },
+  "devices.bulk.dismiss": {
+    "defaultMessage": "Dismiss summary"
+  },
+  "devices.bulk.exitKiosk": {
+    "defaultMessage": "Exit kiosk on {count, plural, one {# device} other {# devices}}"
+  },
+  "devices.bulk.installAction": {
+    "defaultMessage": "Install {app}"
+  },
+  "devices.bulk.installOn": {
+    "defaultMessage": "Install on {count, plural, one {# device} other {# devices}}"
+  },
+  "devices.bulk.notSent": {
+    "defaultMessage": "Not sent"
+  },
   "devices.bulk.nothingQueued": {
     "defaultMessage": "{action}: nothing queued"
+  },
+  "devices.bulk.offPage": {
+    "defaultMessage": "Other page"
+  },
+  "devices.bulk.offPageCount": {
+    "defaultMessage": "{count, plural, one {# device is on another page.} other {# devices are on other pages.}}"
   },
   "devices.bulk.partlySent": {
     "defaultMessage": "Queued for {queued, plural, one {# device} other {# devices}}{skipped, plural, =0 {} other { (# skipped)}}; not sent to {rest, plural, one {# device} other {# devices}}: {reason}",
@@ -1737,8 +1989,47 @@
     "defaultMessage": "Queued for {queued, plural, one {# device} other {# devices}}{skipped, plural, =0 {} other { (# skipped)}}; unconfirmed for {unconfirmed, plural, one {# device} other {# devices}}, which may have it already{rest, plural, =0 {} one {; not sent to # device} other {; not sent to # devices}}: {reason}",
     "description": "A send to several devices whose answer was lost part-way: queued, skipped by the server, sent but not confirmed (the server may have queued it), and not sent; reason is the lost answer"
   },
+  "devices.bulk.profile": {
+    "defaultMessage": "Profile “{profile}”"
+  },
+  "devices.bulk.queueOnly": {
+    "defaultMessage": "Queued commands still need an agent report. Check Activity on each device for the outcome."
+  },
+  "devices.bulk.queued": {
+    "defaultMessage": "Queued"
+  },
+  "devices.bulk.receipt": {
+    "defaultMessage": "Command queue summary"
+  },
+  "devices.bulk.refused": {
+    "defaultMessage": "Couldn’t queue the command: {reason}"
+  },
   "devices.bulk.returnKiosk": {
     "defaultMessage": "Return to configured kiosk"
+  },
+  "devices.bulk.reviewAgain": {
+    "defaultMessage": "Close this dialog and check the selected devices before running the action."
+  },
+  "devices.bulk.selectRemaining": {
+    "defaultMessage": "Select skipped and unsent"
+  },
+  "devices.bulk.selectSkipped": {
+    "defaultMessage": "Select skipped"
+  },
+  "devices.bulk.skipped": {
+    "defaultMessage": "Skipped"
+  },
+  "devices.bulk.summary": {
+    "defaultMessage": "{action} · {queued, number} queued · {skipped, number} skipped{notSent, plural, =0 {} other { · # not sent}}{unconfirmed, plural, =0 {} other { · # unconfirmed}}"
+  },
+  "devices.bulk.targets": {
+    "defaultMessage": "Target devices"
+  },
+  "devices.bulk.unconfirmed": {
+    "defaultMessage": "Unconfirmed"
+  },
+  "devices.bulk.verifyBeforeRetry": {
+    "defaultMessage": "Unconfirmed commands may already be queued. Check before sending again."
   },
   "devices.check.failed": {
     "defaultMessage": "Couldn’t check which need attention"
@@ -1794,8 +2085,29 @@
   "devices.event.userSwitched": {
     "defaultMessage": "Android user switched"
   },
+  "devices.filter.allSync": {
+    "defaultMessage": "All sync states"
+  },
+  "devices.filter.android": {
+    "defaultMessage": "Android {version}"
+  },
   "devices.filter.atLeast": {
     "defaultMessage": "{name}, at least {count}"
+  },
+  "devices.filter.configuration": {
+    "defaultMessage": "Configuration · {name}"
+  },
+  "devices.filter.deferred": {
+    "defaultMessage": "Deferred settings"
+  },
+  "devices.filter.duplicates": {
+    "defaultMessage": "Only duplicates"
+  },
+  "devices.filter.inSync": {
+    "defaultMessage": "In sync"
+  },
+  "devices.filter.neverSeen": {
+    "defaultMessage": "Not reported"
   },
   "devices.filter.notKnown": {
     "defaultMessage": "{name}, not known"
@@ -1803,8 +2115,44 @@
   "devices.filter.on": {
     "defaultMessage": "{count} on"
   },
+  "devices.filter.outOfSync": {
+    "defaultMessage": "Out of sync"
+  },
+  "devices.filter.remove": {
+    "defaultMessage": "Remove"
+  },
+  "devices.filter.search": {
+    "defaultMessage": "Search “{value}”"
+  },
   "devices.filter.sortedBy": {
     "defaultMessage": "sorted by {sort}"
+  },
+  "devices.filter.sync": {
+    "defaultMessage": "Configuration sync"
+  },
+  "devices.filter.unsupported": {
+    "defaultMessage": "Agent too old"
+  },
+  "devices.filter.users": {
+    "defaultMessage": "Users · {min}–{max}"
+  },
+  "devices.fleet.atLeast": {
+    "defaultMessage": "Fleet total · {total, number}+"
+  },
+  "devices.fleet.total": {
+    "defaultMessage": "Fleet total · {total, number}"
+  },
+  "devices.move.noTargets": {
+    "defaultMessage": "No destination configurations are available to your account."
+  },
+  "devices.move.requiresAccess": {
+    "defaultMessage": "Moving devices requires permission to edit devices and access to Configurations to check for app removals."
+  },
+  "devices.noneAccessible": {
+    "defaultMessage": "No accessible devices"
+  },
+  "devices.refresh.stale": {
+    "defaultMessage": "Showing the last successful result."
   },
   "devices.sort.otherColumn": {
     "defaultMessage": "Another column"
@@ -1820,6 +2168,15 @@
   },
   "devices.subtitle.offline": {
     "defaultMessage": "{offline} of {active} offline."
+  },
+  "devices.subtitle.online": {
+    "defaultMessage": "{online} of {active} online."
+  },
+  "devices.subtitle.updated": {
+    "defaultMessage": "Updated {time}"
+  },
+  "devices.unassigned.unavailable": {
+    "defaultMessage": "The server could not confirm the Unassigned filter. Remove it to see the full device list."
   },
   "devices.users.count": {
     "defaultMessage": "Users"
@@ -1906,6 +2263,9 @@
   "kiosk.custom.blocked.pin": {
     "defaultMessage": "Fix the exit PIN."
   },
+  "overview.accessible": {
+    "defaultMessage": "{count, plural, one {accessible device} other {accessible devices}}"
+  },
   "overview.attention.allOnline": {
     "defaultMessage": "Every device is online."
   },
@@ -1936,6 +2296,15 @@
   "overview.attention.partly": {
     "defaultMessage": "Not all online devices were checked"
   },
+  "overview.attention.sample": {
+    "defaultMessage": "Partial fleet coverage"
+  },
+  "overview.attention.sampleNone": {
+    "defaultMessage": "No issues found on the online devices checked."
+  },
+  "overview.attention.scope": {
+    "defaultMessage": "{count, plural, one {Among # online device} other {Among # online devices}}{limited, select, yes { in the loaded sample} other {}} · {time}"
+  },
   "overview.attention.show": {
     "defaultMessage": "Show"
   },
@@ -1944,6 +2313,24 @@
   },
   "overview.byConfiguration.checking": {
     "defaultMessage": "Checking sync"
+  },
+  "overview.feed.coverage": {
+    "defaultMessage": "{ok} of {total} recently seen devices checked · up to {kept} events before filtering · showing {shown} · {time}"
+  },
+  "overview.feed.failed": {
+    "defaultMessage": "Couldn’t load recent activity"
+  },
+  "overview.feed.missing": {
+    "defaultMessage": "{count, plural, one {Events unavailable for # device.} other {Events unavailable for # devices.}}"
+  },
+  "overview.feed.number": {
+    "defaultMessage": "Full device number for {device}"
+  },
+  "overview.feed.partialEmpty": {
+    "defaultMessage": "No matches in the available events"
+  },
+  "overview.feed.retry": {
+    "defaultMessage": "Retry missing activity"
   },
   "overview.fresh.check": {
     "defaultMessage": "Configuration check",
@@ -2013,8 +2400,20 @@
     "defaultMessage": "Updated",
     "description": "Freshness card row label"
   },
+  "overview.partialFleet": {
+    "defaultMessage": "Showing status for {loaded, number} of {total, number} devices. Updated {time}."
+  },
+  "overview.presence.scope": {
+    "defaultMessage": "Needs attention only counts online devices. Status checked {time}."
+  },
+  "overview.retryCheck": {
+    "defaultMessage": "Retry sync check"
+  },
   "overview.rollout.stalled": {
     "defaultMessage": "Stalled: newer than the server ({server})"
+  },
+  "overview.rollout.version": {
+    "defaultMessage": "Agent {version} rollout"
   },
   "overview.subtitle.offlineCheckFailed": {
     "defaultMessage": "{count, plural, one {# device is} other {# devices are}} offline. Configuration sync could not be checked."
@@ -2028,8 +2427,47 @@
   "overview.sync.all": {
     "defaultMessage": "All in sync"
   },
+  "overview.sync.deferred": {
+    "defaultMessage": "including {count} with deferred settings"
+  },
   "overview.sync.fromLast": {
     "defaultMessage": "From the last check"
+  },
+  "overview.sync.scope": {
+    "defaultMessage": "Assigned devices, including offline · {time}"
+  },
+  "roles.group.apps": {
+    "defaultMessage": "Applications"
+  },
+  "roles.group.configs": {
+    "defaultMessage": "Configurations"
+  },
+  "roles.group.devices": {
+    "defaultMessage": "Devices"
+  },
+  "roles.group.files": {
+    "defaultMessage": "Files"
+  },
+  "roles.group.other": {
+    "defaultMessage": "Other permissions"
+  },
+  "roles.group.settings": {
+    "defaultMessage": "Administration"
+  },
+  "roles.permissions.added": {
+    "defaultMessage": "Will add {permissions}"
+  },
+  "roles.permissions.empty": {
+    "defaultMessage": "No permissions match these filters."
+  },
+  "roles.permissions.removed": {
+    "defaultMessage": "Will remove {permissions}"
+  },
+  "roles.permissions.reset": {
+    "defaultMessage": "Reset filters"
+  },
+  "roles.permissions.selected": {
+    "defaultMessage": "Selected only"
   },
   "rollout.stalled": {
     "defaultMessage": "This rollout is stalled: agent {version} is newer than the server ({server}), so the updater won’t give it to devices. {finishing, select, true {Finish} other {Cancel}} the rollout, or update the server to {version}."
@@ -2176,6 +2614,12 @@
   "ui.fileDrop.cancel": {
     "defaultMessage": "Cancel"
   },
+  "ui.row.actions": {
+    "defaultMessage": "Actions"
+  },
+  "ui.row.actionsFor": {
+    "defaultMessage": "Actions for {target}"
+  },
   "updates.card.rollbackFailed": {
     "defaultMessage": "Roll back failed"
   },
@@ -2303,23 +2747,38 @@
   "wireguard.configText": {
     "defaultMessage": "WireGuard configuration"
   },
+  "wireguard.confirmApply": {
+    "defaultMessage": "Each device will receive the saved profile and start its tunnel. Network routes may change."
+  },
   "wireguard.confirmDelete": {
     "defaultMessage": "Delete profile “{name}”?"
   },
   "wireguard.confirmExport": {
     "defaultMessage": "Export the configuration with its private key? This action is recorded in the audit log."
   },
+  "wireguard.confirmLock": {
+    "defaultMessage": "Users will be unable to stop the selected tunnels until you unlock them."
+  },
   "wireguard.confirmRemove": {
-    "defaultMessage": "Remove the selected tunnel profiles from their devices?"
+    "defaultMessage": "The selected tunnels will stop and their profiles will be removed from these devices."
   },
   "wireguard.confirmReveal": {
     "defaultMessage": "Reveal the configuration and its private key? This action is recorded in the audit log."
   },
+  "wireguard.confirmStart": {
+    "defaultMessage": "The selected tunnels will start. Network routes may change and interrupt active sessions."
+  },
+  "wireguard.confirmStop": {
+    "defaultMessage": "The selected tunnels will stop. Devices may lose access to services that require the VPN."
+  },
   "wireguard.confirmUnlock": {
-    "defaultMessage": "Allow the selected tunnels to be stopped?"
+    "defaultMessage": "Users will be able to stop the selected tunnels. Unlocking leaves the tunnels running."
   },
   "wireguard.conflict": {
     "defaultMessage": "Stop the other active tunnel or explicitly unlock it before applying this profile."
+  },
+  "wireguard.connectionDetails": {
+    "defaultMessage": "Connection details"
   },
   "wireguard.copyMikroTikCommand": {
     "defaultMessage": "Copy MikroTik command"
@@ -2713,6 +3172,12 @@
   },
   "wireguard.reveal": {
     "defaultMessage": "Reveal configuration"
+  },
+  "wireguard.reviewAction": {
+    "defaultMessage": "{action} · {count, plural, one {# device} other {# devices}}"
+  },
+  "wireguard.reviewChanged": {
+    "defaultMessage": "The tunnel list changed or is unavailable. Clear the selection and check the devices again."
   },
   "wireguard.rollbackHelp": {
     "defaultMessage": "Time for the device to check in after activation before it restores its previous state."

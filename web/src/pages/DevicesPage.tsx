@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { FormattedMessage, defineMessages, useIntl, type NoMessageValues } from 'react-intl';
-import { listConfigurations, type ConfigurationSummary } from '../api/configurations';
-import type { DeviceView } from '../api/devices';
-import { LOAD_DEVICES_FAILED, useDevices, type AndroidUserRange } from '../data/useDevices';
-import { useNow } from '../data/useNow';
+import { listConfigurationNames, listConfigurations, type ConfigurationSummary } from '../api/configurations';
+import type { DeviceView, SyncFilter } from '../api/devices';
+import {
+  LOAD_DEVICES_FAILED, UNASSIGNED_UNAVAILABLE, sameDeviceScope, useDeviceRefresh, useDevices, type DeviceFilters,
+} from '../data/useDevices';
+import { useDeviceListReturn } from '../data/deviceListReturn';
 import { field, readStorage, useSavedView } from '../data/useSavedView';
-import { CORE_ACTION_ACCESS } from '../ext/core/access';
+import { CORE_ACTION_ACCESS, CORE_PAGE_ACCESS } from '../ext/core/access';
+import { useDeviceTotal } from '../ext/core/DeviceCountBadge';
 import { withCoreDevicesParts } from '../ext/core/lists';
 import { ORDER } from '../ext/core/order';
 import {
@@ -17,7 +20,7 @@ import {
   useRowMenu,
   type PlacedColumn,
 } from '../ext/hosts/lists';
-import { usePermission } from '../ext/permissions';
+import { useCurrentUser, usePermission } from '../ext/permissions';
 import { DASH, orDash } from '../ui/format';
 import { paths } from '../routes';
 import {
@@ -42,6 +45,7 @@ import {
   EmptyState,
   IconButton,
   IconCards,
+  IconCrossSmall,
   IconDevices,
   IconPlus,
   IconSync,
@@ -69,6 +73,8 @@ import {
   shiftSpace,
 } from '../ui';
 import { ChangeConfigurationModal, DeleteDevicesModal, RunActionModal } from '../ui/BulkModals';
+import { BulkQueueSummary, type BulkReceipt } from '../ui/BulkQueueSummary';
+import { revealAndFocus } from '../ui/scrollToProblem';
 import { ISSUE_ORDER, ISSUE_REASON, checkedCount, countFleet, issueKind, type IssueKind, type Presence } from '../data/fleetHealth';
 import { useSyncNow } from '../data/useSyncNow';
 import { useFleetSync } from '../data/useFleetSync';
@@ -112,6 +118,15 @@ const SORT_LABEL: Record<SortKey, string> = {
 };
 /** The Sort picker's value for a sort it doesn't list (a reversed column, an extension column). */
 const CURRENT_SORT = '';
+const SYNC_FILTERS = defineMessages({
+  IN_SYNC: { id: 'devices.filter.inSync', defaultMessage: 'In sync' },
+  OUT_OF_SYNC: { id: 'devices.filter.outOfSync', defaultMessage: 'Out of sync' },
+  UNSUPPORTED: { id: 'devices.filter.unsupported', defaultMessage: 'Agent too old' },
+  NEVER_SEEN: { id: 'devices.filter.neverSeen', defaultMessage: 'Not reported' },
+  DEFERRED: { id: 'devices.filter.deferred', defaultMessage: 'Deferred settings' },
+});
+const syncFilterOf = (value: string | null) =>
+  value && Object.prototype.hasOwnProperty.call(SYNC_FILTERS, value) ? value as SyncFilter : undefined;
 const messages = defineMessages<{
   reversed: { sort: string };
   otherColumn: NoMessageValues;
@@ -177,10 +192,15 @@ export function DevicesPage() {
   const intl = useIntl();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const { devices, total, configurations, loading, error, known, query: serverQuery, reload } = useDevices();
+  const { origin, memory, location } = useDeviceListReturn();
+  const restore = useRef(origin);
+  const sidebarTotal = useDeviceTotal();
   // Sync now and Enroll write to devices (ext/core/access.ts); the row and bulk actions say so themselves
   // (ext/core/lists.tsx). A role without edit_devices gets the list to read.
   const canEdit = usePermission(CORE_ACTION_ACCESS.editDevices);
+  const canRollOut = usePermission(CORE_ACTION_ACCESS.rollout);
+  const canSeeConfigs = usePermission(CORE_PAGE_ACCESS.configurations);
+  const allDevices = useCurrentUser()?.allDevices;
   const extensionColumns = useListColumns('devices');
   const bulkActions = useBulkActions();
 
@@ -206,7 +226,7 @@ export function DevicesPage() {
   };
 
   // ---- filters ----
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(origin?.q ?? '');
   // ?status=online|attention|offline|wiped; the Overview legend (and its wiped count) links here with it.
   const urlStatus = params.get('status');
   const status: StatusFilter =
@@ -223,19 +243,34 @@ export function DevicesPage() {
       },
       { replace: true },
     );
-  const [issue, setIssue] = useState<IssueKind | null>(null);
-  const [type, setType] = useState<'all' | DeviceKind>('all');
-  const [android, setAndroid] = useState('all');
-  const [minimum, setMinimum] = useState('');
-  const [maximum, setMaximum] = useState('');
+  const [issue, setIssue] = useState<IssueKind | null>(origin?.issue ?? null);
+  const [type, setType] = useState<'all' | DeviceKind>(origin?.type ?? 'all');
+  const [android, setAndroid] = useState(origin?.android ?? 'all');
+  const [minimum, setMinimum] = useState(origin?.minimum ?? '');
+  const [maximum, setMaximum] = useState(origin?.maximum ?? '');
   const minAndroidUsers = minimum === '' ? undefined : Number(minimum);
   const maxAndroidUsers = maximum === '' ? undefined : Number(maximum);
   const userFilter = minimum !== '' || maximum !== '';
   const validRange = [minimum, maximum].every((v) => !v || (/^\d+$/.test(v) && Number(v) <= 256)) &&
     (minAndroidUsers ?? 0) <= (maxAndroidUsers ?? 256);
-  const [dupOnly, setDupOnly] = useState(false);
+  const [dupOnly, setDupOnly] = useState(origin?.dupOnly ?? false);
+  const syncFilter = syncFilterOf(params.get('sync'));
+  const setSyncFilter = (v?: SyncFilter) => setParams((p) => {
+    const next = new URLSearchParams(p);
+    if (v) next.set('sync', v);
+    else next.delete('sync');
+    return next;
+  }, { replace: true });
   // ?config=<id> or ?config=none (Unassigned); the Configurations page links here with it.
   const configFilter = params.get('config') ?? 'all';
+  // The chosen configuration may have no device among the first 1000 of the whole fleet.
+  const configurationId = /^[1-9]\d*$/.test(configFilter) && Number(configFilter) <= 2147483647 ? Number(configFilter) : undefined;
+  const range = useMemo<DeviceFilters>(() => ({
+    minAndroidUsers, maxAndroidUsers, sync: syncFilter, configurationId,
+    unassignedOnly: configFilter === 'none' ? true : undefined,
+  }), [minAndroidUsers, maxAndroidUsers, syncFilter, configurationId, configFilter]);
+  const { devices, total, fleetTotal, loadedAt, configurations, loading, error, known, query: serverQuery, reload }
+    = useDevices(q.trim(), 1000, range);
   const setConfigFilter = (v: string) =>
     setParams(
       (p) => {
@@ -257,10 +292,12 @@ export function DevicesPage() {
   const setSort = (s: Sort) => saveLook({ sort: s.key === DEFAULT_SORT.key && s.dir === DEFAULT_SORT.dir ? null : s });
 
   const pageSize = view === 'cards' ? CARDS_PAGE_SIZE : look.pageSize;
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(origin?.page ?? 1);
 
   // ---- selection + dialogs ----
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [receipt, setReceipt] = useState<BulkReceipt & { opening: number }>();
+  const receiptHeading = useRef<HTMLElement>(null);
   const [dialog, setDialog] = useState<
     | { kind: 'run'; ids: number[]; devices: DeviceView[] }
     | { kind: 'move' | 'delete'; ids: number[]; label?: string; fromSelection: boolean }
@@ -268,39 +305,53 @@ export function DevicesPage() {
   >(null);
   const [allConfigs, setAllConfigs] = useState<ConfigurationSummary[] | null>(null);
   const [allConfigsError, setAllConfigsError] = useState<string | null>(null);
+  // A move must first read the destination's app rules so it can warn about uninstalls. Names alone aren't enough.
+  const moveError = !canEdit || !canSeeConfigs
+    ? intl.formatMessage({
+        id: 'devices.move.requiresAccess',
+        defaultMessage: 'Moving devices requires permission to edit devices and access to Configurations to check for app removals.',
+      })
+    : allConfigsError ?? (allConfigs?.length === 0 ? intl.formatMessage({
+        id: 'devices.move.noTargets', defaultMessage: 'No destination configurations are available to your account.',
+      }) : null);
 
   useEffect(() => {
-    listConfigurations()
-      .then((l) => setAllConfigs([...l].sort((a, b) => compareText(a.name, b.name))))
+    let active = true;
+    setAllConfigs(null);
+    setAllConfigsError(null);
+    (canSeeConfigs ? listConfigurations() : listConfigurationNames())
+      .then((l) => {
+        if (active) setAllConfigs([...(l ?? [])].sort((a, b) => compareText(a.name, b.name)));
+      })
       .catch((e) => {
+        if (!active) return;
         const detail = errText(e);
         setAllConfigsError(`Could not load the configurations${detail ? `: ${asSentence(detail)}` : '.'} Reload the page to try again.`);
       });
-  }, []);
-
-  // Online / offline decays as devices go quiet.
-  const now = useNow(30_000);
+    return () => { active = false; };
+  }, [canSeeConfigs]);
 
   // Server-side search (debounced): the list is one request of up to 1000, so the query goes to the API too. Until
   // that answer arrives the loaded list is filtered here; after it, the server's matches are shown as they are (it
   // also matches serial, model, IMEI, group names and other fields this page does not hold).
   // useDevices applies only the latest request's answer and reports which search it answers (serverQuery).
-  const firstSearch = useRef(true);
-  const requested = useRef<{ value: string; range: AndroidUserRange }>({ value: '', range: {} });
+  const requested = useRef<{ value: string; range: DeviceFilters }>({ value: q.trim(), range });
   useEffect(() => {
-    if (firstSearch.current) {
-      firstSearch.current = false;
-      return;
-    }
     if (!validRange) return;
     const value = q.trim();
-    const range = { minAndroidUsers, maxAndroidUsers };
+    if (!sameDeviceScope(requested.current.range, range)) {
+      requested.current = { value, range };
+      void reload(value, range);
+      return;
+    }
+    if (requested.current.value === value && requested.current.range.minAndroidUsers === range.minAndroidUsers &&
+      requested.current.range.maxAndroidUsers === range.maxAndroidUsers) return;
     const t = setTimeout(() => {
       requested.current = { value, range };
       void reload(value, range);
     }, 300);
     return () => clearTimeout(t);
-  }, [q, minAndroidUsers, maxAndroidUsers, validRange, reload]);
+  }, [q, range, validRange, reload]);
 
   const configName = useCallback(
     (d: DeviceView) =>
@@ -328,10 +379,6 @@ export function DevicesPage() {
   }, [devices]);
   const dupOf = useCallback((d: DeviceView) => (d.hardwareId && d.wipedAt == null ? (dupCount.get(d.hardwareId) ?? 0) : 0), [dupCount]);
   const dupTotal = useMemo(() => devices.filter((d) => dupOf(d) > 1).length, [devices, dupOf]);
-  useEffect(() => {
-    if (dupTotal === 0 && dupOnly) setDupOnly(false);
-  }, [dupTotal, dupOnly]);
-
   // ---- filter, sort, page ----
   const needle = q.trim().toLowerCase();
   const textFilter = needle !== '' && needle !== serverQuery.toLowerCase();
@@ -361,8 +408,9 @@ export function DevicesPage() {
   );
 
   const [visible, setVisible] = useState<DeviceView[]>([]);
-  const { syncOf, askFailed, presenceOf, check, asking, refresh } = useFleetSync(devices, loading, visible);
-  const presence = useCallback((d: DeviceView) => presenceOf(d, now), [presenceOf, now]);
+  // Age the check-in against the snapshot, not a ticking clock while the tab is hidden or the server is down.
+  const { syncOf, askFailed, presenceOf, check, asking, refresh } = useFleetSync(devices, loading, visible, baseFiltered, loadedAt ?? undefined);
+  const presence = useCallback((d: DeviceView) => presenceOf(d, loadedAt ?? Date.now()), [presenceOf, loadedAt]);
 
   // The first load lands in one piece: the list, its counts, the attention strip and the subtitle appear together
   // once the sync check has settled (or after a second, whichever comes first), instead of the strip popping in above
@@ -379,11 +427,11 @@ export function DevicesPage() {
   const incomplete = check === 'partial' || check === 'failed';
   if (!asking && gap !== incomplete) setGap(incomplete);
 
-  const counts = useMemo(() => countFleet(devices, presence, (d) => syncOf(d) !== undefined), [devices, presence, syncOf]);
+  const counts = useMemo(() => countFleet(baseFiltered, presence, (d) => syncOf(d) !== undefined), [baseFiltered, presence, syncOf]);
   // What "All" shows: a wiped device erased itself and no longer reports, so it shows under Wiped only (#137).
-  const active = devices.length - counts.wiped;
+  const active = baseFiltered.length - counts.wiped;
   // The counts are known once a load has landed, and not after a failed one, nor while its retry runs: "—", never 0.
-  const countsKnown = settled && known;
+  const countsKnown = settled && known && validRange;
   // Online (and healthy) and Needs attention also rest on the sync check: "—" until it has answered, "3+" when it
   // couldn't cover every device.
   const checkedOf = (n: number) => (countsKnown ? (checkedCount(n, check) ?? DASH) : DASH);
@@ -399,17 +447,17 @@ export function DevicesPage() {
     return { value, label, count, ariaLabel };
   };
   // No devices at all: the status and view choices have nothing to sort, so only the empty state shows.
-  const noDevices = countsKnown && devices.length === 0 && !serverQuery && !userFilter;
+  const noDevices = countsKnown && devices.length === 0 && !serverQuery && !userFilter && !syncFilter && configFilter === 'all';
 
   const issues = useMemo(() => {
     const m: Partial<Record<IssueKind, number>> = {};
-    for (const d of devices) {
+    for (const d of baseFiltered) {
       if (presence(d) !== 'attention') continue;
       const k = issueKind(syncOf(d));
       if (k) m[k] = (m[k] ?? 0) + 1;
     }
     return m;
-  }, [devices, presence, syncOf]);
+  }, [baseFiltered, presence, syncOf]);
 
   const filtered = useMemo(
     () =>
@@ -421,12 +469,19 @@ export function DevicesPage() {
     [baseFiltered, status, issue, presence, syncOf],
   );
 
+  // Keep the order across background refreshes and paging. Explicit searches, filters or sorting release it.
+  const [positions, setPositions] = useState<Map<number, number> | null>(() =>
+    origin ? new Map(origin.order.map((id, i) => [id, i])) : null);
   const sorted = useMemo(() => {
     const sign = sort.dir === 'ascending' ? 1 : -1;
     const bySeen = (a: DeviceView, b: DeviceView) => (b.lastUpdate ?? 0) - (a.lastUpdate ?? 0);
     const byName = (a: DeviceView, b: DeviceView) => compareText(deviceName(a), deviceName(b));
     const byExtension = extensionColumns.compare(sort.key, sort.dir);
     const cmp = (a: DeviceView, b: DeviceView): number => {
+      if (positions) {
+        const diff = (positions.get(a.id) ?? positions.size) - (positions.get(b.id) ?? positions.size);
+        if (diff) return diff;
+      }
       if (byExtension) return byExtension(a, b) || byName(a, b);
       switch (sort.key) {
         case 'attention': {
@@ -452,7 +507,16 @@ export function DevicesPage() {
       }
     };
     return [...filtered].sort(cmp);
-  }, [filtered, sort, held, presence, syncOf, configName, extensionColumns]);
+  }, [filtered, sort, held, presence, syncOf, configName, extensionColumns, positions]);
+
+  const currentSearch = requested.current;
+  const canPoll = !loading && !asking && validRange && currentSearch.value === q.trim() &&
+    sameDeviceScope(currentSearch.range, range) &&
+    currentSearch.range.minAndroidUsers === minAndroidUsers && currentSearch.range.maxAndroidUsers === maxAndroidUsers;
+  useDeviceRefresh(canPoll, (signal) => {
+    setPositions(new Map(sorted.map((d, index) => [d.id, index])));
+    return reload(currentSearch.value, currentSearch.range, signal);
+  });
 
   const pages = Math.max(1, Math.ceil(sorted.length / pageSize));
   const current = Math.min(page, pages);
@@ -471,10 +535,33 @@ export function DevicesPage() {
   // Then the list may also be laid out in full, unless the answers are still on their way.
   const answered = useRef(false);
   answered.current = check !== 'pending';
+  const criteria = JSON.stringify([q, status, issue, type, configFilter, syncFilter, android, minimum, maximum, dupOnly,
+    sort.key, sort.dir, view, pageSize]);
+  const previousCriteria = useRef(criteria);
   useEffect(() => {
+    if (previousCriteria.current === criteria) return;
+    previousCriteria.current = criteria;
+    restore.current = null;
     setPage(1);
+    setPositions(null);
     if (answered.current) release();
-  }, [release, q, status, issue, type, configFilter, android, minimum, maximum, dupOnly, sort.key, sort.dir, view, pageSize]);
+  }, [release, criteria]);
+
+  useLayoutEffect(() => {
+    const target = restore.current;
+    if (!target || !settled || !known || loading || (asking && (status === 'attention' || issue))) return;
+    const index = sorted.findIndex((d) => d.id === target.row);
+    if (index >= 0 && Math.floor(index / pageSize) + 1 !== current) {
+      setPage(Math.floor(index / pageSize) + 1);
+      return;
+    }
+    restore.current = null;
+    const link = document.querySelector<HTMLElement>(`.v2-devices-row-${target.row}`);
+    const fallback = document.querySelector<HTMLElement>('.v2-devices-search input');
+    (link ?? fallback)?.focus({ preventScroll: true });
+    window.scrollTo(0, link ? target.top : 0);
+    link?.scrollIntoView?.({ block: 'nearest' });
+  }, [settled, known, loading, asking, status, issue, sorted, pageSize, current]);
 
   // ---- options for the selects (values present in the list) ----
   const typeOptions = useMemo(() => {
@@ -484,20 +571,16 @@ export function DevicesPage() {
   }, [devices, kind, type]);
   const configOptions = useMemo(() => {
     const m = new Map<string, string>();
-    let unassigned = false;
+    for (const c of allConfigs ?? []) m.set(String(c.id), c.name);
     for (const d of devices) {
-      if (d.configurationId == null) unassigned = true;
-      else m.set(String(d.configurationId), configName(d));
+      if (d.configurationId != null) m.set(String(d.configurationId), configName(d));
     }
     // A linked configuration with no devices loaded still shows as selected.
     if (configFilter !== 'all' && configFilter !== 'none' && !m.has(configFilter)) {
-      const known = configurations[configFilter]?.name ?? allConfigs?.find((c) => String(c.id) === configFilter)?.name;
+      const known = configurations[configFilter]?.name;
       m.set(configFilter, known ?? `Configuration #${configFilter}`);
     }
-    return {
-      list: [...m.entries()].sort((a, b) => compareText(a[1], b[1])),
-      unassigned: unassigned || configFilter === 'none',
-    };
+    return [...m.entries()].sort((a, b) => compareText(a[1], b[1]));
   }, [devices, configName, configFilter, configurations, allConfigs]);
   const androidOptions = useMemo(() => {
     const s = new Set<string>();
@@ -513,7 +596,7 @@ export function DevicesPage() {
   // rebuilt, rows drop out of `filtered` only for a moment: the selection waits rather than being wiped (counts and
   // bulk actions use `selectedIds`, which only ever holds visible rows).
   const syncFiltered = status === 'attention' || issue !== null;
-  const settling = loading || (syncFiltered && (check === 'pending' || check === 'partial'));
+  const settling = loading || (syncFiltered && asking && (check === 'pending' || check === 'partial'));
   useEffect(() => {
     if (settling) return;
     setSelected((prev) => {
@@ -575,8 +658,18 @@ export function DevicesPage() {
   // Once a selection is in progress, a click on a row or card (outside its links and buttons) toggles it, Shift+click
   // a range, as in the v0.3 console; otherwise it opens the device (its name link opens it either way). The route
   // takes the number, like the v0.3 links.
-  const activate = (d: DeviceView, e?: { shiftKey: boolean }) =>
-    selectionActive ? pick(d, !!e?.shiftKey) : navigate(paths.device(d.number));
+  const listState = { deviceList: location.key };
+  const remember = (d: DeviceView) => {
+    if (memory) memory.current = {
+      key: location.key, search: location.search, q, issue, type, android, minimum, maximum, dupOnly, page: current,
+      row: d.id, top: window.scrollY, order: sorted.map((row) => row.id),
+    };
+  };
+  const activate = (d: DeviceView, e?: { shiftKey: boolean }) => {
+    if (selectionActive) return pick(d, !!e?.shiftKey);
+    remember(d);
+    void navigate(paths.device(d.number), { state: listState });
+  };
 
   // The latest search asked for (its answer may still be on the way), so a refresh never brings back an older one.
   const refreshList = useCallback(() => reload(requested.current.value, requested.current.range), [reload]);
@@ -605,7 +698,7 @@ export function DevicesPage() {
       }),
     },
     bulk: {
-      run: () => setDialog({ kind: 'run', ids: selectedIds, devices: devices.filter((d) => selected.has(d.id)) }),
+      run: () => setDialog({ kind: 'run', ids: selectedIds, devices: selectedRows }),
       move: () => setDialog({ kind: 'move', ids: selectedIds, fromSelection: true }),
       delete: () => setDialog({ kind: 'delete', ids: selectedIds, fromSelection: true }),
     },
@@ -680,6 +773,9 @@ export function DevicesPage() {
     <DeviceIdentity
       variant={variant}
       to={paths.device(d.number)}
+      state={listState}
+      className={`v2-devices-row-${d.id}`}
+      onOpen={() => remember(d)}
       name={deviceName(d)}
       number={d.number}
       kind={kind(d)}
@@ -733,6 +829,9 @@ export function DevicesPage() {
   };
 
   // ---- header text ----
+  // A filtered search can overtake the sidebar's count. Even a capped response knows its full match count.
+  const overall = fleetTotal ?? sidebarTotal;
+  const minimumTotal = Math.max(total, devices.length);
   const attentionText = checkedCount(counts.attention, check);
   // "1 needs attention", "2 need attention", and "1+ need attention": there may be more.
   const needAttention = (shown: ReactNode) => (
@@ -746,48 +845,34 @@ export function DevicesPage() {
   // Written once the page lands (its line is reserved meanwhile); how many are online and healthy only once the sync
   // check has answered.
   let subtitle: ReactNode = null;
-  if (settled && !error && active > 0) {
+  if (settled && loadedAt != null) {
     subtitle = (
       <>
-        {/* A capped list (over 1000) counts only the loaded devices: say so next to the server total. */}
-        {total > devices.length ? <>{mono(total)} devices; </> : null}
-        {attentionText === null ? (
-          <FormattedMessage
-            id="devices.subtitle.offline"
-            defaultMessage="{offline} of {active} offline."
-            values={{ offline: mono(counts.offline), active: mono(active) }}
-          />
+        {active > 0 && (attentionText === null ? (
+          <FormattedMessage id="devices.subtitle.offline" defaultMessage="{offline} of {active} offline."
+            values={{ offline: mono(counts.offline), active: mono(active) }} />
         ) : (
-          <>
-            {mono(checkedOf(counts.online))} of {total > devices.length ? 'the first ' : ''}
-            {mono(active)} online now
-            {counts.attention > 0 ? <>, {needAttention(mono(attentionText))}</> : null}
-            {counts.offline > 0 ? <>, {mono(counts.offline)} offline</> : null}.
-          </>
-        )}
+          <FormattedMessage id="devices.subtitle.online" defaultMessage="{online} of {active} online."
+            values={{ online: mono(checkedOf(counts.online)), active: mono(active) }} />
+        ))}{' '}
+        <FormattedMessage id="devices.subtitle.updated" defaultMessage="Updated {time}"
+          values={{ time: <RelativeTime value={loadedAt} seconds /> }} />
       </>
     );
   }
 
-  const filtersActive =
-    q.trim() !== '' ||
-    status !== 'all' ||
-    issue !== null ||
-    type !== 'all' ||
-    configFilter !== 'all' ||
-    android !== 'all' ||
-    userFilter ||
-    dupOnly;
-  const clearFilters = () => {
-    setQ('');
-    setIssue(null);
+  const filterCount = [type !== 'all', configFilter !== 'all', syncFilter, android !== 'all', userFilter, dupOnly].filter(Boolean).length;
+  const filtersActive = status !== 'all' || issue !== null || filterCount > 0;
+  const clearFilters = (includeStatus = false) => {
+    if (includeStatus) setIssue(null);
     setType('all');
     // One URL update for both (separate setParams calls would each start from this render's params).
     setParams(
       (p) => {
         const next = new URLSearchParams(p);
-        next.delete('status');
+        if (includeStatus) next.delete('status');
         next.delete('config');
+        next.delete('sync');
         return next;
       },
       { replace: true },
@@ -798,28 +883,43 @@ export function DevicesPage() {
     setDupOnly(false);
   };
 
-  // The filters behind the Filter button: how many are on, and clearing just them.
-  const filterCount = [type !== 'all', configFilter !== 'all', android !== 'all', userFilter, dupOnly].filter(Boolean).length;
   // The Sort picker offers each core sort in its usual direction. A column header can also reverse one, or sort by an
   // extension column: the picker then names that too, as its current choice.
   const sortPicked = isCoreSort(sort.key) && sort.dir === SORT_DEFAULT_DIR[sort.key];
   const sortName = isCoreSort(sort.key)
     ? intl.formatMessage(messages.reversed, { sort: SORT_LABEL[sort.key] })
     : (extensionColumns.headerText(sort.key) ?? intl.formatMessage(messages.otherColumn));
-  // The Filter button counts a sort other than the default as one more choice on, so the way back is findable.
-  const menuCount = filterCount + (isDefaultSort ? 0 : 1);
-  const menuLabel = [
-    filterCount ? intl.formatMessage(messages.filtersOn, { count: filterCount }) : null,
-    isDefaultSort ? null : intl.formatMessage(messages.sortedBy, { sort: sortPicked ? SORT_LABEL[sort.key as SortKey] : sortName }),
+  const sortLabel = isDefaultSort ? null : intl.formatMessage(messages.sortedBy,
+    { sort: sortPicked ? SORT_LABEL[sort.key as SortKey] : sortName });
+  const menuLabel = [filterCount ? intl.formatMessage(messages.filtersOn, { count: filterCount }) : null, sortLabel].filter(Boolean);
+
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const tag = (key: string, label: string, remove: () => void) => (
+    <Chip key={key} tone="outline" className="v2-devices-tag" onClick={() => {
+      remove();
+      filterButton.current?.focus();
+    }}>
+      <span className="v2-visually-hidden"><FormattedMessage id="devices.filter.remove" defaultMessage="Remove" /></span>{' '}
+      <span className="v2-devices-tag__label">{label}</span>
+      <IconCrossSmall />
+    </Chip>
+  );
+  const tags = [
+    q.trim() && tag('search', intl.formatMessage({ id: 'devices.filter.search', defaultMessage: 'Search “{value}”' },
+      { value: q.trim() }), () => setQ('')),
+    type !== 'all' && tag('type', DEVICE_KIND_LABEL[type], () => setType('all')),
+    syncFilter && tag('sync', intl.formatMessage(SYNC_FILTERS[syncFilter]), () => setSyncFilter()),
+    configFilter !== 'all' && tag('config', intl.formatMessage({ id: 'devices.filter.configuration', defaultMessage: 'Configuration · {name}' },
+      { name: configFilter === 'none' ? 'Unassigned' : configOptions.find(([id]) => id === configFilter)?.[1] ?? configFilter }),
+      () => setConfigFilter('all')),
+    android !== 'all' && tag('android', intl.formatMessage({ id: 'devices.filter.android', defaultMessage: 'Android {version}' },
+      { version: android }), () => setAndroid('all')),
+    userFilter && tag('users', intl.formatMessage({ id: 'devices.filter.users', defaultMessage: 'Users · {min}–{max}' },
+      { min: minimum || '0', max: maximum || '256' }), () => { setMinimum(''); setMaximum(''); }),
+    dupOnly && tag('duplicates', intl.formatMessage({ id: 'devices.filter.duplicates', defaultMessage: 'Only duplicates' }), () => setDupOnly(false)),
+    issue && tag('issue', ISSUE_REASON[issue], () => setIssue(null)),
+    sortLabel && tag('sort', sortLabel, () => setSort(DEFAULT_SORT)),
   ].filter(Boolean);
-  const clearMenuFilters = () => {
-    setType('all');
-    setConfigFilter('all');
-    setAndroid('all');
-    setMinimum('');
-    setMaximum('');
-    setDupOnly(false);
-  };
 
   const pickIssue = (k: IssueKind) => {
     if (issue === k) {
@@ -862,28 +962,28 @@ export function DevicesPage() {
       />
     ) : null;
 
+  const clearSearch = <Button onClick={() => setQ('')}>Clear search</Button>;
   const empty =
-    devices.length === 0 && !userFilter ? (
+    devices.length === 0 && (!!serverQuery || noDevices) ? (
       <EmptyState
         icon={<IconDevices />}
-        title={serverQuery ? 'No devices match this search' : 'No devices yet'}
+        title={serverQuery ? 'No devices match this search' : allDevices ? 'No devices yet' :
+          intl.formatMessage({ id: 'devices.noneAccessible', defaultMessage: 'No accessible devices' })}
         action={
-          serverQuery ? (
-            <Button onClick={clearFilters}>Clear search</Button>
-          ) : canEdit ? (
+          serverQuery ? clearSearch : canEdit ? (
             <ButtonLink to={paths.enroll} variant="primary" size="lg" icon={<IconPlus />}>
               Enroll device
             </ButtonLink>
           ) : undefined
         }
       >
-        {serverQuery ? undefined : 'Enroll one to see it, and manage it, here.'}
+        {!serverQuery && canEdit && allDevices ? 'Enroll one to see it, and manage it, here.' : undefined}
       </EmptyState>
     ) : (
       <EmptyState
         icon={<IconDevices />}
         title="No devices match these filters"
-        action={filtersActive ? <Button onClick={clearFilters}>Clear filters</Button> : undefined}
+        action={filtersActive ? <Button onClick={() => clearFilters(true)}>Clear filters</Button> : q.trim() ? clearSearch : undefined}
       >
         {status === 'attention' && check === 'failed'
           ? 'The configuration sync state could not be loaded, so devices that need attention can’t be found.'
@@ -949,7 +1049,7 @@ export function DevicesPage() {
         aria-label="Needs attention"
         icon={<IconWarning />}
         action={
-          (issues.agentTooOld ?? 0) > 0 ? (
+          canRollOut && (issues.agentTooOld ?? 0) > 0 ? (
             <ButtonLink to={`${paths.settings}#agent-rollout`} size="sm">
               Roll out an agent update
             </ButtonLink>
@@ -972,7 +1072,7 @@ export function DevicesPage() {
     ) : null;
 
   let body: ReactNode;
-  if (!settled && !(error && devices.length === 0)) {
+  if ((!settled || (!known && loading)) && !(error && devices.length === 0)) {
     body = (
       <Card padding="none" clip aria-busy="true">
         <SkeletonRows count={view === 'table' ? Math.min(pageSize, 10) : 6} label="Loading devices" />
@@ -1076,6 +1176,15 @@ export function DevicesPage() {
     <>
       <PageHeader
         title="Devices"
+        titleAdornment={!known || (overall == null && !minimumTotal) ? null : (
+          <span className="v2-secondary v2-num">
+            {overall == null || overall < minimumTotal ? (
+              <FormattedMessage id="devices.fleet.atLeast" defaultMessage="Fleet total · {total, number}+" values={{ total: minimumTotal }} />
+            ) : (
+              <FormattedMessage id="devices.fleet.total" defaultMessage="Fleet total · {total, number}" values={{ total: overall }} />
+            )}
+          </span>
+        )}
         subtitle={subtitle}
         actions={
           canEdit ? (
@@ -1086,13 +1195,30 @@ export function DevicesPage() {
         }
       />
 
-      {error ? <ErrorState thing="devices" detail={error === LOAD_DEVICES_FAILED ? undefined : error} onRetry={() => void refreshList()} /> : null}
+      {error ? (
+        <ErrorState thing="devices" detail={error === UNASSIGNED_UNAVAILABLE ? intl.formatMessage({
+          id: 'devices.unassigned.unavailable',
+          defaultMessage: 'The server could not confirm the Unassigned filter. Remove it to see the full device list.',
+        }) : error === LOAD_DEVICES_FAILED ? undefined : error}
+          note={known ? <FormattedMessage id="devices.refresh.stale" defaultMessage="Showing the last successful result." /> : undefined}
+          onRetry={() => void refreshList()} />
+      ) : null}
 
       {total > devices.length && !loading ? (
         <Callout tone="info">
           Showing the first {devices.length} of {total} devices. Search to find the others.
         </Callout>
       ) : null}
+
+      {receipt && canEdit && <BulkQueueSummary key={`receipt-${receipt.opening}`} heading={receiptHeading}
+        receipt={receipt} devices={devices} visible={filtered}
+        canSelect={canSelect && validRange && !dialog} settling={settling || (!canPoll && validRange)} failed={!!error || !known}
+        refresh={refreshList} onDismiss={() => setReceipt(undefined)}
+        onSelect={(ids) => {
+          setSelected(ids);
+          const first = sorted.findIndex((device) => ids.has(device.id));
+          if (first >= 0 && !pageRows.some((device) => ids.has(device.id))) setPage(Math.floor(first / pageSize) + 1);
+        }} />}
 
       <div className="v2-devices-toolbar">
         <SearchInput
@@ -1124,9 +1250,8 @@ export function DevicesPage() {
           label="Filters"
           align="start"
           trigger={
-            <Button icon={<IconFilter />} aria-label={['Filter', ...menuLabel].join(', ')}>
+            <Button ref={filterButton} icon={<IconFilter />} aria-label={['Filter', ...menuLabel].join(', ')}>
               Filter
-              {menuCount ? <span className="v2-devices-filtercount">{menuCount}</span> : null}
             </Button>
           }
         >
@@ -1144,12 +1269,12 @@ export function DevicesPage() {
             <Field label="Configuration">
               <Select value={configFilter} onChange={(e) => setConfigFilter(e.target.value)}>
                 <option value="all">All configurations</option>
-                {configOptions.list.map(([id, name]) => (
+                {configOptions.map(([id, name]) => (
                   <option key={id} value={id}>
                     {name}
                   </option>
                 ))}
-                {configOptions.unassigned ? <option value="none">Unassigned</option> : null}
+                <option value="none">Unassigned</option>
               </Select>
             </Field>
             <Field label="Android">
@@ -1159,6 +1284,14 @@ export function DevicesPage() {
                   <option key={a} value={a}>
                     {a}
                   </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label={intl.formatMessage({ id: 'devices.filter.sync', defaultMessage: 'Configuration sync' })}>
+              <Select value={syncFilter ?? ''} onChange={(e) => setSyncFilter(syncFilterOf(e.target.value))}>
+                <option value="">{intl.formatMessage({ id: 'devices.filter.allSync', defaultMessage: 'All sync states' })}</option>
+                {(Object.keys(SYNC_FILTERS) as SyncFilter[]).map((state) => (
+                  <option key={state} value={state}>{intl.formatMessage(SYNC_FILTERS[state])}</option>
                 ))}
               </Select>
             </Field>
@@ -1191,7 +1324,7 @@ export function DevicesPage() {
                 {sortPicked ? null : <option value={CURRENT_SORT}>{sortName}</option>}
               </Select>
             </Field>
-            {dupTotal > 0 ? (
+            {dupTotal > 0 || dupOnly ? (
               <Checkbox
                 label={
                   <span className="v2-devices-filters__dup">
@@ -1208,7 +1341,7 @@ export function DevicesPage() {
               />
             ) : null}
             {filterCount ? (
-              <Button variant="ghost" size="sm" className="v2-devices-filters__clear" onClick={clearMenuFilters}>
+              <Button variant="ghost" size="sm" className="v2-devices-filters__clear" onClick={() => clearFilters()}>
                 Clear filters
               </Button>
             ) : null}
@@ -1228,6 +1361,8 @@ export function DevicesPage() {
         ) : null}
       </div>
 
+      {tags.length ? <div className="v2-devices-tags">{tags}</div> : null}
+
       {body}
 
       {/* The dialogs stay mounted while they close (their exit motion), showing the last subject; a new opening is a
@@ -1236,10 +1371,16 @@ export function DevicesPage() {
         <RunActionModal
           key={opening}
           open={dialog?.kind === 'run'}
-          deviceIds={shown.ids}
-          devices={shown.devices}
+          deviceIds={dialog?.kind === 'run' ? selectedIds : shown.ids}
+          devices={dialog?.kind === 'run' ? selectedRows : shown.devices}
+          pageRows={pageRows}
           onClose={() => setDialog(null)}
-          onDone={clearSel}
+          onDone={(result) => { setReceipt({ ...result, opening }); clearSel(); }}
+          focusOnClose={() => {
+            if (receipt?.opening !== opening || !receiptHeading.current) return false;
+            revealAndFocus(receiptHeading.current, 'nearest');
+            return true;
+          }}
         />
       ) : null}
       {shown?.kind === 'move' ? (
@@ -1248,8 +1389,8 @@ export function DevicesPage() {
           open={dialog?.kind === 'move'}
           ids={shown.ids}
           label={shown.label}
-          configurations={allConfigs ?? []}
-          configurationsError={allConfigsError}
+          configurations={moveError ? [] : allConfigs ?? []}
+          configurationsError={moveError}
           onClose={() => setDialog(null)}
           onDone={async () => {
             if (shown.fromSelection) clearSel();

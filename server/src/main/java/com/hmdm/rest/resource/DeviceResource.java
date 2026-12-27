@@ -24,6 +24,7 @@ package com.hmdm.rest.resource;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -31,7 +32,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 import javax.ws.rs.Consumes;
 import javax.ws.rs.DELETE;
 import javax.ws.rs.GET;
@@ -47,6 +47,7 @@ import com.hmdm.notification.PushService;
 import com.hmdm.persistence.*;
 import com.hmdm.persistence.domain.*;
 import com.hmdm.rest.json.*;
+import com.hmdm.rest.resource.support.ConfigReconciler;
 import com.hmdm.rest.json.view.devicelist.DeviceListView;
 import com.hmdm.rest.json.view.devicelist.DeviceView;
 import com.hmdm.security.SecurityContext;
@@ -83,6 +84,12 @@ public class DeviceResource {
     private CommonDAO commonDAO;
     private UnsecureDAO unsecureDAO;
     private AgentWakeHub wakeHub;
+    private ConfigReconciler configReconciler;
+
+    @Inject
+    void setConfigReconciler(ConfigReconciler configReconciler) {
+        this.configReconciler = configReconciler;
+    }
 
     /**
      * <p>A constructor required by Swagger.</p>
@@ -117,19 +124,39 @@ public class DeviceResource {
     @Path("/search")
     @Produces(MediaType.APPLICATION_JSON)
     public Response getAllDevices(DeviceSearchRequest request) {
-        PaginatedData<Device> devices = this.deviceDAO.getAllDevices(request);
+        if (request.getSync() == null && !request.isUnassignedOnly()) return buildView(deviceDAO.getAllDevices(request), false);
+        Integer customerId = SecurityContext.get().getCurrentCustomerId().orElse(null);
+        if (customerId == null) return Response.PERMISSION_DENIED();
+        PaginatedData<Device> devices = unsecureDAO.inOneSnapshot(() -> {
+            if (request.getSync() != null) {
+                // Sync categories describe assigned devices only.
+                request.setSyncDeviceIds(request.isUnassignedOnly() ? new Integer[0] :
+                        configReconciler.devicesBySync(customerId, deviceDAO.getDeviceNumbersAccessibleToUser(), request.getSync()));
+            }
+            return deviceDAO.getAllDevices(request);
+        });
+        // Loading a configuration's apps creates a temporary table. It cannot run in the read-only snapshot.
+        return buildView(devices, request.isUnassignedOnly());
+    }
+
+    private Response buildView(PaginatedData<Device> devices, boolean unassignedOnly) {
+        List<DeviceView> deviceViews = new ArrayList<>();
         Map<Integer, List<Application>> configIdToApplicationsMap = new HashMap<>();
         Map<Integer, List<ConfigurationFile>> configIdToFilesMap = new HashMap<>();
         Map<Integer, Configuration> configIdToConfigurationsMap = new HashMap<>();
         for (Device device : devices.getItems()) {
             final Integer deviceConfigurationId = device.getConfigurationId();
+            if (deviceConfigurationId == null) {
+                // No match in the LEFT JOIN. A real but inaccessible configuration still has an ID here.
+                deviceViews.add(new DeviceView(device));
+                continue;
+            }
 
             Configuration dbConfig = null;
             if (!configIdToConfigurationsMap.containsKey(deviceConfigurationId)) {
                 dbConfig = configurationDAO.getConfigurationById(deviceConfigurationId);
                 if (dbConfig == null) {
                     log.error("Device " + device.getNumber() + ": configuration does not exist: " + deviceConfigurationId);
-                    device.setConfigurationId(null);     // Will be filtered out when converting to DeviceView
                     continue;
                 }
             }
@@ -154,15 +181,12 @@ public class DeviceResource {
             }
 
             device.setConfiguration(configIdToConfigurationsMap.get(deviceConfigurationId));
+            deviceViews.add(new DeviceView(device));
         }
 
-        final List<DeviceView> deviceViews = devices.getItems().stream()
-                .filter(d -> d.getConfigurationId() != null)
-                .map(DeviceView::new)
-                .collect(Collectors.toList());
         PaginatedData<DeviceView> devicesPage = new PaginatedData<>(deviceViews, devices.getTotalItemsCount());
 
-        DeviceListView view = new DeviceListView(configIdToConfigurationsMap.values(), devicesPage);
+        DeviceListView view = new DeviceListView(configIdToConfigurationsMap.values(), devicesPage, unassignedOnly);
 
         return Response.OK(view);
 

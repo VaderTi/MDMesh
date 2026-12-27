@@ -16,6 +16,13 @@ are on its **Control** tab.
 - The kiosk actions are explained in [Leaving kiosk mode](KIOSK_EXIT.md#from-the-console).
 
 To act on many devices, select them on **Devices** and choose **Run action**.
+Before a group action such as **Lock** or **Exit kiosk**, check the device count and the list, including selections
+on other pages. Cancel to leave the devices unchanged. If the selection changes, review the targets again.
+
+The queue summary lists the outcome for each device. **Queued** means the server accepted the request.
+Check **Activity → Commands** for the agent's result. **Select skipped** refreshes availability before
+selecting the remaining targets. Check any **Unconfirmed** outcome individually before sending again.
+These devices may already have a queued command and stay out of the retry selection.
 
 ## Reach a locked device right away
 

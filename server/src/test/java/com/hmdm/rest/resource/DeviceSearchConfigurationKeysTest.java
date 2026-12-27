@@ -46,6 +46,7 @@ public class DeviceSearchConfigurationKeysTest {
         SecurityContext.init(Fakes.user(9, 1)); // no permissions
         Response r = resource().getAllDevices(new DeviceSearchRequest());
         String json = new ObjectMapper().writeValueAsString(r);
+        assertFalse(json.contains("unassignedOnly"));
         JsonNode config = new ObjectMapper().readTree(json).path("data").path("configurations").path("7");
 
         TreeSet<String> keys = new TreeSet<>();

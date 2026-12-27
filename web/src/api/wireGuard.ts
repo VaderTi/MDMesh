@@ -24,6 +24,7 @@ export interface WireGuardAssignment {
   id: string;
   profileId: string;
   deviceNumber: string;
+  deviceDescription?: string | null;
   name: string;
   endpoints: string;
   addresses: string;

@@ -11,6 +11,7 @@ public class WireGuardAssignment {
     private String id;
     private String profileId;
     private String deviceNumber;
+    private String deviceDescription;
     private String name;
     private String endpoints;
     private String addresses;

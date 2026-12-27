@@ -95,6 +95,73 @@
             UPDATE SET skipVersionCheck = EXCLUDED.skipVersionCheck
     </insert>
 
+    <!-- A customer's copy hides the master app only for the same package and version. -->
+    <sql id="visibleApplication">
+        (applications.customerId = #{customerId}
+         OR customers.master AND NOT EXISTS (
+            SELECT 1 FROM applications apps2
+            JOIN applicationVersions ver2 ON ver2.applicationId = apps2.id
+            WHERE apps2.customerId = #{customerId} AND apps2.pkg = applications.pkg
+              AND ver2.version = applicationVersions.version
+         ))
+    </sql>
+
+    <!-- The editor and the list must agree on exactly one row for an unpinned link, even without an APK. -->
+    <sql id="matchesAssignedVersion">
+        (applicationVersions.id = configurationApplications.applicationVersionId
+         OR (configurationApplications.applicationVersionId IS NULL AND
+             (applicationVersions.id = COALESCE(applications.latestVersion,
+                (SELECT MIN(v.id) FROM applicationVersions v WHERE v.applicationId = applications.id))
+              OR applicationVersions.id IS NULL)))
+    </sql>
+
+    <sql id="availableConfigurationApplication">
+        <include refid="visibleApplication"/>
+        AND (latestAppVersion.id IS NOT NULL OR configurationApplications.action = 4)
+        AND (applicationVersions.id IS NOT NULL OR configurationApplications.action = 4)
+    </sql>
+
+    <!-- Start from actual assignments, not the editor's library matrix for every configuration. -->
+    <select id="getAppSummary" resultType="ConfigurationAppSummary">
+        WITH visible AS (
+            SELECT c.id, c.mainAppId
+            FROM configurations c
+            JOIN users u ON u.id = #{userId}
+            WHERE c.customerId = #{customerId}
+              AND (u.allConfigAvailable OR EXISTS (
+                  SELECT 1 FROM userConfigurationAccess a WHERE a.userId = u.id AND a.configurationId = c.id
+              ))
+        ), assigned AS (
+            SELECT visible.id, COUNT(*) AS assignedCount,
+                   BOOL_OR(configurationApplications.applicationVersionId = visible.mainAppId) AS includesMain
+            FROM visible
+            JOIN configurationApplications ON configurationApplications.configurationId = visible.id
+            JOIN applications ON applications.id = configurationApplications.applicationId
+            JOIN customers ON customers.id = applications.customerId
+            LEFT JOIN applicationVersions latestAppVersion ON latestAppVersion.applicationId = applications.id
+                AND latestAppVersion.id = applications.latestVersion
+            LEFT JOIN applicationVersions ON applicationVersions.applicationId = applications.id
+            WHERE <include refid="matchesAssignedVersion"/>
+              AND <include refid="availableConfigurationApplication"/>
+            GROUP BY visible.id
+        )
+        SELECT visible.id AS configurationId, COALESCE(assigned.assignedCount, 0) AS assignedCount,
+               visible.mainAppId, main.name AS mainAppName, main.pkg AS mainAppPkg,
+               CASE WHEN assigned.includesMain THEN main.version END AS mainAppVersion
+        FROM visible
+        LEFT JOIN assigned ON assigned.id = visible.id
+        LEFT JOIN (
+            SELECT visible.id, applications.name, applications.pkg, applicationVersions.version,
+                   (applications.latestVersion = applicationVersions.id AND applications.type IS DISTINCT FROM 'web') AS inLibrary
+            FROM visible
+            JOIN applicationVersions ON applicationVersions.id = visible.mainAppId
+            JOIN applications ON applications.id = applicationVersions.applicationId
+            JOIN customers ON customers.id = applications.customerId
+            WHERE <include refid="visibleApplication"/>
+        ) main ON main.id = visible.id AND (assigned.includesMain OR (#{canReadLibrary} AND main.inLibrary))
+        ORDER BY visible.id
+    </select>
+
     <!-- affectData: it creates a temp table (DDL), so the session must commit it -->
     <select id="getConfigurationApplications" resultType="Application" affectData="true">
         CREATE TEMP TABLE ${tempTable} ON COMMIT DROP AS SELECT * FROM configurationApplications WHERE configurationApplications.configurationId = #{id};
@@ -125,21 +192,10 @@
         LEFT JOIN applicationVersions AS latestAppVersion ON latestAppVersion.applicationId = applications.id AND latestAppVersion.id=applications.latestversion
         INNER JOIN customers ON customers.id = applications.customerId
         LEFT JOIN applicationVersions ON applicationVersions.applicationId = applications.id
-        LEFT JOIN ${tempTable} configurationApplications ON configurationApplications.applicationId = applications.id AND (applicationVersions.id = configurationApplications.applicationVersionId OR (configurationApplications.applicationVersionId IS NULL AND (applicationVersions.id = COALESCE(applications.latestVersion, (SELECT MIN(v.id) FROM applicationVersions v WHERE v.applicationId = applications.id)) OR applicationVersions.id IS NULL))) AND configurationApplications.configurationId = #{id}
+        LEFT JOIN ${tempTable} configurationApplications ON configurationApplications.applicationId = applications.id
+            AND <include refid="matchesAssignedVersion"/> AND configurationApplications.configurationId = #{id}
         LEFT JOIN configurationApplicationParameters cap ON applications.id = cap.applicationId AND cap.configurationId = #{id}
-        WHERE (applications.customerId=#{customerId}
-           OR customers.master
-            AND NOT EXISTS
-                (
-                    SELECT 1
-                    FROM applications apps2
-                    INNER JOIN applicationVersions ver2 ON ver2.applicationId=apps2.id
-                    WHERE apps2.customerid = #{customerId}
-                      AND apps2.pkg = applications.pkg
-                      AND ver2.version = applicationVersions.version
-                ))
-          AND (latestAppVersion.id IS NOT NULL OR configurationApplications.action = 4)
-          AND (applicationVersions.id IS NOT NULL OR configurationApplications.action = 4)
+        WHERE <include refid="availableConfigurationApplication"/>
           AND (configurationApplications.id IS NULL AND applicationversions.id=applications.latestversion OR NOT configurationApplications.id IS NULL)
     </select>
 

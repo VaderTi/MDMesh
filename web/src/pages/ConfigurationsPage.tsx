@@ -1,19 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useIntl } from 'react-intl';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { FormattedMessage, useIntl } from 'react-intl';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { FormattedMessage } from 'react-intl';
 import {
   configReachMessages,
-  getConfigurationApps,
+  getConfigurationAppSummary,
   getConfigurations,
-  type ConfigApp,
+  type ConfigurationAppSummary,
   type Configuration,
 } from '../api/configurations';
-import { listApplications, type Application } from '../api/applications';
 import { getSyncSummary, type ConfigSyncSummary } from '../api/configSync';
 import { apiErrorText } from '../api/errorText';
-import { searchDevices } from '../api/devices';
-import { appNameForVersionId, hasDefaultPin, hasLegacyPin, hasNoPin, isLocked } from '../data/configurationRules';
+import { countUnassignedDevices } from '../api/devices';
+import { hasDefaultPin, hasLegacyPin, hasNoPin, isLocked } from '../data/configurationRules';
 import {
   Badge,
   Button,
@@ -55,8 +53,6 @@ type Show = 'all' | 'custom' | 'builtin';
 
 const POLL_MS = 10_000;
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-/** Concurrent /configurations/applications/{id} requests: each answer carries the whole app library. */
-const APPS_IN_FLIGHT = 4;
 
 /** Configurations list. Classic: pages/ConfigurationsPage.tsx. */
 export function ConfigurationsPage() {
@@ -66,13 +62,11 @@ export function ConfigurationsPage() {
   const [configs, setConfigs] = useState<Configuration[] | null>(null);
   /** Why the list didn't load ('' without a reason); null when it did. */
   const [error, setError] = useState<string | null>(null);
-  const [apps, setApps] = useState<Application[]>([]);
-  const [libraryFailed, setLibraryFailed] = useState(false);
+  const [appSummaries, setAppSummaries] = useState<Map<number, ConfigurationAppSummary> | null>(null);
   const [sync, setSync] = useState<Record<number, ConfigSyncSummary>>({});
   const [syncFailed, setSyncFailed] = useState(false);
   const [syncLoaded, setSyncLoaded] = useState(false);
-  const [assigned, setAssigned] = useState<Record<number, ConfigApp[] | null>>({});
-  const [unassigned, setUnassigned] = useState<number | null>(null);
+  const [unassigned, setUnassigned] = useState<number | null>();
   const [q, setQ] = useState('');
   const [show, setShow] = useState<Show>('all');
   const [chooserOpen, setChooserOpen] = useState(false);
@@ -83,6 +77,7 @@ export function ConfigurationsPage() {
   // Creating needs add_config; duplicating and deleting copy_config (ext/core/access.ts). Opening one needs neither.
   const canAdd = usePermission(CORE_ACTION_ACCESS.addConfig);
   const canCopy = usePermission(CORE_ACTION_ACCESS.copyConfig);
+  const canAssign = usePermission(CORE_ACTION_ACCESS.editDevices) && !!configs?.length && error === null;
   // Set by the editor after a save (location state), so the list follows that configuration's devices catching up.
   const [watch, setWatch] = useState<ConfigWatch | null>(() => {
     const w = (location.state as { watch?: ConfigWatch } | null)?.watch;
@@ -95,83 +90,61 @@ export function ConfigurationsPage() {
 
   const applySync = (rows: ConfigSyncSummary[]) => setSync(Object.fromEntries(rows.map((r) => [r.configurationId, r])));
 
-  // The assigned apps already fetched, by configuration id (kept across a reload after a delete).
-  const assignedRef = useRef<Record<number, ConfigApp[] | null>>({});
-  const loadGen = useRef(0);
-
-  /** Loads the list. `refetchApps` false keeps the assigned apps already fetched (after a delete nothing changed). */
-  const load = useCallback(async (refetchApps = true) => {
-    const gen = ++loadGen.current;
-    setError(null);
-    let list: Configuration[];
-    try {
-      list = await getConfigurations();
-    } catch (e) {
-      if (gen !== loadGen.current) return;
-      setConfigs((prev) => prev ?? []);
-      setError(apiErrorText(e));
-      return;
-    }
-    if (gen !== loadGen.current) return;
-    setConfigs(list);
-    getSyncSummary()
-      .then((rows) => {
-        if (gen !== loadGen.current) return;
-        applySync(rows);
-        setSyncFailed(false);
-      })
-      .catch(() => {
-        if (gen === loadGen.current) setSyncFailed(true);
-      })
-      .finally(() => {
-        if (gen === loadGen.current) setSyncLoaded(true);
-      });
-    // The list endpoint omits each configuration's apps: fetch them for the Apps count and the main app's version,
-    // a few at a time. A newer load (Retry, delete) stops this one's queue.
-    const ids = list.map((c) => c.id).filter((id): id is number => id != null);
-    const kept: Record<number, ConfigApp[] | null> = {};
-    if (!refetchApps) for (const id of ids) if (assignedRef.current[id]) kept[id] = assignedRef.current[id];
-    assignedRef.current = kept;
-    setAssigned(kept);
-    const todo = ids.filter((id) => !(id in kept));
-    const put = (id: number, a: ConfigApp[] | null) => {
-      if (gen !== loadGen.current) return;
-      assignedRef.current = { ...assignedRef.current, [id]: a };
-      setAssigned(assignedRef.current);
-    };
-    let next = 0;
-    const worker = async () => {
-      while (gen === loadGen.current && next < todo.length) {
-        const id = todo[next++];
-        await getConfigurationApps(id).then(
-          (a) => put(id, a),
-          () => put(id, null),
-        );
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(APPS_IN_FLIGHT, todo.length) }, worker));
-  }, []);
-
-  const loadLibrary = useCallback(() => {
-    setLibraryFailed(false);
-    listApplications()
-      .then((a) => setApps(a.filter((x) => (x.type ?? 'app') !== 'web')))
-      .catch(() => setLibraryFailed(true));
-  }, []);
+  const [revision, setRevision] = useState(0);
+  const reload = () => setRevision((n) => n + 1);
 
   useEffect(() => {
-    void load();
-    loadLibrary();
-    // Same limit as the Devices page (it loads up to 1000 and pages in the browser).
-    searchDevices({ pageSize: 1000 })
-      .then((r) => setUnassigned((r.devices?.items ?? []).filter((d) => d.configurationId == null).length))
-      .catch(() => setUnassigned(null));
-    // Leaving the page stops the app-list queue and drops answers still on their way.
-    const gens = loadGen;
-    return () => {
-      gens.current++;
-    };
-  }, [load, loadLibrary]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    setError(null);
+    setUnassigned(undefined);
+    countUnassignedDevices(signal)
+      .catch(() => null)
+      .then((count) => {
+        if (!signal.aborted) setUnassigned(count);
+      });
+
+    // A card needs only the two summaries. Keep the editor's full app matrix off the list, even on retry.
+    getConfigurations(signal).then(
+      (list) => {
+        if (signal.aborted) return;
+        setConfigs(list);
+        if (!list.length) return;
+        setAppSummaries(null);
+        getConfigurationAppSummary(signal)
+          .then((rows) => new Map(rows.map((row) => [row.configurationId, row])))
+          .catch(() => new Map<number, ConfigurationAppSummary>())
+          .then((byId) => {
+            if (signal.aborted) return;
+            // A concurrent edit can change the main version between the two reads.
+            for (const c of list) {
+              if (c.id != null && (byId.get(c.id)?.mainAppId ?? null) !== (c.mainAppId ?? null)) byId.delete(c.id);
+            }
+            setAppSummaries(byId);
+          });
+        getSyncSummary(signal)
+          .then((rows) => {
+            if (signal.aborted) return;
+            applySync(rows);
+            setSyncFailed(false);
+          })
+          .catch(() => {
+            if (!signal.aborted) setSyncFailed(true);
+          })
+          .finally(() => {
+            if (!signal.aborted) setSyncLoaded(true);
+          });
+      },
+      (e) => {
+        if (signal.aborted) return;
+        setConfigs((prev) => prev ?? []);
+        setError(apiErrorText(e));
+      },
+    );
+    return () => controller.abort();
+  }, [revision]);
+
+  const missingApps = appSummaries && configs?.some((c) => c.id != null && !appSummaries.has(c.id));
 
   // A save returns before devices have applied the new desired state, so poll the saved configuration's sync
   // summary for a short window: stop once its devices catch up or after two minutes (powered-off devices stay out
@@ -297,8 +270,7 @@ export function ConfigurationsPage() {
             <GridCell as="li" span={4} key={c.id ?? c.name}>
               <ConfigCard
                 c={c}
-                apps={apps}
-                assigned={c.id != null ? assigned[c.id] : undefined}
+                summary={appSummaries && c.id != null ? appSummaries.get(c.id) ?? null : undefined}
                 sync={c.id != null ? sync[c.id] : undefined}
                 syncFailed={syncFailed}
                 syncLoaded={syncLoaded}
@@ -337,9 +309,12 @@ export function ConfigurationsPage() {
       />
 
       {/* Errors sit under the header, before the toolbar, as on Devices. */}
-      {error !== null ? <ErrorState thing="configurations" detail={error || undefined} onRetry={() => void load()} /> : null}
-      {libraryFailed && error === null ? (
-        <ErrorState thing="the app library" detail="Some main apps show as “—”." onRetry={loadLibrary} />
+      {error !== null ? <ErrorState thing="configurations" detail={error || undefined} onRetry={reload} /> : null}
+      {missingApps && error === null ? (
+        <ErrorState
+          thing={intl.formatMessage({ id: 'configuration.list.appSummary', defaultMessage: 'all app counts and main apps' })}
+          onRetry={reload}
+        />
       ) : null}
 
       <div className="v2-configs-toolbar">
@@ -364,10 +339,18 @@ export function ConfigurationsPage() {
           />
         ) : null}
         <span className="v2-configs-toolbar__spacer" />
-        {unassigned ? (
+        {unassigned === null ? (
+          <span role="status">
+            <FormattedMessage id="configuration.list.countUnavailable" defaultMessage="Unassigned device count unavailable" />
+          </span>
+        ) : unassigned ? (
           <Link className="v2-configs-toolbar__unassigned" to={`${paths.devices}?config=none`}>
             <span aria-hidden="true" className="v2-configs-toolbar__ring" />
-            {unassigned === 1 ? '1 device has no configuration' : `${unassigned} devices have no configuration`} · Assign
+            <FormattedMessage
+              id="configuration.list.unassigned"
+              defaultMessage="{count, plural, one {# device has no configuration} other {# devices have no configuration}} · {action, select, assign {Assign} other {View}}"
+              values={{ count: unassigned, action: canAssign ? 'assign' : 'view' }}
+            />
           </Link>
         ) : null}
       </div>
@@ -390,7 +373,7 @@ export function ConfigurationsPage() {
           setCopyOf(null);
           // Open the copy ("Duplicate to edit"), or show it in the list when its id could not be found.
           if (id != null) navigate(paths.configuration(id));
-          else void load(false);
+          else reload();
         }}
       />
       <DeleteConfigModal
@@ -404,7 +387,7 @@ export function ConfigurationsPage() {
         }}
         onDeleted={() => {
           setDeleting(null);
-          void load(false);
+          reload();
         }}
       />
     </>
@@ -439,25 +422,10 @@ function ConfigIdentity({ c }: { c: Configuration }) {
   );
 }
 
-/** The main app with its version; "—" when there is none (or the library failed). */
-function MainApp({
-  c,
-  apps,
-  assigned,
-}: {
-  c: Configuration;
-  apps: Application[];
-  /** undefined = loading, null = failed. */
-  assigned: ConfigApp[] | null | undefined;
-}) {
-  const mainId = (c.mainAppId as number | null | undefined) ?? undefined;
-  const main = mainId != null ? assigned?.find((a) => a.usedVersionId === mainId) : undefined;
-  const label = main ? `${main.name ?? main.pkg}${main.version ? ` ${main.version}` : ''}` : appNameForVersionId(apps, mainId, assigned ?? []);
-  return (
-    <span className="v2-configs-main">
-      {label}
-    </span>
-  );
+function mainAppLabel(summary: ConfigurationAppSummary | null | undefined) {
+  const name = summary?.mainAppName ?? summary?.mainAppPkg;
+  if (!name) return DASH;
+  return summary?.mainAppVersion ? `${name} ${summary.mainAppVersion}` : name;
 }
 
 /** The sync bar and its line: how many of the configuration's devices run it. */
@@ -522,8 +490,7 @@ function ConfigCardSkeleton() {
  */
 function ConfigCard({
   c,
-  apps,
-  assigned,
+  summary,
   sync,
   syncFailed,
   syncLoaded,
@@ -534,9 +501,8 @@ function ConfigCard({
   onSettled,
 }: {
   c: Configuration;
-  apps: Application[];
   /** undefined = loading, null = failed. */
-  assigned: ConfigApp[] | null | undefined;
+  summary: ConfigurationAppSummary | null | undefined;
   sync?: ConfigSyncSummary;
   syncFailed: boolean;
   syncLoaded: boolean;
@@ -568,11 +534,11 @@ function ConfigCard({
         className="v2-configs-card__meta"
         columns="minmax(0, 1.6fr) repeat(2, minmax(0, 1fr))"
         cells={[
-          { key: 'main', label: FACTS.main, value: <MainApp c={c} apps={apps} assigned={assigned} /> },
+          { key: 'main', label: FACTS.main, value: <span className="v2-configs-main">{mainAppLabel(summary)}</span> },
           {
             key: 'apps',
             label: FACTS.apps,
-            value: assigned === undefined ? <Skeleton width="2ch" /> : assigned === null ? '—' : assigned.length,
+            value: summary === undefined ? <Skeleton width="2ch" /> : summary?.assignedCount ?? DASH,
           },
           { key: 'devices', label: FACTS.devices, value: devices === undefined ? <Skeleton width="2ch" /> : devices },
         ]}

@@ -89,7 +89,6 @@ async function test(name, fn, routes) {
 const go = (page, p) => page.goto(`${base}${p}`, { waitUntil: 'networkidle' });
 const bar = (page) => page.getByRole('region', { name: 'Unsaved changes' });
 const group = (page, name) => page.getByRole('radiogroup', { name, exact: true });
-const stats = { now: 0, max: 0, done: 0 };
 const puts = (log, suffix) => log.filter((l) => l.method === 'PUT' && l.path.endsWith(suffix));
 /** The list's cards (one per configuration, on the page grid). */
 const cfgRows = (page) => page.locator('.v2-configs-card');
@@ -158,13 +157,22 @@ await test('list: built-in rows (seed id + name) are view-only', async (page) =>
   assert.equal(await card.getByRole('button', { name: /More for/ }).count(), 0);
 }, seedRoutes);
 
-await test('list: unassigned devices link', async (page) => {
+await test('list: one unassigned device past 1000 opens the matching fleet filter', async (page) => {
   await go(page, '/configurations');
   const link = page.getByRole('link', { name: /1 device has no configuration · Assign/ });
   assert.equal(await link.getAttribute('href'), '/devices?config=none');
+  await link.click();
+  await page.getByText('NEW-1001', { exact: true }).first().waitFor();
 }, async (context) => {
-  await context.route('**/rest/private/devices/search', (r) =>
-    r.fulfill({ contentType: 'application/json', body: envelope({ configurations: fx.configurations, devices: { items: [...fx.devices, { id: 999, number: 'NEW-1' }], totalItemsCount: 9 } }) }));
+  const devices = Array.from({ length: 1000 }, (_, i) => ({ id: i + 1, number: `WH-${i}`, configurationId: 4 }));
+  devices.push({ id: 1001, number: 'NEW-1001' });
+  await context.route('**/rest/private/devices/search', (r) => {
+    const { unassignedOnly, pageSize } = r.request().postDataJSON();
+    const matches = unassignedOnly ? devices.filter((d) => d.configurationId == null) : devices;
+    return r.fulfill({ contentType: 'application/json', body: envelope({
+      configurations: {}, unassignedOnly, devices: { items: matches.slice(0, pageSize), totalItemsCount: matches.length },
+    }) });
+  });
 });
 
 await test('list: duplicate → copy → opens the copy', async (page, log) => {
@@ -229,6 +237,35 @@ await test('list: no templates → New configuration opens a blank one directly'
 
 // ---------------------------------------------------------------- editor
 
+const removeAppRow = (page, name) => page.getByRole('button', { name: `Remove row · ${name}`, exact: true });
+
+/** Device settings must be reviewed before the only PUT. Returning to the list reads the summary, not the editor matrix. */
+async function reviewAndSave(page, log, changes, scope) {
+  const apply = (within) => within.getByRole('button', { name: 'Save and apply', exact: true });
+  await apply(bar(page)).click();
+  const dialog = page.getByRole('dialog', { name: 'Review configuration changes' });
+  const fields = dialog.getByRole('list', { name: 'Changed settings' });
+  for (const [label, change] of changes) {
+    const row = fields.locator('.v2-configs-review__line').filter({ has: page.getByText(label, { exact: true }) });
+    await row.getByText(change, { exact: true }).waitFor();
+  }
+  if (scope) await dialog.getByText(scope).waitFor();
+  assert.equal(puts(log, '/private/configurations').length, 0);
+  const start = log.length;
+  await Promise.all([
+    page.waitForResponse('**/rest/private/configurations/app-summary'),
+    apply(dialog).click(),
+  ]);
+  await page.waitForURL(/\/configurations$/);
+  await cfgRows(page).first().waitFor();
+  const returned = log.slice(start);
+  assert.equal(returned.filter((r) => r.path.endsWith('/configurations/app-summary')).length, 1);
+  assert.ok(!returned.some((r) => /configurations\/applications\/|applications\/search/.test(r.path)));
+  const writes = puts(log, '/private/configurations');
+  assert.equal(writes.length, 1);
+  return JSON.parse(writes[0].body);
+}
+
 await test('editor: flag Allow/Block, null restored, Changed chip, nav count, discard', async (page) => {
   await go(page, '/configurations/5');
   await appTableRows(page).nth(2).waitFor();
@@ -258,12 +295,10 @@ await test('editor: kiosk change asks, then saves the whole config and the list 
   await group(page, 'Location reporting').getByRole('radio', { name: 'GPS (fresh fix)' }).click();
   assert.match(await bar(page).innerText(), /2 unsaved changes/);
   assert.match(await bar(page).innerText(), /Kiosk settings change on 3 devices/);
-  await bar(page).getByRole('button', { name: 'Save and apply' }).click();
-  const dlg = page.getByRole('dialog', { name: 'Change kiosk on 3 devices?' });
-  assert.match(await dlg.innerText(), /Recents button/);
-  await dlg.getByRole('button', { name: 'Save and apply' }).click();
-  await page.waitForURL(/\/configurations$/);
-  const body = JSON.parse(puts(log, '/private/configurations').at(-1).body);
+  const body = await reviewAndSave(page, log, [
+    ['Recents button', 'Block → Allow'],
+    ['Location reporting', 'Last known (passive) → GPS (fresh fix)'],
+  ], '3 devices use this configuration. Configuration sync · 3 supported, 0 unsupported.');
   assert.equal(body.id, 5);
   assert.equal(body.kioskRecents, true);
   assert.equal(body.kioskHome, null);
@@ -284,7 +319,9 @@ await test('editor: name required and duplicate name', async (page) => {
   await page.locator('.v2-field__error', { hasText: 'Give the configuration a name.' }).waitFor();
   await page.getByRole('textbox', { name: /^Name/ }).fill('Default');
   await bar(page).getByRole('button', { name: 'Save and apply' }).click();
-  await page.locator('.v2-field__error', { hasText: 'A configuration with that name exists.' }).waitFor();
+  await page.locator('.v2-field__error', {
+    hasText: 'Another configuration has this name. Names must differ in more than upper and lower case or spaces at either end.',
+  }).waitFor();
 }, async (context) => {
   await context.route('**/rest/private/configurations', (r) =>
     r.request().method() === 'PUT'
@@ -317,7 +354,7 @@ await test('editor: apps — add, action, show in kiosk clears main app, kiosk o
   assert.ok(!choices.some((n) => /Chrome/.test(n)), `main-app choices ${JSON.stringify(choices)}`);
   await page.getByRole('checkbox', { name: 'Show in kiosk, Signage Player' }).uncheck();
   assert.equal(await pickedValue(main), '');
-  // action Remove disables Show in kiosk
+  // The legacy removal action disables Show in kiosk, without dropping the assigned row.
   await pickOption(page, 'On devices, Chrome', { value: '2' });
   assert.ok(await page.getByRole('checkbox', { name: 'Show in kiosk, Chrome' }).isDisabled());
   // add an app
@@ -327,7 +364,7 @@ await test('editor: apps — add, action, show in kiosk clears main app, kiosk o
   await dlg.getByRole('button', { name: 'Add 1' }).click();
   assert.equal(await rows.count(), 4);
   // remove it again
-  await page.getByRole('button', { name: 'Remove Field Ops' }).click();
+  await removeAppRow(page, 'Field Ops').click();
   assert.equal(await rows.count(), 3);
   // kiosk off: column hidden, kiosk-only rows disabled
   await page.getByRole('switch', { name: 'Kiosk mode' }).click();
@@ -341,7 +378,8 @@ await test('editor: Legacy launcher settings section (was Headwind only)', async
   const btn = page.getByRole('button', { name: 'Show settings' });
   assert.equal(await btn.getAttribute('aria-expanded'), 'false');
   await btn.click();
-  assert.equal(await page.locator('.v2-cfged-hw__body .v2-fieldrow').count(), 42);
+  assert.equal(await page.locator('.v2-cfged-hw__count').innerText(), '41');
+  assert.equal(await page.locator('.v2-cfged-hw__body .v2-fieldrow').count(), 41);
   await group(page, 'Keep screen on').getByRole('radio', { name: 'On' }).click();
   assert.match(await page.getByRole('navigation', { name: 'Sections' }).innerText(), /Legacy launcher settings\s*1 changed/);
 });
@@ -366,7 +404,7 @@ await test('editor: leave guard on links and Back', async (page) => {
   await page.waitForURL(/\/configurations$/);
 });
 
-await test('editor: guard — undo by hand, skip link, first entry, save then Back', async (page) => {
+await test('editor: guard — undo by hand, skip link, first entry, save then Back', async (page, log) => {
   // edits undone by hand: one Back leaves
   await go(page, '/configurations');
   await cfgRow(page, 'Field Ops').getByRole('link', { name: 'Field Ops', exact: true }).click();
@@ -390,8 +428,8 @@ await test('editor: guard — undo by hand, skip link, first entry, save then Ba
   await page.getByRole('alertdialog', { name: 'Leave without saving?' }).waitFor();
   await page.getByRole('button', { name: 'Keep editing' }).click();
   // save, then Back from the list does not reopen the editor
-  await bar(page).getByRole('button', { name: 'Save and apply' }).click();
-  await page.waitForURL(/\/configurations$/);
+  const body = await reviewAndSave(page, log, [['Bluetooth', 'Not managed → Block']]);
+  assert.equal(body.bluetooth, false);
   await page.goBack();
   await page.waitForTimeout(300);
   assert.match(page.url(), /\/configurations$/);
@@ -511,12 +549,16 @@ await test('editor: save sends back the full configuration plus the edits (files
   await group(page, 'Keep screen on').getByRole('radio', { name: 'On' }).click();
   await pickOption(page, 'On devices, Chrome', { value: '0' });
   assert.match(await bar(page).innerText(), /4 unsaved changes/);
-  await bar(page).getByRole('button', { name: 'Save and apply' }).click();
-  await page.waitForURL(/\/configurations$/);
-  const body = JSON.parse(puts(log, '/private/configurations').at(-1).body);
+  const body = await reviewAndSave(page, log, [
+    ['Name', 'Field Ops → Field Ops North'],
+    ['Bluetooth', 'Not managed → Block'],
+    ['Keep screen on', 'Not managed → On'],
+    ['Chrome · 120.0 · com.android.chrome', 'Install → Do not install'],
+  ]);
   const expected = {
     ...loaded,
     name: 'Field Ops North',
+    qrParameters: loaded.qrParameters ?? null, // An absent extra QR payload is saved as null.
     bluetooth: false,
     kioskScreenOn: true,
     applications: assigned.map((a) => (a.name === 'Chrome' ? { ...a, action: 0 } : a)),
@@ -562,12 +604,16 @@ await test('editor: a removed or uninstalled main app is cleared', async (page) 
   await appTableRows(page).nth(2).waitFor();
   const main = page.getByRole('combobox', { name: 'Main app' });
   assert.equal(await pickedValue(main), '2710');
-  await pickOption(page, 'On devices, Signage Player', { value: '0' });
+  for (const action of ['Do not install', 'Remove (legacy)', 'Uninstall']) {
+    await pickOption(page, 'On devices, Signage Player', action);
+    assert.equal(await pickedValue(main), '');
+    assert.equal(await appTableRows(page).count(), 3);
+    await bar(page).getByRole('button', { name: 'Discard' }).click();
+    assert.equal(await pickedValue(main), '2710');
+  }
+  await removeAppRow(page, 'Signage Player').click();
   assert.equal(await pickedValue(main), '');
-  await bar(page).getByRole('button', { name: 'Discard' }).click();
-  assert.equal(await pickedValue(main), '2710');
-  await page.getByRole('button', { name: 'Remove Signage Player' }).click();
-  assert.equal(await pickedValue(main), '');
+  assert.equal(await appTableRows(page).count(), 2);
 });
 
 await test('editor: app library fails → error with Retry, Add apps off; Retry recovers', async (page) => {
@@ -585,43 +631,47 @@ await test('editor: app library fails → error with Retry, Add apps off; Retry 
   context.on('page', (p) => void p.route('**/rest/private/applications/search', (r) => r.fulfill({ status: 500, body: '' })));
 });
 
-await test('list: app library fails → error with Retry', async (page) => {
+await test('list: app summary fails, Retry restores the counts and main version', async (page) => {
+  const pattern = '**/rest/private/configurations/app-summary';
+  await page.route(pattern, (r) => r.fulfill({ status: 500, body: '' }));
   await go(page, '/configurations');
-  await page.getByText('Couldn’t load the app library').waitFor();
-}, async (context) => {
-  await context.route('**/rest/private/applications/search', (r) => r.fulfill({ status: 500, body: '' }));
+  const alert = page.getByRole('alert').filter({ hasText: 'app counts and main apps' });
+  await alert.waitFor();
+  await page.unroute(pattern);
+  await alert.getByRole('button', { name: 'Retry' }).click();
+  await cfgRow(page, 'Retail Kiosk').getByText('Signage Player 2.7.1').waitFor();
+  assert.equal(await alert.count(), 0);
 });
 
-await test('list: per-configuration app requests are capped at 4 in flight; delete keeps the fetched ones', async (page, log) => {
+await test('list: one app summary for 50 cards and one refresh after a delete', async (page, log) => {
+  const summaries = page.waitForResponse('**/rest/private/configurations/app-summary');
   await go(page, '/configurations');
-  await cfgRows(page).nth(11).waitFor();
-  for (let t = 0; t < 40 && stats.done < 12; t++) await page.waitForTimeout(250);
-  assert.equal(stats.done, 12);
-  assert.ok(stats.max <= 4, `max in flight ${stats.max}`);
-  assert.ok(stats.max >= 2, `requests ran in parallel (max ${stats.max})`);
-  const before = stats.done;
+  await summaries;
+  await cfgRows(page).nth(49).waitFor();
+  const appCount = (name) => cfgRow(page, name).first().locator('.v2-metagrid__cell').nth(1).locator('dd').innerText();
+  assert.equal(await appCount('Lobby 49'), '49');
+  assert.equal(log.filter((r) => r.path.endsWith('/configurations/app-summary')).length, 1);
   await rowMenu(page, 'Lobby 5', /^Delete/);
+  const refreshed = page.waitForResponse('**/rest/private/configurations/app-summary');
   await page.getByRole('alertdialog', { name: 'Delete configuration?' }).getByRole('button', { name: 'Delete configuration' }).click();
-  await page.getByText('Configuration deleted', { exact: true }).waitFor();
-  await page.waitForTimeout(600);
-  assert.equal(stats.done, before, 'no app list refetched after a delete');
-}, async (context) => {
-  const rows = Array.from({ length: 12 }, (_, i) => ({ id: 20 + i, name: `Lobby ${i}`, mainAppId: null }));
-  let deleted = false;
+  await refreshed;
+  await cfgRow(page, 'Lobby 5').waitFor({ state: 'detached' });
+  assert.equal(await cfgRows(page).count(), 49);
+  assert.equal(log.filter((r) => r.path.endsWith('/configurations/app-summary')).length, 2);
+  assert.ok(!log.some((r) => /configurations\/applications\/|applications\/search/.test(r.path)));
+}, async (context, log) => {
+  const rows = Array.from({ length: 50 }, (_, i) => ({ id: 20 + i, name: `Lobby ${i}`, mainAppId: null }));
   await context.route('**/rest/private/configurations/search', (r) =>
-    r.fulfill({ contentType: 'application/json', body: envelope(deleted ? rows.filter((c) => c.id !== 25) : rows) }));
-  await context.route(/\/rest\/private\/configurations\/25$/, (r) => {
-    if (r.request().method() !== 'DELETE') return r.fallback();
-    deleted = true;
-    return r.fulfill({ contentType: 'application/json', body: envelope(null) });
+    r.fulfill({ contentType: 'application/json', body: envelope(rows) }));
+  await context.route('**/rest/private/configurations/app-summary', (r) => {
+    log.push({ method: 'GET', path: new URL(r.request().url()).pathname });
+    const data = rows.map(({ id }) => ({ configurationId: id, assignedCount: id - 20 }));
+    return r.fulfill({ contentType: 'application/json', body: envelope(data) });
   });
-  await context.route(/\/rest\/private\/configurations\/applications\/\d+$/, async (r) => {
-    stats.now++;
-    stats.max = Math.max(stats.max, stats.now);
-    await new Promise((res) => setTimeout(res, 150));
-    stats.now--;
-    stats.done++;
-    return r.fulfill({ contentType: 'application/json', body: envelope([]) });
+  await context.route('**/rest/private/configurations/25', (r) => {
+    if (r.request().method() !== 'DELETE') return r.fallback();
+    rows.splice(5, 1);
+    return r.fulfill({ contentType: 'application/json', body: envelope(null) });
   });
 });
 
@@ -630,7 +680,7 @@ await test('editor: save bar when agents are too old for configuration sync', as
   await go(page, '/configurations/4');
   await appTableRows(page).nth(1).waitFor();
   await group(page, 'Bluetooth').getByRole('radio', { name: 'Block' }).click();
-  assert.match(await bar(page).innerText(), /pick up the changes on their next sync, except 1 device that has an agent too old/);
+  assert.match(await bar(page).innerText(), /live connection get the changes within seconds, the others at their next check-in, usually within 10 minutes, except 1 device that has an agent too old for configuration sync/);
   await bar(page).getByRole('button', { name: 'Discard' }).click();
   await bar(page).waitFor({ state: 'detached' });
   // configuration 6 (Field Ops): every device too old (overridden)
@@ -663,10 +713,9 @@ await test('editor: 390px stacks the app rows (select and Remove on screen)', as
   const box = page.locator('.v2-cfged-apps');
   const [sw, cw] = await box.evaluate((el) => [el.scrollWidth, el.clientWidth]);
   assert.ok(sw <= cw, `apps table scrolls inside itself (${sw} > ${cw})`);
-  for (const name of ['On devices, Chrome', 'Remove Chrome']) {
-    const el = name.startsWith('Remove') ? page.getByRole('button', { name }) : page.getByRole('combobox', { name });
+  for (const el of [page.getByRole('combobox', { name: 'On devices, Chrome' }), removeAppRow(page, 'Chrome')]) {
     const b = await el.boundingBox();
-    assert.ok(b && b.x >= 0 && b.x + b.width <= 390, `${name} on screen (${JSON.stringify(b)})`);
+    assert.ok(b && b.x >= 0 && b.x + b.width <= 390, `${el} on screen (${JSON.stringify(b)})`);
   }
   await page.getByRole('checkbox', { name: 'Show in kiosk, Chrome' }).waitFor();
   await page.screenshot({ path: `${outDir}/cfg-parity-editor-390-apps.png`, fullPage: true });
@@ -697,7 +746,7 @@ await test('editor: a short app list has no search, filter or sort', async (page
 await test('editor: a long app list — search, On devices filter with counts, sort, no match', async (page) => {
   await go(page, '/configurations/9');
   await appSearch(page).waitFor();
-  assert.deepEqual(await onDevices(page).getByRole('radio').allInnerTexts(), ['All 14', 'Install 8', 'Do not install 3', 'Remove 3']);
+  assert.deepEqual(await onDevices(page).getByRole('radio').allInnerTexts(), ['All 14', 'Install 8', 'Do not install 3', 'Remove (legacy) 3', 'Uninstall 0']);
   const names = await appNames(page);
   assert.equal(names.length, 14);
   assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b)), 'sorted by name');
@@ -722,14 +771,12 @@ await test('editor: a long app list — an edit under a filter stays visible and
   await onDevices(page).getByRole('radio', { name: /^Install/ }).click();
   await pickOption(page, 'On devices, Chrome', { value: '2' });
   assert.ok((await appNames(page)).includes('Chrome'), 'the edited row stays');
-  assert.deepEqual(await onDevices(page).getByRole('radio').allInnerTexts(), ['All 14', 'Install 7', 'Do not install 3', 'Remove 4']);
+  assert.deepEqual(await onDevices(page).getByRole('radio').allInnerTexts(), ['All 14', 'Install 7', 'Do not install 3', 'Remove (legacy) 4', 'Uninstall 0']);
   await bar(page).getByText('1 unsaved change').waitFor();
   await onDevices(page).getByRole('radio', { name: /^Do not install/ }).click();
   assert.deepEqual(await appNames(page), ['Camera', 'Microsoft Teams', 'Time Clock']);
-  await bar(page).getByRole('button', { name: 'Save and apply' }).click();
-  await page.waitForURL(/\/configurations$/);
-  const body = JSON.parse(puts(log, '/private/configurations').at(-1).body);
-  assert.deepEqual(body.applications, assignedFrom(many.apps).map((a) => (a.name === 'Chrome' ? { ...a, action: 2 } : a)));
+  const body = await reviewAndSave(page, log, [['Chrome · 120.0 · com.android.chrome', 'Install → Remove (legacy)']]);
+  assert.deepEqual(body.applications, assignedFrom(many.apps).map((a) => (a.name === 'Chrome' ? { ...a, action: 2, remove: true } : a)));
 }, manyRoutes);
 
 await test('editor: a long app list at 390px — controls on screen, no horizontal page scroll', async (page) => {

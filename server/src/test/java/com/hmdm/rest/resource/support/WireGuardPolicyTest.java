@@ -21,6 +21,7 @@ import javax.servlet.http.HttpServletRequest;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.Test;
 
@@ -33,6 +34,34 @@ public class WireGuardPolicyTest {
     private static final String DEVICE = "device-a";
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String REPORT = "{\"tunnels\":[{\"tunnelId\":\"tunnel-a\",\"state\":\"up\",\"locked\":false}]}";
+
+    @Test
+    public void assignmentNamesFollowDeviceAccessForFleetAndSingleDevice() {
+        WireGuardAssignment visible = assignment("tunnel-a");
+        visible.setDeviceNumber(DEVICE);
+        visible.setDeviceDescription("Front desk");
+        WireGuardAssignment hidden = assignment("tunnel-b");
+        hidden.setDeviceNumber("device-b");
+        hidden.setDeviceDescription("Back office");
+        WireGuardMapper db = new Fakes.FakeMapper<>(WireGuardMapper.class)
+                .answer("fleet", args -> List.of(visible, hidden))
+                .answer("assignments", args -> List.of(visible)).mapper;
+        DeviceDAO devices = new DeviceDAO(null, null, Guice.createInjector(), null, 3) {
+            @Override
+            public Set<String> getDeviceNumbersAccessibleToUser() {
+                return Set.of(DEVICE);
+            }
+
+            @Override
+            public Device getAccessibleDeviceByNumber(String number) {
+                return DEVICE.equals(number) ? device() : null;
+            }
+        };
+        WireGuardService service = new WireGuardService(db, null, null, devices, null);
+        assertEquals(List.of(visible), service.assignments(1, null));
+        assertEquals("Front desk", service.assignments(1, DEVICE).get(0).getDeviceDescription());
+        assertThrows(WireGuardProblem.class, () -> service.assignments(1, hidden.getDeviceNumber()));
+    }
 
     @Test
     public void aStatusReportCannotUnlockAServerAssignment() {

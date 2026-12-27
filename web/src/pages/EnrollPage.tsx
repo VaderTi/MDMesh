@@ -8,7 +8,7 @@ import { useNow } from '../data/useNow';
 import { Link } from 'react-router';
 import { defineMessage, defineMessages, useIntl, type IntlShape } from 'react-intl';
 import { ARRIVAL_LABEL, arrivalNews, ARRIVALS_WATCH_MS, useArrivals, type Arrival } from '../enroll/arrivals';
-import { addressProblem, wifiProblem } from '../enroll/checks';
+import { addressProblem, setupWifi, wifiProblem } from '../enroll/checks';
 import {
   agentApkUrl,
   buildProvisioningPayload,
@@ -54,7 +54,6 @@ import { QrPanel } from '../ui/QrPanel';
 import './EnrollPage.css';
 import { apiErrorText } from '../api/errorText';
 
-const SECURITY_VALUES: WifiSecurity[] = ['WPA', 'WEP', 'NONE', 'EAP'];
 /**
  * The installers bake a verified release's signing checksum into the build. Without it, enroll/provisioning.ts
  * falls back to the debug agent's package and checksum (we only read the flag here; the payload is built there).
@@ -395,11 +394,10 @@ export function EnrollPage() {
       if (configs) setWifiFrom(null);
       return;
     }
-    const ssid = typeof selected.wifiSSID === 'string' ? selected.wifiSSID : '';
-    const sec = typeof selected.wifiSecurityType === 'string' ? selected.wifiSecurityType : '';
+    const { ssid, security, password } = setupWifi(selected);
     setWifiSsid(ssid);
-    setWifiPass(typeof selected.wifiPassword === 'string' ? selected.wifiPassword : '');
-    setWifiSec((SECURITY_VALUES as string[]).includes(sec) ? (sec as WifiSecurity) : 'WPA');
+    setWifiPass(password);
+    setWifiSec(security);
     setWifiOn(!!ssid.trim());
     setWifiFrom(ssid.trim() ? selected.name : null);
   }, [selected, configs]);

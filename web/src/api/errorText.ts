@@ -33,6 +33,10 @@ const common = defineMessages({
     defaultMessage:
       'The server has no such configuration, or your account can’t use it. It may have been deleted. Reload the page.',
   },
+  'error.configuration.appPermissionConflict': {
+    id: 'api.error.appPermissionConflict',
+    defaultMessage: 'Installed versions of the same package grant and deny the same permission. Choose one rule for all versions in the configuration.',
+  },
   'error.enrollment.default.codes': {
     id: 'api.error.defaultCodes',
     defaultMessage: 'Enrollment codes made with the server default still work. Clear it on Settings → Enrollment.',

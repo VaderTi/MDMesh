@@ -10,13 +10,17 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.notification.AgentWakeHub;
 import com.hmdm.persistence.AgentCommandDAO;
 import com.hmdm.persistence.ApplicationDAO;
+import com.hmdm.persistence.ConfigurationDAO;
+import com.hmdm.persistence.ConfigurationFileDAO;
 import com.hmdm.rest.resource.support.ApkHashResolver;
 import com.hmdm.rest.resource.support.ConfigAppInstaller;
 import com.hmdm.persistence.DeviceDAO;
 import com.hmdm.persistence.UnsecureDAO;
 import com.hmdm.persistence.domain.Device;
 import com.hmdm.persistence.domain.DeviceAppOverride;
+import com.hmdm.persistence.domain.DeviceSearchRequest;
 import com.hmdm.rest.json.Response;
+import com.hmdm.rest.json.view.devicelist.DeviceListView;
 import com.hmdm.rest.json.agent.AgentCapabilities;
 import com.hmdm.rest.json.agent.AgentCheckInRequest;
 import com.hmdm.rest.json.agent.AgentCheckInResponse;
@@ -308,6 +312,25 @@ public class DeviceAppPermissionsPgTest {
 
     private ConfigSyncSummary summary() {
         return (ConfigSyncSummary) ((List<?>) admin().getSyncSummary().getData()).get(0);
+    }
+
+    @Test public void searchBySyncReturnsTheOfflineMismatchAndItsConfiguration() throws Exception {
+        DB.sql("INSERT INTO device_state(deviceNumber,updatedAt,appliedConfigRevision) VALUES ('"
+                + b + "', 1, 'old')");
+        assertEquals(1, summary().getOutOfSync());
+        DeviceResource resource = new DeviceResource(DB.get(DeviceDAO.class), DB.get(ConfigurationDAO.class), null,
+                DB.get(ConfigurationFileDAO.class), null, DB.get(UnsecureDAO.class), null);
+        resource.setConfigReconciler(reconciler);
+        DeviceSearchRequest request = new DeviceSearchRequest();
+        request.setSync(DeviceSearchRequest.SyncFilter.OUT_OF_SYNC);
+        request.setConfigurationId(config);
+        Response response = resource.getAllDevices(request);
+        assertEquals(Response.ResponseStatus.OK, response.getStatus());
+        DeviceListView view = (DeviceListView) response.getData();
+        assertEquals(1L, (long) view.getDevices().getTotalItemsCount());
+        assertEquals(1, view.getDevices().getItems().size());
+        assertEquals(b, view.getDevices().getItems().get(0).getNumber());
+        assertTrue(view.getConfigurations().containsKey(config));
     }
 
     private ConfigStatusView status() {

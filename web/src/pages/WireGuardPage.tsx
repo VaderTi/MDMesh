@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type FormEvent, type Key } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type Key } from 'react';
 import { Link } from 'react-router';
 import { listGroups } from '../api/users';
 import { wireGuard, wireGuardError, type TunnelAction, type WireGuardAssignment, type WireGuardProfile } from '../api/wireGuard';
@@ -8,12 +8,18 @@ import { paths } from '../routes';
 import { Badge, BulkSelectionBar, Button, Callout, Card, CardHeader, Checkbox, CopyField, EmptyState, ErrorState,
   Field, IconLockSmall, IconNetwork, IconPlus, Input, LabelledSelect, Menu, Modal, PageHeader, RelativeTime, SearchInput,
   Select, SkeletonRows, StatusPill, Table, Textarea, type Column, type MenuEntry, type StatusKind } from '../ui';
+import { CommandTargets } from '../ui/CommandTargets';
+import { CompactActions, useCompactTable } from '../ui/CompactActions';
 import { WireGuardDevicePicker } from './WireGuardDevicePicker';
 import { WireGuardProfileEditor } from './WireGuardProfileEditor';
 import { useWireGuardText, type WireGuardText, type WireGuardTextKey } from './wireGuardText';
 import './WireGuardPage.css';
 
 const tunnelActions: TunnelAction[] = ['apply', 'lock', 'unlock', 'up', 'down', 'remove', 'status'];
+type TunnelReview = { action: Exclude<TunnelAction, 'status'>; targets: WireGuardAssignment[]; fromSelection: boolean };
+const consequences: Record<TunnelReview['action'], WireGuardTextKey> = {
+  apply: 'confirmApply', lock: 'confirmLock', unlock: 'confirmUnlock', up: 'confirmStart', down: 'confirmStop', remove: 'confirmRemove',
+};
 const MIKROTIK_INTERFACE_PLACEHOLDER = 'YOUR_WIREGUARD_INTERFACE';
 
 const pending = (row: WireGuardAssignment) => row.commandStatus === 'pending' || row.commandStatus === 'delivered';
@@ -57,7 +63,7 @@ function actionDisabled(row: WireGuardAssignment, action: TunnelAction, rows: Wi
   if ((action === 'down' || action === 'remove') && row.locked) return 'unlockFirst';
   if (action === 'lock' && (row.locked || !row.active)) return 'upAndUnlocked';
   if (action === 'unlock' && !row.locked) return 'alreadyUnlocked';
-  if ((action === 'up' || action === 'apply')
+  if ((action === 'up' || action === 'apply' || action === 'lock')
     && rows.some((other) => other.id !== row.id && other.deviceNumber === row.deviceNumber && (other.active || other.wantedUp || other.locked))) {
     return 'activateConflict';
   }
@@ -257,6 +263,7 @@ export function WireGuardPage() {
 
 export function WireGuardTunnels({ device, showHeader }: { device?: string; showHeader?: boolean }) {
   const t = useWireGuardText();
+  const narrow = useCompactTable(!!device);
   const canEdit = usePermission(CORE_ACTION_ACCESS.editDevices);
   const canProfiles = usePermission({ ...CORE_ACTION_ACCESS.editDevices, when: ({ user }) => user.allDevices });
   const canExport = usePermission({ permission: 'settings' });
@@ -271,6 +278,7 @@ export function WireGuardTunnels({ device, showHeader }: { device?: string; show
   const [peerSetup, setPeerSetup] = useState<WireGuardProfile | null>(null);
   const [revealed, setRevealed] = useState<{ name: string; config: string } | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; danger?: boolean; run: () => void } | null>(null);
+  const [review, setReview] = useState<TunnelReview | null>(null);
   const [q, setQ] = useState('');
   const [filterDevice, setFilterDevice] = useState('');
   const [filterState, setFilterState] = useState('');
@@ -280,15 +288,21 @@ export function WireGuardTunnels({ device, showHeader }: { device?: string; show
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const reload = useCallback(async (signal?: AbortSignal) => {
+  const activeLoad = useRef<AbortController | null>(null);
+  const reload = useCallback(async () => {
+    activeLoad.current?.abort();
+    const request = new AbortController();
+    activeLoad.current = request;
     try {
-      const current = await wireGuard.tunnels(device, signal);
-      if (!signal?.aborted) {
+      const current = await wireGuard.tunnels(device, request.signal);
+      if (!request.signal.aborted) {
         setTunnels(current);
         setTunnelError('');
       }
     } catch (reason) {
-      if (!signal?.aborted) setTunnelError(wireGuardError(reason, t));
+      if (!request.signal.aborted) setTunnelError(wireGuardError(reason, t));
+    } finally {
+      if (activeLoad.current === request) activeLoad.current = null;
     }
   }, [device, t]);
 
@@ -307,10 +321,17 @@ export function WireGuardTunnels({ device, showHeader }: { device?: string; show
 
   useEffect(() => {
     const controller = new AbortController();
-    void reload(controller.signal);
+    void reload();
     void loadProfiles(controller.signal);
-    const interval = window.setInterval(() => { void reload(controller.signal); }, 10000);
-    return () => { controller.abort(); window.clearInterval(interval); };
+    // Explicit refreshes replace older requests. A timer tick must let a slow response through.
+    const interval = window.setInterval(() => {
+      if (!activeLoad.current) void reload();
+    }, 10000);
+    return () => {
+      controller.abort();
+      activeLoad.current?.abort();
+      window.clearInterval(interval);
+    };
   }, [reload, loadProfiles]);
 
   function queued(message: string) {
@@ -332,10 +353,10 @@ export function WireGuardTunnels({ device, showHeader }: { device?: string; show
       }
       const reason = actionDisabled(row, action, rows);
       if (reason) { failed.push(`${row.name}: ${t(reason)}`); continue; }
+      processed.add(row.deviceNumber);
       try {
         await wireGuard.command(row, action);
         count++;
-        processed.add(row.deviceNumber);
       } catch (reason) {
         failed.push(`${row.name}: ${wireGuardError(reason, t)}`);
       }
@@ -345,17 +366,11 @@ export function WireGuardTunnels({ device, showHeader }: { device?: string; show
     if (count) queued(t('queued', { action: t(actionLabel(action)), count }));
   }
 
-  function requestAction(action: TunnelAction, targets: WireGuardAssignment[]) {
-    const run = () => { void perform(action, targets); };
-    if (action === 'remove' || action === 'unlock') {
-      setConfirm({
-        title: t(action),
-        body: t(action === 'remove' ? 'confirmRemove' : 'confirmUnlock'),
-        danger: action === 'remove',
-        run,
-      });
+  function requestAction(action: TunnelAction, targets: WireGuardAssignment[], fromSelection = false) {
+    if (action !== 'status' && (targets.length > 1 || action === 'remove' || action === 'unlock')) {
+      setReview({ action, targets, fromSelection });
     } else {
-      run();
+      void perform(action, targets);
     }
   }
 
@@ -391,61 +406,95 @@ export function WireGuardTunnels({ device, showHeader }: { device?: string; show
   const selectedRows = filtered.filter((row) => selected.has(row.id));
   const actions = tunnelActions.filter((action) => action !== 'apply' || canProfiles);
   const duplicateDevices = new Set(selectedRows.map((row) => row.deviceNumber)).size !== selectedRows.length;
+  const incompleteSelection = !!tunnelError || selected.size !== selectedRows.length;
   const bulkItems: MenuEntry[] = actions.map((action) => {
-    const reason = selectedRows.map((row) => actionDisabled(row, action, rows)).find(Boolean);
+    const reason = incompleteSelection && action !== 'status'
+      ? 'reviewChanged' : selectedRows.map((row) => actionDisabled(row, action, rows)).find(Boolean);
     return {
       key: action, label: t(actionLabel(action)), danger: action === 'remove', disabled: busy,
       reason: reason ? t(reason) : duplicateDevices && action !== 'status' ? t('bulkOnePerDevice') : undefined,
-      onSelect: () => requestAction(action, selectedRows),
+      onSelect: () => requestAction(action, selectedRows, true),
     };
   });
 
-  const columns: Column<WireGuardAssignment>[] = [
-    { key: 'name', header: t('tunnel'), cell: (row) => <div className="wg-cell">
-      <strong>{row.name}</strong>
-      <small className="wg-technical">{row.addresses}</small>
-      <small className="wg-technical">{row.endpoints}</small>
-    </div> },
-    ...(!device ? [{ key: 'device', header: t('device'), cell: (row: WireGuardAssignment) =>
-      <Link className="wg-device-link wg-technical" to={`${paths.device(row.deviceNumber)}?tab=wireguard`}>{row.deviceNumber}</Link> }] : []),
-    { key: 'state', header: t('state'), cell: (row) => {
-      const observed = observedStatus(row);
-      const command = commandState(row, t);
-      return <div className="wg-cell">
-        <div className="wg-badges">
-          <StatusPill status={observedTone[observed]} label={t(observed)} />
-          {row.locked && <Badge tone="neutral" icon={<IconLockSmall />}>{t('locked')}</Badge>}
-        </div>
-        {command && <div><StatusPill status={command.status} label={command.label} /></div>}
-        {row.lastError && <small className="wg-error-text">{wireGuardError(row.lastError, t)}</small>}
-        <small>{row.reportedAt ? <RelativeTime value={row.reportedAt} prefix={t('reportedPrefix')} /> : t('neverReported')}</small>
-      </div>;
-    } },
-    { key: 'handshake', header: t('handshake'), cell: (row) => <div className="wg-cell">
-      {row.lastHandshakeSec ? <RelativeTime value={row.lastHandshakeSec * 1000} seconds />
-        : <span>{t('noHandshake')}</span>}
-      {(row.rxBytes != null || row.txBytes != null) && <small className="wg-technical">
-        {t('traffic', { rx: row.rxBytes?.toLocaleString() ?? '—', tx: row.txBytes?.toLocaleString() ?? '—' })}
-      </small>}
-    </div> },
+  // A poll can change the selection, lock state or profile while the operator checks the original list.
+  function reviewBlocker({ action, targets, fromSelection }: TunnelReview): WireGuardTextKey | undefined {
+    if (tunnelError || !canEdit || (action === 'apply' && !canProfiles)) return 'reviewChanged';
+    if (fromSelection && (incompleteSelection || selectedRows.length !== targets.length || duplicateDevices)) return 'reviewChanged';
+    const current = new Map((fromSelection ? selectedRows : filtered).map((row) => [row.id, row]));
+    for (const target of targets) {
+      const row = current.get(target.id);
+      if (!row || (device && device !== row.deviceNumber) || row.deviceNumber !== target.deviceNumber
+        || row.deviceDescription !== target.deviceDescription || row.profileId !== target.profileId || row.name !== target.name) {
+        return 'reviewChanged';
+      }
+      const reason = actionDisabled(row, action, rows);
+      if (reason) return reason;
+      if (row.locked !== target.locked || row.active !== target.active || row.wantedUp !== target.wantedUp) return 'reviewChanged';
+    }
+  }
+  const blocked = review && reviewBlocker(review);
+
+  const deviceLink = (row: WireGuardAssignment) =>
+    <Link className="wg-device-link wg-technical" to={`${paths.device(row.deviceNumber)}?tab=wireguard`}>{row.deviceNumber}</Link>;
+  const connection = (row: WireGuardAssignment) => <>
+    <small className="wg-technical">{row.addresses}</small>
+    <small className="wg-technical">{row.endpoints}</small>
+  </>;
+  const stateCell = (row: WireGuardAssignment) => {
+    const observed = observedStatus(row);
+    const command = commandState(row, t);
+    return <div className="wg-cell">
+      <div className="wg-badges">
+        {narrow && <strong><bdi>{row.name}</bdi></strong>}
+        <StatusPill status={observedTone[observed]} label={t(observed)} />
+        {row.locked && <Badge tone="neutral" icon={<IconLockSmall />}>{t('locked')}</Badge>}
+      </div>
+      {command && <div><StatusPill status={command.status} label={command.label} /></div>}
+      {row.lastError && <small className="wg-error-text">{wireGuardError(row.lastError, t)}</small>}
+      <small>{row.reportedAt ? <RelativeTime value={row.reportedAt} prefix={t('reportedPrefix')} /> : t('neverReported')}</small>
+    </div>;
+  };
+  const handshake = (row: WireGuardAssignment) => <div className="wg-cell">
+    {row.lastHandshakeSec ? <RelativeTime value={row.lastHandshakeSec * 1000} seconds prefix={narrow ? `${t('handshake')} ` : undefined} />
+      : <span>{t('noHandshake')}</span>}
+    {(row.rxBytes != null || row.txBytes != null) && <small className="wg-technical">
+      {t('traffic', { rx: row.rxBytes?.toLocaleString() ?? '—', tx: row.txBytes?.toLocaleString() ?? '—' })}
+    </small>}
+  </div>;
+  const rowActions = (row: WireGuardAssignment) => {
+    const primary = primaryAction(row, canProfiles);
+    const primaryReason = actionDisabled(row, primary, rows);
+    const items: MenuEntry[] = actions.filter((action) => action !== primary).map((action) => {
+      const reason = actionDisabled(row, action, rows);
+      return { key: action, label: t(actionLabel(action)), danger: action === 'remove',
+        reason: reason ? t(reason) : undefined, onSelect: () => requestAction(action, [row]) };
+    });
+    return <div className="wg-row-actions">
+      <Button size="sm" disabled={busy || !!primaryReason}
+        disabledReason={primaryReason ? t(primaryReason) : undefined}
+        onClick={() => requestAction(primary, [row])}>{t(actionLabel(primary))}</Button>
+      {narrow ? <CompactActions items={items} target={`${row.name} · ${row.deviceNumber}`} disabled={busy} />
+        : <Menu items={items} label={t('moreFor', { name: row.name })} disabled={busy} />}
+    </div>;
+  };
+  const columns: Column<WireGuardAssignment>[] = narrow ? [{
+    key: 'tunnel', header: t('tunnel'), cell: (row) => <div className="wg-compact">
+      {stateCell(row)}
+      {!device && <div>{row.deviceDescription && <><bdi>{row.deviceDescription}</bdi> · </>}{deviceLink(row)}</div>}
+      {canEdit && rowActions(row)}
+      <details className="wg-disclosure">
+        <summary>{t('connectionDetails')}</summary>
+        <div className="wg-cell">{connection(row)}{handshake(row)}</div>
+      </details>
+    </div>,
+  }] : [
+    { key: 'name', header: t('tunnel'), cell: (row) => <div className="wg-cell"><strong>{row.name}</strong>{connection(row)}</div> },
+    ...(!device ? [{ key: 'device', header: t('device'), cell: deviceLink }] : []),
+    { key: 'state', header: t('state'), cell: stateCell },
+    { key: 'handshake', header: t('handshake'), cell: handshake },
   ];
-  if (canEdit) columns.push({
-    key: 'actions', header: t('actions'), headerHidden: true, shrink: true, cell: (row) => {
-      const primary = primaryAction(row, canProfiles);
-      const primaryReason = actionDisabled(row, primary, rows);
-      const items: MenuEntry[] = actions.filter((action) => action !== primary).map((action) => {
-        const reason = actionDisabled(row, action, rows);
-        return { key: action, label: t(actionLabel(action)), danger: action === 'remove',
-          reason: reason ? t(reason) : undefined, onSelect: () => requestAction(action, [row]) };
-      });
-      return <div className="wg-row-actions">
-        <Button size="sm" disabled={busy || !!primaryReason}
-          disabledReason={primaryReason ? t(primaryReason) : undefined}
-          onClick={() => requestAction(primary, [row])}>{t(actionLabel(primary))}</Button>
-        <Menu items={items} label={t('moreFor', { name: row.name })} disabled={busy} />
-      </div>;
-    },
-  });
+  if (canEdit && !narrow) columns.push({ key: 'actions', header: t('actions'), headerHidden: true, shrink: true, cell: rowActions });
 
   const createProfile = canProfiles && <Button variant="primary" size="lg" icon={<IconPlus />} onClick={() => setEditor('new')}>{t('newProfile')}</Button>;
   const assignProfile = canProfiles && profiles.length > 0
@@ -497,7 +546,7 @@ export function WireGuardTunnels({ device, showHeader }: { device?: string; show
       </div>
       {tunnelError && <ErrorState thing={t('tunnelsSubject')} detail={tunnelError} onRetry={() => { void reload(); }} />}
       {filtered.length ? <Table columns={columns} rows={filtered} rowKey={(row) => row.id}
-        aria-label={t('title')} edge={0} minWidth={device ? 520 : 680}
+        aria-label={t('title')} edge={0} minWidth={narrow ? undefined : device ? 520 : 680}
         selection={canEdit ? {
           selected, rowLabel: (row) => t('selectRow', { name: row.name, device: row.deviceNumber }),
           onToggle: (key) => setSelected((previous) => {
@@ -556,6 +605,21 @@ export function WireGuardTunnels({ device, showHeader }: { device?: string; show
       onQueued={queued} onClose={() => setAssign(null)} />}
     {peerSetup && canProfiles && <ProfilePublicKey profile={peerSetup} onClose={() => setPeerSetup(null)}
       onAssign={() => { setPeerSetup(null); setAssign({ profile: peerSetup.id }); }} />}
+    {review && <Modal open role="alertdialog"
+      title={t('reviewAction', { action: t(actionLabel(review.action)), count: review.targets.length })}
+      description={t(consequences[review.action])} onClose={() => setReview(null)} footer={<>
+        <Button size="lg" variant="ghost" onClick={() => setReview(null)}>{t('cancel')}</Button>
+        <Button size="lg" variant={review.action === 'remove' ? 'danger-primary' : 'primary'}
+          disabled={busy || !!blocked} disabledReason={blocked ? t(blocked) : undefined} onClick={() => {
+            setReview(null);
+            void perform(review.action, review.targets);
+          }}>{t(actionLabel(review.action))}</Button>
+      </>}>
+      {blocked && <Callout tone="warn" role="alert">{t(blocked)}</Callout>}
+      <CommandTargets targets={review.targets.map((row) => ({
+        number: row.deviceNumber, description: row.deviceDescription, profile: row.name,
+      }))} />
+    </Modal>}
     {confirm && <Modal open role="alertdialog" size="sm" title={confirm.title} description={confirm.body}
       onClose={() => setConfirm(null)} footer={<>
         <Button size="lg" variant="ghost" onClick={() => setConfirm(null)}>{t('cancel')}</Button>

@@ -3,6 +3,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
+import { DEVICES_REFRESH_MS } from '../data/useDevices';
 import { LANDING_WAIT_MS } from '../data/useLanding';
 import { renderInConsole, settled, stubApi } from '../test/console';
 
@@ -84,12 +85,13 @@ const row = (configurationId: number, total: number, outOfSync: number) => ({
  * The fleet's API. `hold` keeps matching answers back until release(), `fails` answers with an error; both can be set
  * later (holdNow, failNow). `drifted` says which devices answer "out of sync", `summary` what each configuration does.
  */
-function fleetApi({ hold, fails, devices = () => FLEET, summary = () => [row(4, 1, 0), row(3, 3, 2)], drifted = (n) => n !== 'D-2' }: {
+function fleetApi({ hold, fails, total, devices = () => FLEET, summary = () => [row(4, 1, 0), row(3, 3, 2)], drifted = (n) => n !== 'D-2' }: {
+  total?: number;
   hold?: RegExp; fails?: RegExp; devices?: () => typeof FLEET; summary?: () => ReturnType<typeof row>[]; drifted?: (number: string) => boolean;
 } = {}) {
   const fetch = stubApi((path) => {
     if (path.includes('/devices/search'))
-      return { devices: { items: devices(), totalItemsCount: devices().length }, configurations: { 3: { id: 3, name: 'Drift' }, 4: { id: 4, name: 'Steady' } } };
+      return { devices: { items: devices(), totalItemsCount: total ?? devices().length }, configurations: { 3: { id: 3, name: 'Drift' }, 4: { id: 4, name: 'Steady' } } };
     if (path.includes('/syncSummary')) return summary();
     const asked = /\/([^/]+)\/configStatus/.exec(path)?.[1];
     if (asked) return { configurationId: 3, currentRevision: 'b', appliedRevision: drifted(asked) ? 'a' : 'b', inSync: !drifted(asked), supported: true, lastCommand: { id: 5, status: 'done' } };
@@ -109,6 +111,8 @@ function fleetApi({ hold, fails, devices = () => FLEET, summary = () => [row(4, 
     return answer;
   });
   return {
+    searches: () => fetch.mock.calls.filter(([url, init]) =>
+      String(url).endsWith('/devices/search') && JSON.parse(String(init?.body)).pageSize > 1),
     release: () => gate.release(),
     holdNow: (what: RegExp | undefined) => {
       gate.hold = what;
@@ -138,6 +142,164 @@ const searched = async (value: string, list: string[]) => {
 };
 const legend = (label: string) => main().getByText(label, { selector: '.v2-fleet__label' }).parentElement!.textContent;
 
+describe('Devices, the scope of status counts', () => {
+  it('counts before status and after configuration, excluding failed checks and issues in other configurations', async () => {
+    fleetApi({ fails: /D-2\/configStatus/ });
+    renderInConsole(<AppRoutes />, { path: '/devices?config=4&status=offline' });
+    await main().findByText('No devices match these filters');
+    await settled();
+    expect(statusCounts()).toEqual(['1', '1', '0', '0']);
+    expect(main().getByText('Fleet total · 4')).toBeTruthy();
+    noStrip();
+    fireEvent.click(main().getByRole('button', { name: /Remove Configuration · Steady/ }));
+    await main().findByText('Gone');
+    await settled();
+    expect(statusCounts()).toEqual(['4', '1+', '1+', '1']);
+    expect(strip().textContent).toContain('1 out of sync');
+  });
+
+  it('keeps duplicates as an explicit condition when a refresh leaves no pair', async () => {
+    let twins = true;
+    fleetApi({ devices: () => FLEET.map((d) => ({ ...d, hardwareId: twins && d.id <= 2 ? 'pair' : String(d.id) })) });
+    renderInConsole(<AppRoutes />, { path: '/devices?view=cards' });
+    await main().findByText('Clean');
+    await settled();
+    fireEvent.click(main().getByRole('button', { name: 'Filter' }));
+    const duplicates = screen.getByRole('checkbox', { name: /Only duplicates/ });
+    fireEvent.click(duplicates);
+    fireEvent.keyDown(duplicates, { key: 'Escape' });
+    expect(statusCounts()).toEqual(['2', '2', '0', '0']);
+    noStrip();
+    twins = false;
+    fireEvent(document, new Event('visibilitychange'));
+    await main().findByText('No devices match these filters');
+    await settled();
+    expect(statusCounts()).toEqual(['0', '0', '0', '0']);
+    fireEvent.click(main().getByRole('button', { name: 'Remove Only duplicates' }));
+    expect(statusCounts()).toEqual(['4', '2', '1', '1']);
+    await settled();
+  });
+});
+
+describe('Devices, background refresh', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('shares the sidebar count while searching and bounds a late count by all matches, not just loaded rows', async () => {
+    let matches = 1;
+    let fleet = 1;
+    const calls: number[] = [];
+    stubApi((p, init) => {
+      if (!p.endsWith('/devices/search')) return null;
+      const { value, pageSize } = JSON.parse(String(init?.body));
+      calls.push(pageSize);
+      const totalItemsCount = value ? matches : fleet;
+      const items = Array.from({ length: Math.min(totalItemsCount, pageSize) }, (_, i) => ({ id: i + 1, number: `D-${i}` }));
+      return { devices: { items, totalItemsCount } };
+    });
+    renderInConsole(<AppRoutes />, { path: '/devices' });
+    await main().findByText('Fleet total · 1');
+    await settled();
+    search('D-');
+    await waitFor(() => expect(calls).toHaveLength(3));
+    await settled();
+    matches = fleet = 2;
+    fireEvent(document, new Event('visibilitychange'));
+    await main().findByText('Fleet total · 2');
+    await settled();
+    expect(statusCounts()[0]).toBe('2');
+    expect(calls.filter((size) => size === 1)).toHaveLength(2);
+    expect(calls.filter((size) => size === 1000)).toHaveLength(3);
+
+    matches = 1001;
+    fireEvent(document, new Event('visibilitychange'));
+    await main().findByText('Fleet total · 1,001+');
+    await settled();
+    expect(statusCounts()[0]).toBe('1000');
+    fleet = 1234;
+    fireEvent(document, new Event('visibilitychange'));
+    await main().findByText('Fleet total · 1,234');
+    await settled();
+  });
+
+  it('updates last seen after 31 minutes without moving the rows or retaining an ineligible selection', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let list = FLEET;
+    const api = fleetApi({ devices: () => list });
+    renderInConsole(<AppRoutes />, { path: '/devices?status=online' });
+    await main().findByText('Clean');
+    await waitFor(() => expect(statusCounts()).toEqual(['4', '2', '1', '1']));
+    expect(names()).toEqual(['Clean', 'Fine']);
+    fireEvent.click(main().getByRole('checkbox', { name: 'Select all on this page' }));
+    vi.setSystemTime(Date.now() + 30 * MIN);
+    list = FLEET.map((d) => ({ ...d, lastUpdate: d.id > 2 ? d.lastUpdate : Date.now() - (2 - d.id) * MIN }));
+    await act(() => vi.advanceTimersByTimeAsync(DEVICES_REFRESH_MS));
+    await waitFor(() => expect(statusCounts()).toEqual(['4', '2', '0', '2']));
+    expect(api.searches()).toHaveLength(2);
+    expect(names()).toEqual(['Clean', 'Fine']);
+    expect(main().getByRole('status').textContent).toBe('2 selected');
+    vi.useRealTimers();
+    await settled();
+    list = [{ ...list[1], lastUpdate: Date.now() }];
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(names()).toEqual(['Fine']));
+    await settled();
+    expect((main().getByRole('checkbox', { name: 'Select D-2' }) as HTMLInputElement).checked).toBe(true);
+    expect(main().getByRole('status').textContent).toBe('1 selected');
+  });
+
+  it('pauses while hidden, cancels an outstanding poll for a new search and never applies its late answer', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let list = FLEET;
+    const api = fleetApi({ devices: () => list });
+    renderInConsole(<AppRoutes />, { path: '/devices' });
+    await main().findByText('Clean');
+    await waitFor(() => expect(statusCounts()).toEqual(['4', '2', '1', '1']));
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    await act(() => vi.advanceTimersByTimeAsync(2 * DEVICES_REFRESH_MS));
+    expect(api.searches()).toHaveLength(1);
+    api.holdNow(/devices\/search/);
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    fireEvent(document, new Event('visibilitychange'));
+    expect(api.searches()).toHaveLength(2);
+    const release = api.detach();
+    vi.useRealTimers();
+    list = [FLEET[0]];
+    search('Clean');
+    await waitFor(() => expect(api.searches()).toHaveLength(3));
+    expect(api.searches()[1][1]?.signal?.aborted).toBe(true);
+    release();
+    await settled();
+    expect(names()).toEqual(['Clean']);
+    expect(statusCounts()).toEqual(['1', '1', '0', '0']);
+    expect(main().getByText('Fleet total · 4')).toBeTruthy();
+  });
+
+  it('keeps the previous snapshot on refresh failure and retries the active search', async () => {
+    const api = fleetApi();
+    renderInConsole(<AppRoutes />, { path: '/devices' });
+    await main().findByText('Clean');
+    await settled();
+    search('D-');
+    await waitFor(() => expect(api.searches()).toHaveLength(2));
+    await settled();
+    api.failNow(/devices\/search/);
+    fireEvent(document, new Event('visibilitychange'));
+    const retry = await main().findByRole('button', { name: 'Retry' });
+    expect(main().getByRole('alert').textContent).toContain('Showing the last successful result.');
+    expect(document.querySelector('.v2-pagehead')?.textContent).not.toContain('online now');
+    expect(document.querySelector('.v2-pagehead time')?.getAttribute('datetime')).toBeTruthy();
+    expect(names()).toEqual(['Drifted', 'Clean', 'Fine', 'Gone']);
+    api.failNow(undefined);
+    fireEvent.click(retry);
+    await settled();
+    expect(api.searches()).toHaveLength(4);
+    expect(api.searches().slice(1).every(([, init]) => JSON.parse(String(init?.body)).value === 'D-')).toBe(true);
+    expect(main().queryByRole('alert')).toBeNull();
+  });
+});
+
 describe.each([
   ['the table', '/devices'],
   ['the cards', '/devices?view=cards'],
@@ -150,7 +312,7 @@ describe.each([
     renderInConsole(<AppRoutes />, { path });
     await main().findByRole('link', { name: /Drifted/ }, LOAD);
     expect(statusCounts()).toEqual(['4', '—', '—', '1']);
-    expect(main().queryByText(/online now/)).toBeNull();
+    expect(document.querySelector('.v2-pagehead')?.textContent).not.toContain(' online.');
     expect(strip().textContent).toBe('Checking which need attention');
     const before = names();
     expect(before).toEqual(['Clean', 'Fine', 'Drifted', 'Gone']);
@@ -177,7 +339,7 @@ describe('Devices, when the sync check fails', () => {
     await main().findByRole('link', { name: /Drifted/ }, LOAD);
     await settled();
     expect(statusCounts()).toEqual(['4', '—', '—', '1']);
-    expect(main().queryByText(/online now/)).toBeNull();
+    expect(document.querySelector('.v2-pagehead')?.textContent).not.toContain(' online.');
     expect(strip().textContent).toBe('Couldn’t check which need attention');
   }, SLOW);
 
@@ -393,6 +555,17 @@ describe('Devices, answers that fail or come late', () => {
 });
 
 describe('the Overview', () => {
+  it('does not claim a partial sample was clear while a late answer waits for Show', async () => {
+    const api = fleetApi({ hold: /configStatus/, total: 1500 });
+    renderInConsole(<AppRoutes />, { path: '/' });
+    await main().findByText('Partial fleet coverage', {}, LOAD);
+    api.release();
+    await settled();
+    expect(main().queryByText(/No issues found|All clear/)).toBeNull();
+    fireEvent.click(main().getByRole('button', { name: 'Show' }));
+    expect(names()).toEqual(['Drifted']);
+  }, SLOW);
+
   it.each([
     ['the summary', /syncSummary/],
     ['the devices’ own answers', /configStatus/],
@@ -752,9 +925,9 @@ describe('the device page’s Activity count', () => {
       return null;
     });
     renderInConsole(<AppRoutes />, { path: `/devices/${device.number}?tab=activity` });
-    await main().findByText('2 events', undefined, { timeout: 10_000 });
+    await main().findByRole('tab', { name: /Events\s*2/ }, { timeout: 10_000 });
     await settled();
-    expect(main().getByText('2 commands')).toBeTruthy();
+    expect(main().getByRole('tab', { name: /Commands\s*2/ })).toBeTruthy();
     expect(screen.getByRole('tab', { name: /Activity/ }).querySelector('.v2-tabs__count')?.textContent).toBe('4');
   });
 });

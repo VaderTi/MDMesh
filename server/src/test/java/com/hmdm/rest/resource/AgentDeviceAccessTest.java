@@ -23,6 +23,8 @@ import com.hmdm.persistence.domain.AgentRollout;
 import com.hmdm.persistence.domain.Configuration;
 import com.hmdm.persistence.domain.Device;
 import com.hmdm.persistence.domain.DeviceAppPermission;
+import com.hmdm.persistence.domain.DeviceSearchRequest;
+import com.hmdm.persistence.domain.DeviceSearchRequest.SyncFilter;
 import com.hmdm.persistence.domain.DeviceSyncRow;
 import com.hmdm.persistence.domain.DeviceState;
 import com.hmdm.persistence.domain.RolloutDeviceRow;
@@ -56,6 +58,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
@@ -1274,6 +1277,30 @@ public class AgentDeviceAccessTest {
         summary = ((List<ConfigSyncSummary>) resource.getSyncSummary().getData()).get(0);
         assertEquals(1, summary.getInSync());
         assertEquals(1, summary.getOutOfSync());
+    }
+
+    @Test
+    public void syncFilterUsesOnlyVisibleNonWipedDevicesAndTheSameRevisionRules() throws Exception {
+        ConfigReconciler reconciler = (ConfigReconciler) deps.get(ConfigReconciler.class);
+        Set<String> accessible = ((DeviceDAO) deps.get(DeviceDAO.class)).getDeviceNumbersAccessibleToUser();
+        Integer[] visible = { VISIBLE_ID };
+        assertArrayEquals(visible, reconciler.devicesBySync(CUSTOMER, accessible, SyncFilter.IN_SYNC));
+        assertArrayEquals(visible, reconciler.devicesBySync(CUSTOMER, accessible, SyncFilter.DEFERRED));
+        appliedRevision = "old";
+        assertArrayEquals(visible, reconciler.devicesBySync(CUSTOMER, accessible, SyncFilter.OUT_OF_SYNC));
+        assertEquals(0, reconciler.devicesBySync(CUSTOMER, accessible, SyncFilter.IN_SYNC).length);
+        appliedRevision = null;
+        assertArrayEquals(visible, reconciler.devicesBySync(CUSTOMER, accessible, SyncFilter.NEVER_SEEN));
+        deviceCapabilities = "{}";
+        assertArrayEquals(visible, reconciler.devicesBySync(CUSTOMER, accessible, SyncFilter.UNSUPPORTED));
+        wiped.add(VISIBLE);
+        for (SyncFilter filter : SyncFilter.values()) {
+            assertEquals(0, reconciler.devicesBySync(CUSTOMER, accessible, filter).length);
+        }
+        DeviceSearchRequest request = new ObjectMapper().readValue(
+                "{\"sync\":\"OUT_OF_SYNC\",\"syncDeviceIds\":[2]}", DeviceSearchRequest.class);
+        assertEquals(SyncFilter.OUT_OF_SYNC, request.getSync());
+        assertNull(request.getSyncDeviceIds());
     }
 
     @Test

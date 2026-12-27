@@ -59,6 +59,20 @@ describe('AuthProvider: the role is refreshed from the server', () => {
     expect(stored()?.allDevicesAvailable).toBe(false);
   });
 
+  it('refreshes a configuration limit even with the same permissions', async () => {
+    stubApi((path) => (isCurrentUser(path) ? { ...ROLES.admin, allConfigAvailable: false } : null));
+    const { result } = signedInAs(ROLES.admin);
+    await waitFor(() => expect(result.current.user?.allConfigAvailable).toBe(false));
+    expect(stored()?.allConfigAvailable).toBe(false);
+  });
+
+  it('refreshes a renamed role even with the same permissions', async () => {
+    const renamed = { ...ROLES.observer, userRole: { ...ROLES.observer.userRole, name: 'Склад' } };
+    stubApi((path) => isCurrentUser(path) ? renamed : null);
+    const { result } = signedInAs(ROLES.observer);
+    await waitFor(() => expect(result.current.user?.userRole?.name).toBe('Склад'));
+  });
+
   it('refreshes again when the tab becomes visible', async () => {
     let answer: AuthUser = ROLES.observer;
     const fetch = stubApi((path) => (isCurrentUser(path) ? answer : null));
@@ -76,7 +90,7 @@ describe('AuthProvider: the role is refreshed from the server', () => {
   it('keeps the same user object when the role has not changed (no re-render, no new plugin request)', async () => {
     // The answer carries the full permission rows (UserRolePermission), sign-in only their names.
     const rows = (ROLES.observer.userRole?.permissions ?? []).map((p, i) => ({ id: i + 1, name: p.name, superAdmin: false }));
-    const answer = { ...ROLES.observer, userRole: { ...ROLES.observer.userRole, name: 'Observer', permissions: rows } };
+    const answer = { ...ROLES.observer, userRole: { ...ROLES.observer.userRole, permissions: rows } };
     const fetch = stubApi((path) => (isCurrentUser(path) ? answer : null));
     const { result } = signedInAs(ROLES.observer);
     const before = result.current.user;

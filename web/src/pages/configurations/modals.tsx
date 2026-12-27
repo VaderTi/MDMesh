@@ -15,7 +15,11 @@ import { CORE_ACTION_ACCESS } from '../../ext/core/access';
 import { usePermission } from '../../ext/permissions';
 import { paths } from '../../routes';
 import { appCategory, type AppCategory, type Application } from '../../api/applications';
-import { CONFIG_FIELDS, configFieldLabel } from '../../data/configFields';
+import type { ConfigSyncSummary } from '../../api/configSync';
+import { managedAppPermissionLabel } from '../../data/managedAppPermissions';
+import { ruleLabel } from '../PermissionOverride';
+import type { ChangeGroup, EditTarget } from './review';
+import { repeatedApps } from './assignmentRules';
 import {
   AppTile,
   Button,
@@ -25,6 +29,7 @@ import {
   Field,
   IconCheckSmall,
   Input,
+  LinkButton,
   Modal,
   SearchInput,
   Segmented,
@@ -536,22 +541,30 @@ export function NewConfigChooser({
   );
 }
 
-const FIELD_LABEL: Record<string, string> = Object.fromEntries(CONFIG_FIELDS.map((f) => [f.key, f.label]));
-FIELD_LABEL.applications = 'Apps';
-FIELD_LABEL.backgroundImageFileId = 'Background image';
+export interface ConfigurationReview {
+  groups: ChangeGroup[];
+  uninstall: string[];
+  kiosk: boolean;
+  removedMain?: string;
+  inactive: { applicationId: number; label: string; permission: string; state: string }[];
+}
 
 export function ApplyConfigModal({
   review,
   configurationId,
-  count,
+  sync,
+  syncPending,
+  onEdit,
   saveDisabled = false,
   saveDisabledReason,
   onCancel,
   onConfirm,
 }: {
-  review: { fields: string[]; uninstall: string[]; kiosk: boolean } | null;
+  review: ConfigurationReview | null;
   configurationId?: number;
-  count: number | null;
+  sync?: ConfigSyncSummary | null;
+  syncPending?: boolean;
+  onEdit: (target: EditTarget) => void;
   saveDisabled?: boolean;
   saveDisabledReason?: ReactNode;
   onCancel: () => void;
@@ -559,16 +572,20 @@ export function ApplyConfigModal({
 }) {
   const intl = useIntl();
   const shown = useStickyValue(review);
-  const fields = (shown?.fields ?? []).map((key) => {
-    const field = CONFIG_FIELDS.find((entry) => entry.key === key);
-    if (field) return configFieldLabel(field, intl);
-    if (key === 'managedAppPermissions') return intl.formatMessage({ id: 'configuration.review.permissions', defaultMessage: 'App permissions' });
-    return FIELD_LABEL[key] ?? key;
-  });
+  const pendingEdit = useRef<EditTarget | null>(null);
+  const count = sync === null ? null : sync?.total ?? 0;
+  const unsupported = sync?.unsupported ?? 0;
   return (
     <Modal
       open={review != null}
       onClose={onCancel}
+      size="lg"
+      focusOnClose={() => {
+        if (!pendingEdit.current) return false;
+        onEdit(pendingEdit.current);
+        pendingEdit.current = null;
+        return true;
+      }}
       title={intl.formatMessage({ id: 'configuration.review.title', defaultMessage: 'Review configuration changes' })}
       footer={
         <>
@@ -582,12 +599,15 @@ export function ApplyConfigModal({
       }
     >
       <p className="v2-configs-modalnote">
-        {count == null ? (
-          <FormattedMessage id="configuration.review.unknownDevices" defaultMessage="The device count is unavailable. Devices with a supported agent can apply changes at their next check-in." />
-        ) : count === 0 ? (
+        {configurationId == null ? (
           <FormattedMessage id="configuration.review.noDevices" defaultMessage="No devices currently use this configuration." />
+        ) : syncPending ? (
+          <FormattedMessage id="configuration.review.checking" defaultMessage="Checking assigned devices and configuration sync support" />
+        ) : count == null ? (
+          <FormattedMessage id="configuration.review.unknownDevices" defaultMessage="The device count is unavailable. Devices with a supported agent can apply changes at their next check-in." />
         ) : (
-          <FormattedMessage id="configuration.review.devices" defaultMessage="{count, plural, one {# device uses} other {# devices use}} this configuration. Supported agents apply changes at their next check-in." values={{ count }} />
+          <FormattedMessage id="configuration.review.scope" defaultMessage="Among devices you can see, {count, plural, one {# device uses} other {# devices use}} this configuration. Configuration sync · {supported} supported, {unsupported} unsupported. Wiped devices excluded. Support for individual settings can vary."
+            values={{ count, supported: Math.max(0, count - unsupported), unsupported }} />
         )}
       </p>
       {configurationId != null && count !== 0 ? (
@@ -595,19 +615,55 @@ export function ApplyConfigModal({
           <FormattedMessage id="configuration.review.viewDevices" defaultMessage="View affected devices (opens in a new tab)" />
         </Link>
       ) : null}
-      {fields.length > 0 && (
-        <ul aria-label={intl.formatMessage({ id: 'configuration.review.fields', defaultMessage: 'Changed settings' })}>
-          {fields.map((label, index) => <li key={shown?.fields[index]}>{label}</li>)}
+      {!!shown?.groups.length && (
+        <ul className="v2-configs-review" aria-label={intl.formatMessage({ id: 'configuration.review.fields', defaultMessage: 'Changed settings' })}>
+          {shown.groups.map(({ title, changes }) => (
+            <li key={title}>
+              <strong>{title}</strong>
+              {changes.map(({ label, change, target, outcome }, index) => (
+                <div key={index} className="v2-configs-review__line">
+                  <div>
+                    <div>{label}</div>
+                    <strong>{change}</strong>
+                    {outcome && <div>{outcome}</div>}
+                  </div>
+                  <LinkButton tone="inline"
+                    aria-label={intl.formatMessage({ id: 'configuration.review.editField', defaultMessage: 'Edit {field}' }, { field: label })}
+                    onClick={() => { pendingEdit.current = target; onCancel(); }}>
+                    <FormattedMessage id="configuration.review.edit" defaultMessage="Edit" />
+                  </LinkButton>
+                </div>
+              ))}
+            </li>
+          ))}
         </ul>
       )}
-      {shown?.kiosk && count !== 0 && (
+      {shown?.removedMain && (
+        <Callout tone="warn">
+          <FormattedMessage id="configuration.review.mainCleared" defaultMessage="{app} will no longer be the main app. No replacement is selected." values={{ app: shown.removedMain }} />
+        </Callout>
+      )}
+      {!!shown?.inactive.length && (
+        <Callout tone="warn">
+          <FormattedMessage id="configuration.review.inactiveRules" defaultMessage="Saving will remove the following inactive permission rules. These apps were not set to Install." />
+          {shown.inactive.map(({ applicationId, label, permission, state }) => (
+            <div className="v2-configs-permission-review" key={`${applicationId}/${permission}`}>
+              {label} · {managedAppPermissionLabel(permission)} · {ruleLabel(intl, state)}
+            </div>
+          ))}
+        </Callout>
+      )}
+      {shown?.kiosk && (
         <Callout tone="info">
           <FormattedMessage id="configuration.review.kiosk" defaultMessage="Turning off kiosk lifts it on devices that entered kiosk through this configuration." />
         </Callout>
       )}
       {!!shown?.uninstall.length && (
         <Callout tone="warn">
-          <FormattedMessage id="configuration.apps.uninstall.confirm" defaultMessage="Uninstall {apps}? These apps and their data will be removed from every device using this configuration." values={{ apps: intl.formatList(shown.uninstall) }} />
+          <FormattedMessage id="configuration.apps.uninstall.confirmPolicy" defaultMessage="Uninstall {apps}? This removes the entire package and its data on devices that apply this policy, even if a different version is installed. It also removes future installations." values={{ apps: intl.formatList(shown.uninstall) }} />
+          {configurationId != null && count != null && <div>
+            <FormattedMessage id="configuration.apps.uninstall.scope" defaultMessage="Assigned devices visible to you · {count}. The number with this package installed is unknown." values={{ count }} />
+          </div>}
         </Callout>
       )}
     </Modal>
@@ -660,6 +716,7 @@ function PickerBody({
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const available = useMemo(() => apps.filter((a) => !excludeIds.has(a.id)), [apps, excludeIds]);
+  const repeated = useMemo(() => repeatedApps(apps), [apps]);
   const counts = useMemo(() => {
     const c: Record<AppCategory, number> = { uploaded: 0, system: 0, web: 0 };
     for (const a of available) c[appCategory(a)]++;
@@ -672,7 +729,7 @@ function PickerBody({
     const needle = q.trim().toLowerCase();
     return available
       .filter((a) => appCategory(a) === cat)
-      .filter((a) => !needle || `${a.name} ${a.pkg}`.toLowerCase().includes(needle))
+      .filter((a) => !needle || `${a.name} ${a.pkg} ${a.version ?? ''}`.toLowerCase().includes(needle))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [available, cat, q]);
 
@@ -713,7 +770,7 @@ function PickerBody({
         ) : (
           shown.map((a) => (
             <label key={a.id} className={picked.has(a.id) ? 'v2-configs-picker__row is-on' : 'v2-configs-picker__row'}>
-              <Checkbox checked={picked.has(a.id)} onChange={() => toggle(a.id)} />
+              <Checkbox aria-label={repeated.get(a.id)} checked={picked.has(a.id)} onChange={() => toggle(a.id)} />
               <AppTile name={a.name} size={32} />
               <span className="v2-configs-picker__meta">
                 <span className="v2-configs-picker__name">{a.name}</span>
@@ -724,6 +781,12 @@ function PickerBody({
           ))
         )}
       </div>
+      {[...picked].some((id) => repeated.has(id)) && (
+        <div className="v2-configs-permission-review">
+          <FormattedMessage id="configuration.apps.selected" defaultMessage="Selected versions" />
+          {apps.filter((app) => picked.has(app.id)).map((app) => <div key={app.id}>{repeated.get(app.id) ?? app.name}</div>)}
+        </div>
+      )}
       <div className="v2-configs-modalform__actions">
         <Button size="lg" onClick={onClose}>
           Cancel

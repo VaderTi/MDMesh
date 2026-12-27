@@ -15,6 +15,7 @@ import { Card } from './ui/Card';
 import { EmptyState } from './ui/EmptyState';
 import { PageHeader } from './ui/PageHeader';
 import { RoutePage } from './ext/hosts/RoutePage';
+import { DeviceCountProvider } from './ext/core/DeviceCountBadge';
 import { registry } from './ext/load';
 import { RegistryProvider, useRegistry } from './ext/RegistryContext';
 import { lazyComponent } from './ext/types';
@@ -90,7 +91,7 @@ export function AppRoutes() {
         }
       />
       <Route element={<ProtectedRoute />}>
-        <Route element={<AppShell />}>
+        <Route element={<DeviceCountProvider><AppShell /></DeviceCountProvider>}>
           {pages.map((entry) => (
             <Route key={entry.key} path={entry.contribution.path} element={<RoutePage entry={entry} />} />
           ))}

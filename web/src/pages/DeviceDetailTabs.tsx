@@ -1,13 +1,16 @@
-import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useNavigationType, useSearchParams } from 'react-router';
 import { defineMessages, FormattedMessage, useIntl } from 'react-intl';
 import type { CommandHistoryItem } from '../api/commands';
 import type { DeviceEvent } from '../api/events';
-import type { LocationFix } from '../api/deviceLocations';
+import type { DeviceLocationPolicy, LocationFix } from '../api/deviceLocations';
+import { LocationPolicySummary } from './DeviceLocationPolicyCard';
 import type { TelemetrySnapshot } from '../api/telemetry';
 import { fmtCoords, fmtDateTime } from '../ui/format';
 import {
   ActivityList,
   ActivityRow,
+  Button,
   Callout,
   Card,
   CardHeader,
@@ -33,18 +36,21 @@ import {
   Grid,
   GridCell,
   KeyValueList,
+  Pagination,
   Skeleton,
   SkeletonFacts,
   SkeletonRows,
   RelativeTime,
   Segmented,
+  Tabs,
+  TabPanel,
   type KeyValueItem,
 } from '../ui';
 import { CommandsCard } from './DeviceDetailControl';
 import { DeviceDiagnosticsApproval } from './DeviceDiagnosticsApproval';
 import { LocationMap } from '../ui/LocationMap';
 import { field, useSavedView } from '../data/useSavedView';
-import { eventDetail, eventLabel } from '../data/deviceActivity';
+import { ACTIVITY_PAGE_SIZE, commandActivityPath, eventDetail, eventLabel } from '../data/deviceActivity';
 import { setupWaitMessages } from '../data/kiosk';
 import {
   DASH,
@@ -366,8 +372,27 @@ function AgentPerformanceCard({ data }: { data: Record<string, unknown> }) {
   );
 }
 
-export function TelemetryTab({ telemetry, loaded, reportedAt, waitsForSetup }: { telemetry: TelemetrySnapshot | null; loaded: boolean; reportedAt?: number; waitsForSetup?: boolean }) {
+interface PollFailure { lastSuccess: number | null; retry: () => void }
+
+function RefreshWarning({ lastSuccess, retry }: PollFailure) {
+  return (
+    <Callout tone="warn" role="alert">
+      {lastSuccess === null ? (
+        <FormattedMessage id="device.refresh.failed" defaultMessage="Could not load this section. Retrying automatically." />
+      ) : (
+        <FormattedMessage id="device.refresh.stale" defaultMessage="Data may be out of date. Last loaded {time} ({age})."
+          values={{ time: fmtDateTime(lastSuccess), age: <RelativeTime value={lastSuccess} seconds /> }} />
+      )}{' '}
+      <Button size="sm" onClick={retry}><FormattedMessage id="device.refresh.retry" defaultMessage="Retry" /></Button>
+    </Callout>
+  );
+}
+
+export function TelemetryTab({ failure, telemetry, loaded, reportedAt, waitsForSetup }: {
+  failure?: PollFailure; telemetry: TelemetrySnapshot | null; loaded: boolean; reportedAt?: number; waitsForSetup?: boolean;
+}) {
   if (!telemetry) {
+    if (failure) return <RefreshWarning {...failure} />;
     if (!loaded) {
       return (
         <Grid stretch aria-busy="true">
@@ -392,7 +417,8 @@ export function TelemetryTab({ telemetry, loaded, reportedAt, waitsForSetup }: {
   const layout = telemetryLayout(telemetryGroups(telemetry, waitsForSetup));
   return (
     <div className="v2-device-tele">
-      {reportedAt ? (
+      {failure && <RefreshWarning {...failure} />}
+      {reportedAt && !failure ? (
         <p className="v2-device-meta v2-device-tele__when">
           Reported <RelativeTime value={reportedAt} style="long" seconds />
         </p>
@@ -457,57 +483,164 @@ export function ActivityTab({
   canApproveDiagnostics,
   events,
   eventsLoaded,
+  eventsFailure,
   commands,
   commandsLoaded,
+  commandsFailure,
   now,
 }: {
   deviceId: number | string;
   canApproveDiagnostics: boolean;
   events: DeviceEvent[];
   eventsLoaded: boolean;
+  eventsFailure?: PollFailure;
   commands: CommandHistoryItem[];
   commandsLoaded: boolean;
+  commandsFailure?: PollFailure;
   now: number;
 }) {
   const intl = useIntl();
   const titleId = useId();
+  const tabId = useId();
+  const [params, setParams] = useSearchParams();
+  const view = params.get('activity') === 'commands' ? 'commands' : 'events';
+  const failure = view === 'commands' ? commandsFailure : eventsFailure;
+  const [diagnostics, setDiagnostics] = useState(false);
+  const [eventPage, setEventPage] = useState(1);
+  const eventId = params.get('event');
+  const linkedIndex = eventId ? events.findIndex((e) => String(e.id) === eventId) : -1;
+  const page = linkedIndex >= 0 ? Math.floor(linkedIndex / ACTIVITY_PAGE_SIZE) + 1
+    : Math.min(eventPage, Math.ceil(events.length / ACTIVITY_PAGE_SIZE) || 1);
+  const target = useRef<HTMLSpanElement>(null);
+  const found = linkedIndex >= 0;
+  useLayoutEffect(() => {
+    if (view !== 'events' || !found) return;
+    target.current?.focus({ preventScroll: true });
+    target.current?.closest('li')?.scrollIntoView?.({ block: 'center' });
+  }, [eventId, found, view]);
+  const [filter, setFilter] = useState({ search: '', status: '', page: 1 });
+  const linkedId = params.get('command');
+  const navigation = useNavigationType();
+  const eventOrigin = useRef<{ href: string; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const origin = eventOrigin.current;
+    if (!origin || view !== 'events') return;
+    eventOrigin.current = null;
+    if (navigation !== 'POP') return;
+    const links = document.getElementById(titleId)?.closest('.v2-card')?.querySelectorAll('a');
+    const link = Array.from(links ?? []).find((a) => a.href === origin.href);
+    link?.focus({ preventScroll: true });
+    window.scrollTo(0, origin.top);
+  }, [view, navigation, titleId]);
+  const eventsTitle = intl.formatMessage({ id: 'device.activity.events', defaultMessage: 'Events' });
+  const commandsTitle = intl.formatMessage({ id: 'device.activity.commands', defaultMessage: 'Commands' });
   return (
     <>
-      {canApproveDiagnostics ? <DeviceDiagnosticsApproval deviceId={deviceId} /> : null}
-      <Card padding="list" clip aria-labelledby={titleId}>
-        <CardHeader
-          inset
-          title="Events"
-          titleId={titleId}
-          actions={events.length ? <span className="v2-device-meta">{events.length} event{events.length === 1 ? '' : 's'}</span> : null}
+      <div className="v2-device-activity__views">
+        <Tabs<'events' | 'commands'>
+          idBase={tabId}
+          aria-label={intl.formatMessage({ id: 'device.activity.history', defaultMessage: 'Activity history' })}
+          items={[
+            { key: 'events', label: eventsTitle, count: eventsLoaded ? events.length : undefined },
+            { key: 'commands', label: commandsTitle, count: commandsLoaded ? commands.length : undefined },
+          ]}
+          value={view}
+          onChange={(key, via) => {
+            if (key === view) return;
+            const next = new URLSearchParams(params);
+            next.delete('event');
+            if (key === 'commands') next.set('activity', key);
+            else next.delete('activity');
+            setParams(next, { replace: via === 'keyboard', preventScrollReset: true });
+          }}
         />
-        {!eventsLoaded && !events.length ? (
-          <SkeletonRows compact count={4} label="Loading events" />
-        ) : events.length ? (
-          <ActivityList aria-label="Device events">
-            {events.map((e) => {
-              const detail = eventDetail(e, { commands, intl });
-              return (
-                <ActivityRow
-                  key={e.id}
-                  icon={<EventIcon type={e.type} />}
-                  tone={eventTone(e.type)}
-                  who={eventLabel(intl, e.type)}
-                  what={detail ? <span className="v2-device-evdetail">{detail}</span> : ''}
-                  when={<RelativeTime value={e.ts} />}
-                />
-              );
-            })}
-          </ActivityList>
-        ) : (
-          <div className="v2-device-cmds__empty">
-            <EmptyState bare icon={<IconHistory />} title="No events yet">
-              Boots, app installs, network changes and low battery show up here.
-            </EmptyState>
-          </div>
+        {canApproveDiagnostics && (
+          <Button size="sm" aria-expanded={diagnostics} onClick={() => setDiagnostics(!diagnostics)}>
+            <FormattedMessage id="device.activity.diagnostics" defaultMessage="Diagnostics · Phone code required" />
+          </Button>
         )}
-      </Card>
-      <CommandsCard title="Commands" items={commands} now={now} loaded={commandsLoaded} />
+      </div>
+      {canApproveDiagnostics && diagnostics ? <DeviceDiagnosticsApproval key={deviceId} deviceId={deviceId} /> : null}
+      <TabPanel idBase={tabId} tabKey={view}>
+        {failure && <RefreshWarning {...failure} />}
+        {failure?.lastSuccess === null ? null : view === 'events' ? (
+          <Card padding="list" clip aria-labelledby={titleId} onClickCapture={(e) => {
+            const link = e.target instanceof Element ? e.target.closest('a') : null;
+            if (link) eventOrigin.current = { href: link.href, top: window.scrollY };
+          }}>
+            <CardHeader
+              inset
+              title={eventsTitle}
+              titleId={titleId}
+              actions={<span className="v2-device-meta">
+                <FormattedMessage id="device.activity.eventLimit" defaultMessage="Up to 200 recent events" />
+              </span>}
+            />
+            {eventId && eventsLoaded && !found && (
+              <div role="status" className="v2-device-cmds__empty">
+                <FormattedMessage id="device.activity.missingEvent" defaultMessage="This event is outside the latest 200 events or is no longer available." />
+              </div>
+            )}
+            {events.length > ACTIVITY_PAGE_SIZE && (
+              <Pagination page={page} pageSize={ACTIVITY_PAGE_SIZE} total={events.length} noun={eventsTitle} onPageChange={(value) => {
+                setEventPage(value);
+                if (!eventId) return;
+                const next = new URLSearchParams(params);
+                next.delete('event');
+                setParams(next, { replace: true, preventScrollReset: true });
+              }} />
+            )}
+            {!eventsLoaded && !events.length ? (
+              <SkeletonRows compact count={4} label="Loading events" />
+            ) : events.length ? (
+              <ActivityList aria-label="Device events">
+                {events.slice((page - 1) * ACTIVITY_PAGE_SIZE, page * ACTIVITY_PAGE_SIZE).map((e) => {
+                  const detail = eventDetail(e, { commands, intl });
+                  return (
+                    <ActivityRow
+                      key={e.id}
+                      icon={<EventIcon type={e.type} />}
+                      tone={eventTone(e.type)}
+                      who={eventId === String(e.id)
+                        ? <span ref={target} tabIndex={-1} aria-current="true" className="v2-device-linked-event">{eventLabel(intl, e.type)}</span>
+                        : eventLabel(intl, e.type)}
+                      whoTo={commandActivityPath(deviceId, e)}
+                      what={detail ? <span className="v2-device-evdetail">{detail}</span> : ''}
+                      when={<RelativeTime value={e.ts} />}
+                    />
+                  );
+                })}
+              </ActivityList>
+            ) : (
+              <div className="v2-device-cmds__empty">
+                <EmptyState bare icon={<IconHistory />} title="No events yet">
+                  Boots, app installs, network changes and low battery show up here.
+                </EmptyState>
+              </div>
+            )}
+          </Card>
+        ) : (
+          <CommandsCard
+            title={commandsTitle} items={commands} now={now} loaded={commandsLoaded}
+            filter={linkedId ? { search: linkedId, status: params.get('result') ?? '', page: 1 } : filter}
+            exact={!!linkedId}
+            created={linkedId ? params.get('created') : null}
+            onFilter={(nextFilter) => {
+              setFilter(nextFilter);
+              if (linkedId) {
+                const next = new URLSearchParams(params);
+                if (nextFilter.search !== linkedId) {
+                  next.delete('command');
+                  next.delete('created');
+                  next.delete('result');
+                } else if (nextFilter.status) next.set('result', nextFilter.status);
+                else next.delete('result');
+                setParams(next, { replace: true, preventScrollReset: true });
+              }
+            }}
+          />
+        )}
+      </TabPanel>
     </>
   );
 }
@@ -596,6 +729,10 @@ function LocationList({ fixes, labelledBy }: { fixes: LocationFix[]; labelledBy:
 }
 
 export function LocationTab({
+  policy,
+  policyChanged,
+  policyError,
+  onOpenPolicy,
   fixes,
   error,
   doNotTrack,
@@ -605,6 +742,10 @@ export function LocationTab({
   onRangeChange,
 }: {
   fixes: LocationFix[] | null;
+  policy?: DeviceLocationPolicy | null;
+  policyChanged?: boolean;
+  policyError?: string | null;
+  onOpenPolicy?: () => void;
   error: string | null;
   doNotTrack: boolean | null;
   /** Loads the fixes again: the error's Retry (a check-in reloads them on its own). */
@@ -665,6 +806,7 @@ export function LocationTab({
           </>
         }
       />
+      <LocationPolicySummary policy={policy ?? null} onOpen={onOpenPolicy} changed={policyChanged} error={policyError} />
       {error ? <ErrorState thing="the location history" detail={error} onRetry={onRefresh} retrying={refreshing} /> : null}
       {doNotTrack ? (
         <Callout tone="info" icon={<IconInfo />}>
@@ -687,7 +829,7 @@ export function LocationTab({
       ) : null}
       {fixes && fixes.length === 0 && !inRange && !doNotTrack ? (
         <EmptyState bare icon={<IconPin />} title="No location reported yet">
-          Wake the device, or switch it to Accurate location mode.
+          <FormattedMessage id="device.locationPolicy.noFix" defaultMessage="The first point will appear when the device reports a location." />
         </EmptyState>
       ) : null}
       {map ? (

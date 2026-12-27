@@ -13,6 +13,8 @@ const TEMPLATE = { id: 2, name: 'MIUI (Xiaomi Redmi)', kioskMode: false };
 const LOBBY = { id: 8, name: 'Lobby', kioskMode: false };
 
 const NO_DEVICES = [{ configurationId: 7, total: 0, inSync: 0, outOfSync: 0, unsupported: 0, neverSeen: 0 }];
+const APP_SUMMARY = '/private/configurations/app-summary';
+const DEVICES = '/private/devices/search';
 
 /**
  * Renders the list page; `configs` null: the list answers a 500 (an HTML page, as a proxy in front would).
@@ -42,6 +44,8 @@ function open(
       return null;
     }
     if (p === '/private/configurations/search' || p === '/private/configurations/list') return list;
+    if (p === APP_SUMMARY) return list.map((c) => ({ configurationId: c.id, assignedCount: 0 }));
+    if (p === DEVICES) return { unassignedOnly: true, devices: { items: [], totalItemsCount: 0 }, configurations: {} };
     if (p.startsWith('/private/configurations/applications/')) return [];
     if (p === '/private/configurations/7') return { ...WAREHOUSE, extensions: {} };
     if (p === '/private/configurations/2') return { ...TEMPLATE, extensions: {} };
@@ -75,6 +79,79 @@ async function askDelete(name: string) {
 }
 
 describe('configurations list', () => {
+  it('uses one app summary for 50 cards and never downloads a matrix or the library', async () => {
+    const configs = Array.from({ length: 50 }, (_, i) => ({ id: i + 10, name: `Profile ${i}`, mainAppId: 42 }));
+    const fetch = open(configs, {
+      answer: (p) => p === APP_SUMMARY ? configs.map((c, i) => ({
+        configurationId: c.id, assignedCount: i, mainAppId: 42, mainAppName: 'Maps', mainAppVersion: '1.8',
+      })).reverse() : undefined,
+    });
+    const last = within(await screen.findByRole('article', { name: 'Profile 49' }));
+    await loaded();
+    expect(last.getByText('Maps 1.8')).toBeTruthy();
+    expect(last.getByText('49')).toBeTruthy();
+    const urls = fetch.mock.calls.map(([url]) => String(url));
+    expect(urls.filter((url) => url.endsWith(APP_SUMMARY))).toHaveLength(1);
+    expect(urls.some((url) => /configurations\/applications\/|applications\/search/.test(url))).toBe(false);
+  });
+
+  it('keeps a zero count, rejects a stale main version and retries gaps without opening the editor', async () => {
+    let updated = false;
+    open([{ ...WAREHOUSE, mainAppId: 3 }, LOBBY], {
+      answer: (p) => p === APP_SUMMARY ? [
+        { configurationId: 8, assignedCount: 0 },
+        { configurationId: 7, assignedCount: 2, mainAppId: updated ? 3 : 1, mainAppPkg: 'org.example.scan' },
+      ] : undefined,
+    });
+    const alert = await screen.findByRole('alert');
+    await loaded();
+    const facts = (name: string) => [...screen.getByRole('article', { name }).querySelectorAll('dd')].map((e) => e.textContent);
+    expect(facts('Lobby').slice(0, 2)).toEqual(['—', '0']);
+    expect(facts('Warehouse').slice(0, 2)).toEqual(['—', '—']);
+    updated = true;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('org.example.scan')).toBeTruthy();
+    await loaded();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(facts('Warehouse')[1]).toBe('2');
+  });
+
+  it('uses the filtered total, including devices beyond the first 1000, and offers View without edit rights', async () => {
+    const fetch = open([WAREHOUSE], {
+      user: role(105, ['configurations']),
+      answer: (p, init) => p === DEVICES && JSON.parse(String(init?.body)).unassignedOnly
+        ? { unassignedOnly: true, devices: { items: [{ id: 1001, number: 'Last' }], totalItemsCount: 23 } }
+        : undefined,
+    });
+    const link = await screen.findByRole('link', { name: '23 devices have no configuration · View' });
+    expect(link.getAttribute('href')).toBe('/devices?config=none');
+    await loaded();
+    const requests = fetch.mock.calls.filter(([url]) => String(url).endsWith(DEVICES)).map(([, init]) => JSON.parse(String(init?.body)));
+    expect(requests.filter((r) => r.unassignedOnly)).toEqual([expect.objectContaining({ pageNum: 1, pageSize: 1 })]);
+  });
+
+  it('does not present an unfiltered total or an empty app summary from an older server as zero', async () => {
+    open([WAREHOUSE], {
+      answer: (p) => p === DEVICES ? { devices: { items: [{ id: 1 }], totalItemsCount: 1001 } } : p === APP_SUMMARY ? [] : undefined,
+    });
+    expect(await screen.findByText('Unassigned device count unavailable')).toBeTruthy();
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    await loaded();
+    expect(screen.queryByRole('link', { name: /no configuration/ })).toBeNull();
+    expect(screen.getByRole('article', { name: 'Warehouse' }).querySelectorAll('dd')[1].textContent).toBe('—');
+  });
+
+  it('only offers View when there is no destination and skips the app summary', async () => {
+    const fetch = open([], {
+      answer: (p) => p === DEVICES
+        ? { unassignedOnly: true, devices: { items: [{ id: 1001, number: 'Last' }], totalItemsCount: 1 } }
+        : undefined,
+    });
+    await screen.findByRole('link', { name: '1 device has no configuration · View' });
+    await loaded();
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith(APP_SUMMARY))).toBe(false);
+  });
+
   it('says why the list didn’t load, in words and without the HTTP status', async () => {
     // The 500 is in place before the page renders: swapped in after, it can lose the race with the first request.
     open(null);

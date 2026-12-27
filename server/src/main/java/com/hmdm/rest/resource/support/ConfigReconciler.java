@@ -10,6 +10,9 @@ import com.hmdm.persistence.domain.Device;
 import com.hmdm.persistence.domain.DeviceAppOverride;
 import com.hmdm.persistence.domain.DeviceAppPermission;
 import com.hmdm.persistence.domain.DeviceLocationPolicy;
+import com.hmdm.persistence.domain.DeviceSearchRequest.SyncFilter;
+import com.hmdm.persistence.domain.DeviceSyncRow;
+import com.hmdm.rest.json.agent.ConfigSyncSummary;
 import com.hmdm.rest.json.agent.DesiredAppPermissions;
 import com.hmdm.rest.json.agent.DesiredConfig;
 import com.hmdm.util.AgentCapabilityTokens;
@@ -21,11 +24,17 @@ import org.slf4j.LoggerFactory;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Desired-state reconciliation for the command-driven agent. Called from every check-in: if the device's
@@ -123,6 +132,76 @@ public class ConfigReconciler {
 
     private DesiredConfigBuilder prepare(Snapshot s) {
         return DesiredConfigBuilder.prepare(s.cfg, s.apps, extensionPoints.contributors(s.cfg.getCustomerId()), s.rules);
+    }
+
+    /** Both the dashboard and the filtered list use the same snapshot and per-device revision rules. */
+    public List<ConfigSyncSummary> syncSummary(Integer customerId, Set<String> accessible) {
+        return syncSummary(customerId, accessible, (bucket, id) -> {});
+    }
+
+    public Integer[] devicesBySync(Integer customerId, Set<String> accessible, SyncFilter filter) {
+        List<Integer> ids = new ArrayList<>();
+        syncSummary(customerId, accessible, (bucket, id) -> {
+            if (bucket == filter) ids.add(id);
+        });
+        return ids.toArray(new Integer[0]);
+    }
+
+    private List<ConfigSyncSummary> syncSummary(Integer customerId, Set<String> accessible,
+                                                BiConsumer<SyncFilter, Integer> include) {
+        Map<Integer, DesiredConfigBuilder> baseByConfig = new HashMap<>();
+        Map<Integer, ConfigSyncSummary> out = new LinkedHashMap<>();
+        List<DeviceSyncRow> rows = commandDAO.listDevicesForSync(customerId).stream()
+                .filter(row -> accessible.contains(row.getDeviceNumber())).collect(Collectors.toList());
+        Integer[] ids = rows.stream().filter(row -> !row.isWiped()).map(DeviceSyncRow::getDeviceId).toArray(Integer[]::new);
+        Map<Integer, List<DeviceAppPermission>> overrides = ids.length == 0 ? Collections.emptyMap()
+                : unsecureDAO.getDeviceAppPermissionsForDevices(ids).stream()
+                        .collect(Collectors.groupingBy(DeviceAppPermission::getDeviceId));
+        Map<Integer, List<DeviceAppOverride>> rules = unsecureDAO.getAppOverrides(ids).stream()
+                .filter(r -> r.getSerialNumber() == 0).collect(Collectors.groupingBy(DeviceAppOverride::getDeviceId));
+        Map<Integer, DeviceLocationPolicy> locations = unsecureDAO.getDeviceLocationPolicies(ids)
+                .stream().collect(Collectors.toMap(p -> p.getDeviceId(), p -> p));
+        for (DeviceSyncRow row : rows) {
+            Integer cfgId = row.getConfigurationId();
+            ConfigSyncSummary s = out.computeIfAbsent(cfgId, id -> { ConfigSyncSummary x = new ConfigSyncSummary(); x.setConfigurationId(id); return x; });
+            if (row.isWiped()) {
+                s.setWiped(s.getWiped() + 1);
+                continue;
+            }
+            s.setTotal(s.getTotal() + 1);
+            // containsKey/put, not computeIfAbsent: a configuration whose plugin fails has a null document, which
+            // computeIfAbsent wouldn't keep, so the document would be rebuilt (and fail again) for every device on it.
+            if (!baseByConfig.containsKey(cfgId)) {
+                baseByConfig.put(cfgId, summaryBase(cfgId));
+            }
+            DesiredConfigBuilder base = rules.containsKey(row.getDeviceId())
+                    ? summaryBase(cfgId, rules.get(row.getDeviceId())) : baseByConfig.get(cfgId);
+            DesiredConfig doc = base == null ? null : base.forDevice(
+                    overrides.getOrDefault(row.getDeviceId(), Collections.emptyList()), locations.get(row.getDeviceId()),
+                    row.getWifiRadioOverride());
+            Set<String> tokens = AgentCapabilityTokens.flatten(row.getCapabilitiesJson());
+            // Per device: an agent without app permission support is compared with what it can apply.
+            String current = statusRevision(doc, tokens);
+            boolean supported = AgentCapabilityTokens.isAllowed(DesiredConfigBuilder.CAPABILITY, tokens);
+            if (!supported) {
+                s.setUnsupported(s.getUnsupported() + 1);
+                include.accept(SyncFilter.UNSUPPORTED, row.getDeviceId());
+            } else if (row.getAppliedConfigRevision() == null) {
+                s.setNeverSeen(s.getNeverSeen() + 1);
+                include.accept(SyncFilter.NEVER_SEEN, row.getDeviceId());
+            } else if (row.getAppliedConfigRevision().equals(current)) {
+                s.setInSync(s.getInSync() + 1);
+                include.accept(SyncFilter.IN_SYNC, row.getDeviceId());
+                if (row.isLastApplyDeferred()) {
+                    s.setDeferred(s.getDeferred() + 1);
+                    include.accept(SyncFilter.DEFERRED, row.getDeviceId());
+                }
+            } else {
+                s.setOutOfSync(s.getOutOfSync() + 1);
+                include.accept(SyncFilter.OUT_OF_SYNC, row.getDeviceId());
+            }
+        }
+        return new ArrayList<>(out.values());
     }
 
     /** Once per configuration, within the summary's snapshot. Overrides are loaded in bulk by the caller. */

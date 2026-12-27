@@ -339,6 +339,8 @@ describe('list.column, list.rowAction, list.bulkAction on Devices', () => {
     await waitFor(() => expect(headers()).not.toContain('Num ↓'));
     expect(headers()).toContain('Status ↑');
     expect(firstColumn('Device')).toEqual([expect.stringContaining('Front desk'), expect.stringContaining('Back office')]);
+    // Returning to the tab also refreshes the active device search.
+    await settled();
   });
 
   it('keeps a broken cell to its cell: a throw shows —, a value React cannot render an error mark', async () => {

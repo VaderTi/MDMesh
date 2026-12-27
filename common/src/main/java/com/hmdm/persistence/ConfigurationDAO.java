@@ -29,6 +29,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.NoSuchAlgorithmException;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,12 +42,14 @@ import com.hmdm.event.EventService;
 import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.ApplicationSetting;
 import com.hmdm.persistence.domain.Configuration;
+import com.hmdm.persistence.domain.ConfigurationAppSummary;
 import com.hmdm.persistence.domain.ConfigurationFile;
 import com.hmdm.persistence.domain.ConfigurationUsage;
 import com.hmdm.persistence.domain.ManagedAppPermission;
 import com.hmdm.persistence.mapper.ApplicationMapper;
 import com.hmdm.persistence.domain.ConfigurationApplicationParameters;
 import com.hmdm.persistence.mapper.ConfigurationMapper;
+import com.hmdm.security.SecurityContext;
 import com.hmdm.security.SecurityException;
 import com.hmdm.util.CryptoUtil;
 import com.hmdm.util.DesiredConfigBuilder;
@@ -138,6 +141,7 @@ public class ConfigurationDAO extends AbstractLinkedDAO<Configuration, Applicati
         return this.mapper.countBackgroundImageFileReferences(fileId) > 0;
     }
 
+    @Transactional
     public void insertConfiguration(Configuration config) {
         insertRecord(config, configuration -> {
             this.mapper.insertConfiguration(configuration);
@@ -145,7 +149,7 @@ public class ConfigurationDAO extends AbstractLinkedDAO<Configuration, Applicati
             if (configuration.getApplicationSettings() != null && !configuration.getApplicationSettings().isEmpty()) {
                 this.mapper.insertConfigurationApplicationSettings(configuration.getId(), configuration.getApplicationSettings());
             }
-            insertManagedAppPermissions(configuration);
+            saveManagedAppPermissions(configuration);
             if (configuration.getApplicationUsageParameters() != null && !configuration.getApplicationUsageParameters().isEmpty()) {
                 this.mapper.saveConfigurationApplicationUsageParameters(configuration.getId(), configuration.getApplicationUsageParameters());
             }
@@ -171,6 +175,14 @@ public class ConfigurationDAO extends AbstractLinkedDAO<Configuration, Applicati
      * Applications page, a new version) can change a configuration's apps under the editor, and the console still holds
      * that app's rules, so refusing would make the configuration unsaveable.
      */
+    private void saveManagedAppPermissions(Configuration configuration) {
+        insertManagedAppPermissions(configuration);
+        if ((configuration.getManagedAppPermissions() != null || configuration.getApplications() != null)
+                && applicationMapper.hasAppPermissionConflict(Collections.singleton(configuration.getId()), null)) {
+            throw new AppPermissionConflictException();
+        }
+    }
+
     private void insertManagedAppPermissions(Configuration configuration) {
         if (configuration.getManagedAppPermissions() == null) return;
         final Set<Integer> installed = this.mapper.getPlainConfigurationAppsOptimized(configuration.getId()).stream()
@@ -180,6 +192,8 @@ public class ConfigurationDAO extends AbstractLinkedDAO<Configuration, Applicati
                 .filter(rule -> installed.contains(rule.getApplicationId())).collect(Collectors.toList());
         if (!kept.isEmpty()) {
             this.mapper.insertManagedAppPermissions(configuration.getId(), kept);
+            // A concurrent package rename cannot see newly inserted rules until this save commits.
+            this.applicationMapper.lockPermissionPackages(configuration.getId());
         }
     }
 
@@ -211,7 +225,7 @@ public class ConfigurationDAO extends AbstractLinkedDAO<Configuration, Applicati
                     if (configuration.getManagedAppPermissions() != null) {
                         this.mapper.removeManagedAppPermissions(configuration.getId());
                     }
-                    insertManagedAppPermissions(configuration);
+                    saveManagedAppPermissions(configuration);
                     if (configuration.getApplicationUsageParameters() != null && !configuration.getApplicationUsageParameters().isEmpty()) {
                         this.mapper.saveConfigurationApplicationUsageParameters(configuration.getId(), configuration.getApplicationUsageParameters());
                     }
@@ -296,6 +310,14 @@ public class ConfigurationDAO extends AbstractLinkedDAO<Configuration, Applicati
                 },
                 SecurityException::onConfigurationAccessViolation
         );
+    }
+
+    /** Resolving a main app outside the assigned rows needs the same permission as the app library. */
+    public List<ConfigurationAppSummary> getAppSummary() {
+        SecurityContext context = SecurityContext.get();
+        return context.getCurrentUser()
+                .map(user -> mapper.getAppSummary(user.getCustomerId(), user.getId(), context.hasPermission("applications")))
+                .orElse(Collections.emptyList());
     }
 
     public List<Application> getConfigurationApplications(Integer id) {

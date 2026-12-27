@@ -1,24 +1,31 @@
 // The configuration editor's assigned-apps table, with search, an "On devices" filter and a sort once the list is
 // long. The controls only choose which rows show and in what order: every edit goes to the editor's draft by app id,
 // so what is saved, the changed count and the leave guard never depend on them.
-import { useId, useRef, useState, type ReactNode } from 'react';
-import { FormattedMessage, defineMessages, useIntl, type NoMessageValues } from 'react-intl';
+import { useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { FormattedMessage, defineMessages, useIntl, type IntlShape, type NoMessageValues } from 'react-intl';
 import type { ConfigApp } from '../../api/configurations';
+import { managedAppPermissionLabel } from '../../data/managedAppPermissions';
+import { scrollToProblem } from '../../ui/scrollToProblem';
+import { ruleLabel } from '../PermissionOverride';
+import { actionOf, appLabel, repeatedApps, type PackagePermission } from './assignmentRules';
 import {
   AppTile,
   breakAfter,
   Button,
+  Callout,
   Checkbox,
   EmptyState,
   IconButton,
   IconClose,
   IconSearch,
   LabelledSelect,
+  LinkButton,
   SearchInput,
   Segmented,
   Select,
   SkeletonRows,
   Table,
+  Tooltip,
   type Column,
 } from '../../ui';
 
@@ -33,6 +40,25 @@ const ACTION: Record<Exclude<StateFilter, 'all'>, number> = { install: 1, skip: 
 /** Sort by state in the filter's order: Install, Do not install, Remove, then anything else. */
 const STATE_RANK: Record<number, number> = { 1: 0, 0: 1, 2: 2, 4: 3 };
 
+export function appActionLabel(intl: IntlShape, action: number) {
+  switch (action) {
+    case 0: return intl.formatMessage({ id: 'configuration.apps.skip', defaultMessage: 'Do not install' });
+    case 1: return intl.formatMessage({ id: 'configuration.apps.install', defaultMessage: 'Install' });
+    case 2: return intl.formatMessage({ id: 'configuration.apps.legacy', defaultMessage: 'Remove (legacy)' });
+    case 4: return intl.formatMessage({ id: 'configuration.apps.uninstall', defaultMessage: 'Uninstall' });
+    default: return `#${action}`;
+  }
+}
+
+function actionHelp(action: number) {
+  switch (action) {
+    case 0: return <FormattedMessage id="configuration.apps.skipHelp" defaultMessage="Keeps this row, the installed app and its data. No new installation." />;
+    case 1: return <FormattedMessage id="configuration.apps.installHelp" defaultMessage="Keeps this row. Installs or updates the app without clearing its data." />;
+    case 2: return <FormattedMessage id="configuration.apps.legacyHelp" defaultMessage="Keeps this row. MDMesh keeps the app and data. A legacy launcher receives a removal request and may erase both." />;
+    case 4: return <FormattedMessage id="configuration.apps.uninstallHelp" defaultMessage="Keeps this row. Removes the entire package and its data, even after reinstallation." />;
+  }
+}
+
 const SORT_LABEL: Record<SortKey, string> = { name: 'Name', pkg: 'Package', state: 'On devices' };
 const text = defineMessages<{ actionColumn: NoMessageValues; kioskColumn: NoMessageValues; control: { column: string; app: string } }>({
   actionColumn: { id: 'configEditor.apps.actionColumn', defaultMessage: 'On devices' },
@@ -44,13 +70,15 @@ const text = defineMessages<{ actionColumn: NoMessageValues; kioskColumn: NoMess
   },
 });
 
-const actionOf = (a: ConfigApp) => a.action ?? 1;
 const nameOf = (a: ConfigApp) => a.name ?? a.pkg ?? `#${a.id}`;
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
+export type AppTarget = { id: number; permission?: string; kiosk?: boolean };
 export interface AssignedAppsProps {
+  ref?: Ref<(target: AppTarget) => void>;
   /** The draft's assigned apps. */
   apps: ConfigApp[];
+  conflicts: PackagePermission[];
   /** The assigned apps have loaded, or failed to (`error`). */
   ready: boolean;
   error: boolean;
@@ -61,13 +89,15 @@ export interface AssignedAppsProps {
   onKioskVisibility: (id: number, shown: boolean) => void;
   onRemove: (id: number) => void;
   /** Optional controls rendered within an installed app's App cell. */
-  renderAppDetails?: (app: ConfigApp) => ReactNode;
+  renderAppDetails?: (app: ConfigApp, repeated?: string) => ReactNode;
   /** Changes when the editor discards its edits: the rows are filed again by their restored state. */
   resetKey: number;
 }
 
 export function AssignedApps({
+  ref,
   apps,
+  conflicts,
   ready,
   error,
   readOnly,
@@ -81,6 +111,8 @@ export function AssignedApps({
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<StateFilter>('all');
   const [sort, setSort] = useState<SortKey>('name');
+  const [target, setTarget] = useState<AppTarget>();
+  const repeated = useMemo(() => repeatedApps(apps), [apps]);
   const searchRef = useRef<HTMLInputElement>(null);
   const intl = useIntl();
   const actionHeader = intl.formatMessage(text.actionColumn);
@@ -123,7 +155,7 @@ export function AssignedApps({
   const rows = apps.filter(
     (a) =>
       !filed.has(a.id) ||
-      ((!needle || (a.name ?? '').toLowerCase().includes(needle) || (a.pkg ?? '').toLowerCase().includes(needle)) &&
+      ((!needle || [a.name, a.pkg, a.version].some((v) => v?.toLowerCase().includes(needle))) &&
         (shownFilter === 'all' || stateOf(a) === ACTION[shownFilter])),
   );
   if (controls) {
@@ -147,9 +179,32 @@ export function AssignedApps({
     searchRef.current?.focus();
   };
 
+  const reveal = (next: AppTarget) => {
+    clear();
+    setTarget(next);
+  };
+  useImperativeHandle(ref, () => reveal);
+  // The target may be hidden by either filter. Wait for the full table before opening the disclosure.
+  useLayoutEffect(() => {
+    if (!target) return;
+    const details = document.getElementById(`app-permissions-${target.id}`) as HTMLDetailsElement | null;
+    const { permission } = target;
+    if (details && permission) {
+      details.open = true;
+      const field = [...details.querySelectorAll<HTMLElement>('[data-permissions]')]
+        .find((el) => el.dataset.permissions?.split(' ').includes(permission));
+      scrollToProblem(field ?? details);
+    } else {
+      const action = document.getElementById(`app-action-${target.id}`);
+      const kiosk = target.kiosk ? action?.closest('tr')?.querySelector<HTMLElement>('input[type=checkbox]:enabled') : null;
+      scrollToProblem(kiosk ?? action ?? document.getElementById('apps'));
+    }
+    setTarget(undefined);
+  }, [target]);
+
   const edit = { readOnly, onAction, onKioskVisibility, onRemove };
   const columns: Column<ConfigApp>[] = [
-    { key: 'app', header: 'App', className: 'v2-cfged-apps__app', cell: (a) => <AppCell app={a} details={renderAppDetails?.(a)} /> },
+    { key: 'app', header: 'App', className: 'v2-cfged-apps__app', cell: (a) => <AppCell app={a} details={renderAppDetails?.(a, repeated.get(a.id))} /> },
     {
       key: 'action',
       header: actionHeader,
@@ -157,7 +212,7 @@ export function AssignedApps({
       className: 'v2-cfged-apps__action',
       cell: (a) => (
         <StackedControl header={actionHeader}>
-          <ActionCell app={a} column={actionHeader} {...edit} />
+          <ActionCell app={a} repeated={repeated.get(a.id)} column={actionHeader} {...edit} />
         </StackedControl>
       ),
     },
@@ -170,7 +225,7 @@ export function AssignedApps({
             className: 'v2-cfged-apps__kiosk',
             cell: (a: ConfigApp) => (
               <StackedControl header={kioskHeader}>
-                <KioskCell app={a} column={kioskHeader} {...edit} />
+                <KioskCell app={a} repeated={repeated.get(a.id)} column={kioskHeader} {...edit} />
               </StackedControl>
             ),
           },
@@ -185,15 +240,36 @@ export function AssignedApps({
       cell: (a) =>
         readOnly ? null : (
           <div className="v2-rowactions">
-            <IconButton size="xs" label={`Remove ${nameOf(a)}`} onClick={() => onRemove(a.id)}>
-              <IconClose />
-            </IconButton>
+            <Tooltip content={<FormattedMessage id="configuration.apps.dropHelp" defaultMessage="Remove this row only. MDMesh keeps the installed app and its data." />}>
+              <IconButton size="xs" label={intl.formatMessage({ id: 'configuration.apps.drop', defaultMessage: 'Remove row · {app}' }, { app: repeated.get(a.id) ?? nameOf(a) })} onClick={() => onRemove(a.id)}>
+                <IconClose />
+              </IconButton>
+            </Tooltip>
           </div>
         ),
     },
   ];
   return (
     <>
+      {conflicts.length > 0 && (
+        <div id="app-permission-conflicts">
+          <Callout tone="warn" role="status">
+            <FormattedMessage id="configEditor.apps.resolvePermissions" defaultMessage="Choose one rule for each permission across all versions of a package." />
+            {conflicts.map(({ pkg, permission, rows }) => (
+              <div key={`${pkg}/${permission}`}>
+                <strong>{pkg} · {managedAppPermissionLabel(permission)}</strong>
+                {rows.map(({ app, after }) => after && (
+                  <div key={app.id}>
+                    <LinkButton tone="inline" onClick={() => reveal({ id: app.id, permission })}>
+                      {appLabel(app)} · {ruleLabel(intl, after)}
+                    </LinkButton>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </Callout>
+        </div>
+      )}
       {controls ? (
         <div className="v2-cfged-appsbar">
           <SearchInput
@@ -212,7 +288,7 @@ export function AssignedApps({
               { value: 'all', label: 'All', count: apps.length },
               { value: 'install', label: 'Install', count: count('install') },
               { value: 'skip', label: 'Do not install', count: count('skip') },
-              { value: 'remove', label: 'Remove', count: count('remove') },
+              { value: 'remove', label: appActionLabel(intl, 2), count: count('remove') },
               { value: 'uninstall', label: intl.formatMessage({ id: 'configuration.apps.uninstall', defaultMessage: 'Uninstall' }), count: count('uninstall') },
             ]}
           />
@@ -280,7 +356,7 @@ function StackedControl({ header, children }: { header: string; children: ReactN
   );
 }
 
-type EditProps = Pick<AssignedAppsProps, 'readOnly' | 'onAction' | 'onKioskVisibility' | 'onRemove'>;
+type EditProps = Pick<AssignedAppsProps, 'readOnly' | 'onAction' | 'onKioskVisibility' | 'onRemove'> & { repeated?: string };
 
 function AppCell({ app: a, details }: { app: ConfigApp; details?: ReactNode }) {
   const name = nameOf(a);
@@ -302,24 +378,28 @@ function AppCell({ app: a, details }: { app: ConfigApp; details?: ReactNode }) {
 }
 
 /** A row control's name: the column header the user sees, then the app (WCAG 2.5.3, the visible label first). */
-function useControlName(column: string, a: ConfigApp) {
-  return useIntl().formatMessage(text.control, { column, app: nameOf(a) });
+function useControlName(column: string, a: ConfigApp, repeated?: string) {
+  return useIntl().formatMessage(text.control, { column, app: repeated ?? nameOf(a) });
 }
 
-function ActionCell({ app: a, column, readOnly, onAction }: { app: ConfigApp; column: string } & EditProps) {
+function ActionCell({ app: a, repeated, column, readOnly, onAction }: { app: ConfigApp; column: string } & EditProps) {
+  const intl = useIntl();
+  const help = useId();
   return (
-    <Select
-      size="sm"
-      aria-label={useControlName(column, a)}
-      value={actionOf(a)}
-      disabled={readOnly}
-      onChange={(e) => onAction(a.id, Number(e.target.value))}
-    >
-      <option value={1}>Install</option>
-      <option value={2}>Remove</option>
-      <option value={4}><FormattedMessage id="configuration.apps.uninstall" defaultMessage="Uninstall" /></option>
-      <option value={0}>Do not install</option>
-    </Select>
+    <div id={`app-action-${a.id}`} className="v2-cfged-action">
+      {repeated && <span className="v2-cfged-app__ver">{a.version || `#${a.id}`}</span>}
+      <Select
+        size="sm"
+        aria-label={useControlName(column, a, repeated)}
+        aria-describedby={help}
+        value={actionOf(a)}
+        disabled={readOnly}
+        onChange={(e) => onAction(a.id, Number(e.target.value))}
+      >
+        {[1, 0, 2, 4].map((action) => <option key={action} value={action}>{appActionLabel(intl, action)}</option>)}
+      </Select>
+      <span id={help} className="v2-cfged-app__help">{actionHelp(actionOf(a))}</span>
+    </div>
   );
 }
 
@@ -327,12 +407,14 @@ function ActionCell({ app: a, column, readOnly, onAction }: { app: ConfigApp; co
  * Show in kiosk: whether this installed app appears and launches in kiosk mode. The box is named by its column; the
  * word beside it (Shown, Hidden, or why it can't be changed) is its description.
  */
-function KioskCell({ app: a, column, readOnly, onKioskVisibility }: { app: ConfigApp; column: string } & EditProps) {
+function KioskCell({ app: a, repeated, column, readOnly, onKioskVisibility }: { app: ConfigApp; column: string } & EditProps) {
   const statusId = useId();
-  const name = useControlName(column, a);
+  const name = useControlName(column, a, repeated);
   const action = actionOf(a);
   const shown = a.showIcon !== false;
-  const kioskText = action !== 1 ? (action === 2 || action === 4 ? 'Removed' : 'Not installed') : shown ? 'Shown' : 'Hidden';
+  const kioskText = action !== 1
+    ? <FormattedMessage id="configuration.apps.outOfKiosk" defaultMessage="Outside kiosk" />
+    : shown ? 'Shown' : 'Hidden';
   return (
     <Checkbox
       className={`v2-cfged-app__kiosk is-${action !== 1 ? 'off' : shown ? 'on' : 'hidden'}`}

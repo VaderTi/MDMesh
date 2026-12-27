@@ -3,8 +3,10 @@ package com.hmdm.persistence;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.persistence.domain.Configuration;
+import com.hmdm.persistence.domain.ConfigurationAppSummary;
 import com.hmdm.persistence.mapper.ApplicationMapper;
 import com.hmdm.persistence.mapper.ConfigurationMapper;
+import com.hmdm.rest.resource.ConfigurationResource;
 import com.hmdm.security.SecurityContext;
 import com.hmdm.testsupport.Fakes;
 import com.hmdm.testsupport.Fakes.FakeMapper;
@@ -13,8 +15,10 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -29,6 +33,7 @@ public class ConfigurationListLeavesOutExtensionsTest {
     private static final int CUSTOMER = 1;
 
     private ConfigurationDAO dao;
+    private FakeMapper<ConfigurationMapper> configs;
 
     private static Configuration row(Integer id) {
         Configuration c = new Configuration();
@@ -45,7 +50,7 @@ public class ConfigurationListLeavesOutExtensionsTest {
 
     @Before
     public void setUp() throws Exception {
-        FakeMapper<ConfigurationMapper> configs = new FakeMapper<>(ConfigurationMapper.class)
+        configs = new FakeMapper<>(ConfigurationMapper.class)
                 .answer("getAllConfigurations", a -> Fakes.list(row(1), row(2)))
                 .answer("getAllConfigurationsByValue", a -> Fakes.list(row(3)))
                 .answer("getConfigurationById", a -> row((Integer) a[0]));
@@ -57,6 +62,28 @@ public class ConfigurationListLeavesOutExtensionsTest {
     @After
     public void tearDown() {
         SecurityContext.release();
+    }
+
+    @Test
+    public void fiftyAppSummariesUseOneReadWithTheCurrentUsersPermissions() {
+        List<ConfigurationAppSummary> rows = new ArrayList<>();
+        for (int id = 1; id <= 50; id++) {
+            ConfigurationAppSummary row = new ConfigurationAppSummary();
+            row.setConfigurationId(id);
+            rows.add(row);
+        }
+        configs.answer("getAppSummary", args -> rows);
+        ConfigurationResource resource = new ConfigurationResource(dao, null, null, null, null, null, null);
+        assertEquals(rows, resource.getAppSummary().getData());
+        assertEquals(1, configs.calls.size());
+        assertArrayEquals(new Object[]{CUSTOMER, 5, false}, configs.calls.get(0).args);
+
+        SecurityContext.init(Fakes.user(6, CUSTOMER, "configurations", "applications"));
+        assertEquals(rows, resource.getAppSummary().getData());
+        assertArrayEquals(new Object[]{CUSTOMER, 6, true}, configs.calls.get(1).args);
+        SecurityContext.init(Fakes.user(7, CUSTOMER, "applications"));
+        assertEquals("error.permission.denied", resource.getAppSummary().getMessage());
+        assertEquals(2, configs.calls.size());
     }
 
     @Test

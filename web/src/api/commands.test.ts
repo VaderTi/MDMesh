@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError, UNREACHABLE } from './client';
+import { ApiError, UNREACHABLE, UNREADABLE } from './client';
 import { bulkQueueCommand, commandErrorText, isBulkForbidden, mayHaveBeenQueued, queueCommand } from './commands';
 
 describe('isBulkForbidden', () => {
@@ -60,6 +60,7 @@ describe('mayHaveBeenQueued', () => {
   it('may have when the server went away, the recovery page answering included, or failed; not when it refused', () => {
     expect(mayHaveBeenQueued(new ApiError(UNREACHABLE, 'ERROR', 0))).toBe(true);
     expect(mayHaveBeenQueued(new ApiError(UNREACHABLE, 'ERROR', 200))).toBe(true);
+    expect(mayHaveBeenQueued(new ApiError(UNREADABLE, 'ERROR', 200))).toBe(true);
     expect(mayHaveBeenQueued(new ApiError('error.internal.server', 'ERROR', 500))).toBe(true);
     expect(mayHaveBeenQueued(new ApiError('error.permission.denied', 'ERROR', 200))).toBe(false);
     expect(mayHaveBeenQueued(new ApiError('error.request.refused', 'ERROR', 404))).toBe(false);

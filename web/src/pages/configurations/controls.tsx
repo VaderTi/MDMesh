@@ -4,6 +4,7 @@ import type { Application } from '../../api/applications';
 import type { ConfigApp } from '../../api/configurations';
 import { DEFAULT_SEGMENTS, flagOffValue, type FieldDef } from '../../data/configFields';
 import { appNameForVersionId, versionIdForApp } from '../../data/configurationRules';
+import { repeatedApps } from './assignmentRules';
 import {
   Badge,
   Button,
@@ -51,6 +52,10 @@ const FLAG_UI: Record<string, { labels: [string, string]; falseFirst?: boolean }
   kioskLockVolume: 'toggle',
 };
 
+export function flagPresentation(def: FieldDef) {
+  return FLAG_UI[def.key] ?? (def.flagLabels ? { labels: [def.flagLabels[1], def.flagLabels[0]] as [string, string], falseFirst: true } : 'toggle');
+}
+
 /** Enums shown as a segmented control in the main editor; others are selects. */
 const SEGMENTED_ENUMS: ReadonlySet<string> = new Set(['iconSize', 'requestUpdates']);
 
@@ -66,7 +71,7 @@ export function FieldControl({ def, value, stored, onChange, disabled, labelId, 
     case 'flag': {
       // null and false mean the same on the device; switching off never turns a stored null into false.
       const set = (on: boolean) => onChange(on ? true : flagOffValue(stored));
-      const ui = FLAG_UI[def.key] ?? (def.flagLabels ? { labels: [def.flagLabels[1], def.flagLabels[0]], falseFirst: true } : 'toggle');
+      const ui = flagPresentation(def);
       if (ui === 'toggle') return <Toggle {...aria} checked={value === true} disabled={disabled} onChange={set} />;
       return (
         <TwoState
@@ -224,9 +229,10 @@ export function AppSelect({
     .map((a) => ({ a, vid: versionIdForApp(a, assigned) }))
     .filter((o): o is { a: Application; vid: number } => o.vid != null);
   const known = value == null || options.some((o) => o.vid === value);
+  const repeated = repeatedApps(options.map(({ a }) => assigned.find((x) => x.id === a.id) ?? a));
   const label = (a: Application) => {
     const v = assigned.find((x) => x.id === a.id)?.version ?? a.version;
-    return v ? `${a.name} ${v}` : a.name;
+    return repeated.get(a.id) ?? (v ? `${a.name} ${v}` : a.name);
   };
   return (
     <Select

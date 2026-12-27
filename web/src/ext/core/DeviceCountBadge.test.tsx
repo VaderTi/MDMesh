@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Link } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderInConsole, settled, stubApi } from '../../test/console';
-import { DEVICE_COUNT_POLL_MS, DeviceCountBadge } from './DeviceCountBadge';
+import { DEVICE_COUNT_POLL_MS, DeviceCountBadge, DeviceCountProvider } from './DeviceCountBadge';
 
 const LOAD = { timeout: 10_000 };
 const isSearch = (input: unknown) => String(input).endsWith('/rest/private/devices/search');
@@ -17,10 +17,10 @@ const ok = (data: unknown) =>
 
 function open() {
   renderInConsole(
-    <>
+    <DeviceCountProvider>
       <DeviceCountBadge />
       <Link to="/settings">Settings</Link>
-    </>,
+    </DeviceCountProvider>,
     { path: '/overview' },
   );
 }

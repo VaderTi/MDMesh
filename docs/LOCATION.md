@@ -23,7 +23,7 @@ shows what they reported on a map.
 
 ## Location on one device
 
-Open the device's **Control** tab and find **Location**. Each setting starts at **Use profile**.
+Open the device's **Control** tab and find **Location**. Each setting starts at **Use configuration**.
 
 * **Location services** controls the Android switch. On and Off require Device Owner on Android 11 or
   later. **User controlled** releases management without changing the current switch position.
@@ -36,9 +36,10 @@ Open the device's **Control** tab and find **Location**. Each setting starts at 
   The agent sends on the first successful check-in after the interval elapses. Other telemetry and
   commands keep using their usual check-ins. Agents without interval support report at each check-in.
 
-Apply saves only this device's choices. Explicit settings survive profile edits and reassignment.
-Choose **Use profile** for a mode or **Reset** for all of this device's location choices. Compare the profile and effective values
-with the last state reported by the phone. A disconnected phone applies changes after reconnecting.
+Explicit settings survive configuration edits and reassignment. Choose **Use configuration** in a single
+field or use the button to inherit both modes and the interval. Check the preview, then select **Apply** to save
+for this device. Changing to a configuration that resumes reporting asks for confirmation. **Discard changes**
+restores the saved choices without sending anything. A disconnected phone applies changes after reconnecting.
 Once reporting is off on the server, subsequent check-ins cannot add coordinates, even from an older
 agent. Existing history is retained. Changes appear in the device event log.
 
@@ -46,7 +47,10 @@ agent. Existing history is retained. Changes appear in the device event log.
 ## See where a device has been
 
 Open the device's **Location** tab. The map shows its location history for a time range from the last 30 minutes to the
-last 7 days, or all of it.
+last 7 days, or all of it. **Last fix** in the facts column shows the latest known point. Above the map,
+check the saved service, reporting mode and interval and whether each comes from the configuration
+or a device override. **View reporting settings** takes editors to the reporting field in **Control**.
+Switching tabs keeps the draft on this device. The map uses saved settings until you apply the draft.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="readme/page-location-dark.webp">

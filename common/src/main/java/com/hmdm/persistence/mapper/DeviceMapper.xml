@@ -105,7 +105,15 @@
         EXISTS (SELECT 1 FROM unnest(deviceState.reportedImeis) AS reportedImei WHERE reportedImei ILIKE #{value})
     </sql>
 
-    <sql id="androidUserRange">
+    <sql id="deviceStateFilters">
+        <!-- The device may still reference a configuration removed before the foreign key was added.
+             The LEFT JOIN checks existence independently of whether the user may edit the configuration. -->
+        <if test="unassignedOnly">
+            AND configurations.id IS NULL AND devices.wipedAt IS NULL
+        </if>
+        <if test="sync != null">
+            AND devices.id = ANY(#{syncDeviceIds,jdbcType=ARRAY,typeHandler=org.apache.ibatis.type.ArrayTypeHandler})
+        </if>
         <if test="minAndroidUsers != null">
             AND jsonb_array_length(deviceState.androidUsers -> 'users') &gt;= #{minAndroidUsers}
         </if>
@@ -187,7 +195,7 @@
         LEFT JOIN device_state deviceState ON deviceState.deviceNumber = devices.number
         WHERE devices.customerId = #{customerId}
         AND (users.allDevicesAvailable = TRUE OR NOT access.id IS NULL)
-        <include refid="androidUserRange"/>
+        <include refid="deviceStateFilters"/>
         <if test="value != null &amp;&amp; !fastSearch">
             AND (
             devices.number ILIKE #{value}
@@ -291,8 +299,9 @@
     </sql>
 
     <select id="getAllDevices" parameterType="DeviceSearchRequest" resultMap="deviceResult">
+        <!-- Report the joined ID so clearing the Unassigned filter keeps a device left on a deleted configuration. -->
         SELECT devices.id AS deviceId, devices.number, devices.description, devices.lastUpdate,
-               devices.configurationId, devices.info, devices.imei, devices.phone, devices.customerId,
+               configurations.id AS configurationId, devices.info, devices.imei, devices.phone, devices.customerId,
                devices.enrollTime, devices.publicIp, devices.wipedAt,
                (devices.infojson ->> 'mdmMode')::BOOLEAN AS mdmMode,
                <include refid="kioskModeReported"/> AS kioskMode,
@@ -344,7 +353,7 @@
         LEFT JOIN device_state deviceState ON deviceState.deviceNumber = devices.number
         WHERE devices.customerId = #{customerId}
         AND (users.allDevicesAvailable = TRUE OR NOT access.id IS NULL)
-        <include refid="androidUserRange"/>
+        <include refid="deviceStateFilters"/>
         <if test="value != null &amp;&amp; !fastSearch">
             AND (
             devices.number ILIKE #{value}

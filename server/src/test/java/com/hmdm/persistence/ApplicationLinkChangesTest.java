@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -111,6 +112,15 @@ public class ApplicationLinkChangesTest {
         return r;
     }
 
+    @Test
+    public void relinkingAppsOrVersionsChecksReactivatedPermissionRules() {
+        fake.answer("hasAppPermissionConflict", args -> Collections.singleton(CONFIG).equals(args[0]));
+        org.junit.Assert.assertThrows(AppPermissionConflictException.class,
+                () -> dao.updateApplicationConfigurations(appLinks(link(null, CONFIG, 1))));
+        org.junit.Assert.assertThrows(AppPermissionConflictException.class,
+                () -> dao.updateApplicationVersionConfigurations(versionLinks(CONFIG), SecurityContext.get().getCurrentUser().get()));
+    }
+
     /** The link state is read before the first change and after the last one, for the app's package. */
     private void assertStateReadAroundTheChanges() {
         List<Call> calls = fake.calls;
@@ -123,10 +133,23 @@ public class ApplicationLinkChangesTest {
     }
 
     @Test
+    public void locksAndRechecksOnlyTheConfigurationsIncludingRemovedVersionLinks() {
+        User user = SecurityContext.get().getCurrentUser().get();
+        fake.answer("linkedConfigurationIds", args -> Collections.singletonList(CONFIG_2));
+        dao.updateApplicationVersionConfigurations(versionLinks(CONFIG), user);
+        Set<Integer> both = new HashSet<>(Arrays.asList(CONFIG, CONFIG_2));
+        assertEquals(both, fake.callsTo("lockPermissionConfigurations").get(0).args[0]);
+        assertEquals(both, fake.callsTo("removeApplicationVersionConfigurationsById").get(0).args[2]);
+        assertEquals(both, fake.callsTo("recheckConfigurationMainApplications").get(0).args[1]);
+        assertEquals(both, fake.callsTo("recheckConfigurationContentApplications").get(0).args[1]);
+    }
+
+    @Test
     public void linkingAnAppReportsTheConfigurationItChanged() {
         after = Arrays.asList(state(CONFIG, "[null,null,true,[{\"action\":1}]]"), before.get(1));
         assertEquals(Collections.singleton(CONFIG),
                 dao.updateApplicationConfigurations(appLinks(link(null, CONFIG, 1), link(null, CONFIG_2, 0))));
+        assertEquals(Collections.singleton(CONFIG), fake.callsTo("recheckConfigurationMainApplications").get(0).args[1]);
         assertStateReadAroundTheChanges();
     }
 

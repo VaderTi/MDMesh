@@ -19,6 +19,8 @@ export interface DeviceIdentityProps {
   dupCount?: number;
   /** Link target (device detail). Without it the block is plain text. */
   to?: string;
+  state?: unknown;
+  onOpen?: () => void;
   /**
    * - `row` (tables) and `attention` (Overview list): one line, a 16px glyph, the name, the number after it
    * - `card`: glyph, name over "number · Type · model", both truncated
@@ -28,7 +30,7 @@ export interface DeviceIdentityProps {
 }
 
 /** Device glyph + name + number (the type is the glyph's tooltip and accessible name in rows). */
-export function DeviceIdentity({ name, number, kind, model, dupCount, to, variant = 'row', className }: DeviceIdentityProps) {
+export function DeviceIdentity({ name, number, kind, model, dupCount, to, state, onOpen, variant = 'row', className }: DeviceIdentityProps) {
   const type = DEVICE_KIND_LABEL[kind];
   const dup =
     dupCount && dupCount > 1 ? (
@@ -71,7 +73,9 @@ export function DeviceIdentity({ name, number, kind, model, dupCount, to, varian
     );
   const cls = cx('v2-devid', `v2-devid--${variant}`, className);
   return to ? (
-    <Link to={to} className={cls}>
+    <Link to={to} state={state} className={cls} onClick={(event) => {
+      if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) onOpen?.();
+    }}>
       {body}
     </Link>
   ) : (

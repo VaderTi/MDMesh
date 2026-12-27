@@ -8,6 +8,7 @@ import { AppRoutes } from '../App';
 import { ROLES, renderInConsole, settled, stubApi, usable } from '../test/console';
 
 const DEVICE = { id: 7, number: 'WH-1', description: 'Front desk', configurationId: 3, lastUpdate: Date.now() };
+const CONFIGURATION = { id: 3, name: 'Warehouse scanners and shared devices at the main distribution center' };
 
 function openControl({
   agentVersion = '0.5.0' as string | null,
@@ -21,6 +22,7 @@ function openControl({
     const post = init?.method === 'POST';
     if (p === '/devices/search') return { devices: { items: [DEVICE], totalItemsCount: 1 }, configurations: {} };
     if (p === `/devices/number/${DEVICE.number}`) return DEVICE;
+    if (p === '/configurations/3') return CONFIGURATION;
     if (p === `/agent/v1/devices/${DEVICE.number}/state`) {
       return { battery: 80, charging: false, locked: false, kioskActive: true, agentVersion, updatedAt: Date.now() };
     }
@@ -179,7 +181,7 @@ describe('Retry apply', () => {
 describe('Edit configuration', () => {
   it('wraps the configuration’s name rather than widening the page (v2-btn--wrap)', async () => {
     openControl({ failed: true });
-    const edit = await screen.findByRole('link', { name: 'Edit configuration' });
+    const edit = await screen.findByRole('link', { name: `Edit ${CONFIGURATION.name}` });
     expect(edit.classList.contains('v2-btn--wrap')).toBe(true);
     await settled();
   });

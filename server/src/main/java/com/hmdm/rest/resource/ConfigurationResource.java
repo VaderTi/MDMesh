@@ -329,6 +329,9 @@ public class ConfigurationResource {
 
                 return Response.OK(configuration);
             }
+        } catch (AppPermissionConflictException e) {
+            undo(imageApplied);
+            return Response.ERROR(e.getMessage());
         } catch (BadRequestException e) {
             undo(imageApplied);
             throw e;
@@ -600,6 +603,8 @@ public class ConfigurationResource {
             }
             try {
                 this.configurationDAO.insertConfiguration(copy);
+            } catch (AppPermissionConflictException e) {
+                return Response.ERROR(e.getMessage());
             } catch (RuntimeException e) {
                 if (SqlErrors.violates(e, SqlErrors.UNIQUE_VIOLATION, NAME_KEY)) return Response.DUPLICATE_ENTITY(DUPLICATE_NAME);
                 log.error("Unexpected error when copying the configuration " + configuration.getId(), e);
@@ -661,6 +666,23 @@ public class ConfigurationResource {
             return Response.PERMISSION_DENIED();
         }
         return Response.OK(this.configurationDAO.getUsage(id));
+    }
+
+    @ApiOperation(
+            value = "Get configuration app summaries",
+            notes = "Assigned app count and main app for each configuration visible to this user. A name from the "
+                    + "app library is used only with applications access, without implying a pinned version.",
+            response = ConfigurationAppSummary.class,
+            responseContainer = "List"
+    )
+    @GET
+    @Path("/app-summary")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getAppSummary() {
+        if (!SecurityContext.get().hasPermission("configurations")) {
+            return Response.PERMISSION_DENIED();
+        }
+        return Response.OK(configurationDAO.getAppSummary());
     }
 
     @ApiOperation(value = "", hidden = true)

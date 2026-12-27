@@ -81,6 +81,17 @@ function usePinnedSection(ids: ReadonlyArray<string>): [string | null, (id: stri
     if (id && ids.includes(id)) setPinned(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hash, key, idsKey]);
+  // A cross-link can update the hash and focus a field deep inside another section. replaceState doesn't
+  // fire hashchange. Follow that explicit target without moving focus back up to the section heading.
+  useEffect(() => {
+    const followTarget = (event: FocusEvent) => {
+      const id = event.target instanceof Element ? event.target.closest('section[id]')?.id : null;
+      if (id && window.location.hash === '#' + id && ids.includes(id)) setPinned(id);
+    };
+    window.addEventListener('focusin', followTarget);
+    return () => window.removeEventListener('focusin', followTarget);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsKey]);
   useEffect(() => {
     if (!pinned) return;
     const clear = () => setPinned(null);

@@ -7,12 +7,19 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.notification.PushService;
 import com.hmdm.persistence.ApplicationDAO;
+import com.hmdm.persistence.AppPermissionConflictException;
 import com.hmdm.persistence.ConfigurationDAO;
 import com.hmdm.persistence.CustomerDAO;
 import com.hmdm.persistence.UnsecureDAO;
 import com.hmdm.persistence.UserDAO;
+import com.hmdm.persistence.domain.Application;
 import com.hmdm.persistence.domain.Configuration;
+import com.hmdm.persistence.domain.ConfigurationAppSummary;
 import com.hmdm.persistence.domain.Device;
+import com.hmdm.persistence.domain.User;
+import com.hmdm.persistence.mapper.ApplicationMapper;
+import com.hmdm.rest.json.ApplicationVersionConfigurationLink;
+import com.hmdm.rest.json.LinkConfigurationsToAppVersionRequest;
 import com.hmdm.rest.json.Response;
 import com.hmdm.rest.resource.support.ConfigReconciler;
 import com.hmdm.security.SecurityContext;
@@ -24,8 +31,18 @@ import org.junit.ClassRule;
 import org.junit.Test;
 
 import javax.ws.rs.BadRequestException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -83,6 +100,94 @@ public class ConfigurationSaveKeepsAppsPgTest {
     @After
     public void tearDown() {
         SecurityContext.release();
+    }
+
+    @Test
+    public void appSummaryCountsTheEditorsSelectionAndKeepsThePinnedMainVersion() throws Exception {
+        int removal = DB.scalar("INSERT INTO applications (pkg, name, customerId) VALUES ('com.example.removal', "
+                + "'Removal', " + customer + ") RETURNING id");
+        DB.sql("INSERT INTO configurations(customerId, name) SELECT " + customer + ", 'Blank ' || n "
+                        + "FROM generate_series(1,49) n",
+                "UPDATE applications SET name = 'Kiosk' WHERE id = " + installed,
+                "INSERT INTO configurationApplications (configurationId, applicationId, applicationVersionId, action) "
+                        + "VALUES (" + id + ", " + removal + ", NULL, 4), (" + id + ", " + outside + ", NULL, 1)");
+        Map<Integer, ConfigurationAppSummary> rows = summaries();
+        assertEquals(50, rows.size());
+        assertEquals(49, rows.values().stream().filter(r -> r.getAssignedCount() == 0).count());
+        ConfigurationAppSummary row = rows.get(id);
+        assertEquals(4, row.getAssignedCount());
+        assertEquals(selectedCount(), row.getAssignedCount());
+        assertEquals(Integer.valueOf(installedVersion), row.getMainAppId());
+        assertEquals("Kiosk", row.getMainAppName());
+        assertEquals("com.example.kiosk", row.getMainAppPkg());
+        assertEquals("1.0", row.getMainAppVersion());
+    }
+
+    @Test
+    public void onlyLibraryReadersCanResolveAnUnpinnedMainAppAndOnlyItsLatestNonWebName() throws Exception {
+        DB.sql("UPDATE configurationApplications SET applicationVersionId = NULL WHERE configurationId = " + id,
+                "UPDATE configurations SET mainAppId = " + latest(installed) + " WHERE id = " + id);
+        ConfigurationAppSummary row = summaries().get(id);
+        assertEquals(2, row.getAssignedCount());
+        assertEquals(selectedCount(), row.getAssignedCount());
+        assertNull(row.getMainAppName());
+        assertNull(row.getMainAppPkg());
+        SecurityContext.init(Fakes.user(DB.user(customer, PgDatabase.ORG_ADMIN, true), customer,
+                "configurations", "applications"));
+        row = summaries().get(id);
+        assertEquals("com.example.kiosk", row.getMainAppName());
+        assertNull(row.getMainAppVersion());
+        DB.sql("UPDATE configurations SET mainAppId = " + installedVersion + " WHERE id = " + id);
+        assertNull(summaries().get(id).getMainAppName());
+        DB.sql("UPDATE configurations SET mainAppId = " + outsideVersion + " WHERE id = " + id,
+                "UPDATE applications SET type = 'web' WHERE id = " + outside);
+        assertNull(summaries().get(id).getMainAppName());
+    }
+
+    @Test
+    public void onlyGrantedConfigurationsAndVisibleAppsContributeToTheSummary() throws Exception {
+        int user = DB.user(customer, PgDatabase.ORG_ADMIN, true);
+        int other = DB.customer();
+        int foreign = DB.configuration(other, "Foreign");
+        DB.configuration(customer, "Hidden");
+        SecurityContext.init(Fakes.user(user, customer, "configurations", "applications"));
+        DB.sql("UPDATE users SET allConfigAvailable = false WHERE id = " + user,
+                "UPDATE applications SET customerId = " + other + " WHERE id = " + installed,
+                "INSERT INTO userConfigurationAccess (userId, configurationId) VALUES (" + user + ", " + foreign + ")");
+        assertTrue(summaries().isEmpty());
+        DB.sql("INSERT INTO userConfigurationAccess (userId, configurationId) VALUES (" + user + ", " + id + "), ("
+                + user + ", " + id + ")");
+        Map<Integer, ConfigurationAppSummary> rows = summaries();
+        assertEquals(Collections.singleton(id), rows.keySet());
+        assertEquals(1, rows.get(id).getAssignedCount());
+        assertNull(rows.get(id).getMainAppName());
+        assertEquals(selectedCount(), rows.get(id).getAssignedCount());
+
+        DB.sql("UPDATE customers SET master = true WHERE id = " + other);
+        int local = app("com.example.kiosk");
+        DB.sql("UPDATE applicationVersions SET version = '3.0' WHERE applicationId = " + local);
+        ConfigurationAppSummary visible = summaries().get(id);
+        assertEquals(2, visible.getAssignedCount());
+        assertEquals("1.0", visible.getMainAppVersion());
+        assertEquals(selectedCount(), visible.getAssignedCount());
+        DB.sql("UPDATE applicationVersions SET version = '1.0' WHERE applicationId = " + local);
+        ConfigurationAppSummary hidden = summaries().get(id);
+        assertEquals(1, hidden.getAssignedCount());
+        assertNull(hidden.getMainAppName());
+        assertEquals(selectedCount(), hidden.getAssignedCount());
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<Integer, ConfigurationAppSummary> summaries() {
+        Response response = resource.getAppSummary();
+        assertEquals(Response.ResponseStatus.OK, response.getStatus());
+        return ((List<ConfigurationAppSummary>) response.getData()).stream()
+                .collect(Collectors.toMap(ConfigurationAppSummary::getConfigurationId, row -> row));
+    }
+
+    private long selectedCount() {
+        return DB.get(ConfigurationDAO.class).getConfigurationApplications(id).stream()
+                .filter(Application::isSelected).count();
     }
 
     @Test
@@ -157,6 +262,91 @@ public class ConfigurationSaveKeepsAppsPgTest {
         } catch (BadRequestException expected) {
             assertEquals(before, stored());
         }
+    }
+
+    @Test
+    public void packagePermissionConflictUsesStoredPackagesAndRollsBackTheWholeSave() throws Exception {
+        DB.sql("UPDATE applications SET pkg='com.example.kiosk' WHERE id=" + blocked,
+                "UPDATE configurationApplications SET action=1 WHERE configurationId=" + id);
+        ObjectNode body = read();
+        body.remove("applications");
+        ObjectNode second = body.withArray("managedAppPermissions").addObject().put("applicationId", blocked)
+                .put("permission", "android.permission.CAMERA").put("state", "deny");
+        save(body);
+        assertEquals(installedVersion + "|" + installedVersion + "|2", mainContentAndRules(id));
+        String before = stored();
+        body.put("name", "must roll back");
+        second.put("state", "grant");
+        Response refused = resource.updateConfiguration(JSON.treeToValue(body, Configuration.class));
+        assertEquals("error.configuration.appPermissionConflict", refused.getMessage());
+        assertEquals(before, stored());
+
+        DB.sql("UPDATE applications SET pkg='com.example.kiosk ' WHERE id=" + blocked);
+        body.putArray("applications").addObject().put("id", installed).put("usedVersionId", installedVersion)
+                .put("pkg", "fake.one").put("action", 1);
+        body.withArray("applications").addObject().put("id", blocked).put("usedVersionId", blockedVersion)
+                .put("pkg", "fake.two").put("action", 1);
+        body.remove("id");
+        refused = resource.updateConfiguration(JSON.treeToValue(body, Configuration.class));
+        assertEquals("error.configuration.appPermissionConflict", refused.getMessage());
+        assertEquals(0, DB.scalar("SELECT count(*) FROM configurations WHERE customerId=" + customer + " AND name='must roll back'"));
+
+        DB.sql("UPDATE applications SET pkg='com.example.other' WHERE id=" + blocked);
+        save(body);
+        DB.sql("UPDATE applications SET pkg='com.example.kiosk' WHERE id=" + blocked);
+        ApplicationMapper mapper = DB.get(ApplicationMapper.class);
+        assertTrue(mapper.hasAppPermissionConflict(null, blocked));
+        assertFalse(mapper.hasAppPermissionConflict(null, outside));
+    }
+
+    @Test
+    public void aVersionEditLeavesLinksOutsideItsLockSetIntact() throws Exception {
+        int other = DB.configuration(customer, "concurrent");
+        DB.sql("INSERT INTO configurationApplications (configurationId, applicationId, applicationVersionId, action, "
+                + "remove, showIcon) VALUES (" + other + ", " + installed + ", " + installedVersion + ", 1, false, true)");
+        DB.get(ApplicationMapper.class).removeApplicationVersionConfigurationsById(customer, installedVersion,
+                Collections.singleton(id));
+        assertEquals(installed + ":" + installedVersion + ":1", apps(other));
+        assertEquals(blocked + ":" + blockedVersion + ":0", apps(id));
+    }
+
+    @Test
+    public void concurrentLibraryInstallsCannotReactivateOppositeRules() throws Exception {
+        DB.sql("UPDATE applications SET pkg='com.example.kiosk' WHERE id=" + blocked,
+                "UPDATE configurationApplications SET action=0 WHERE configurationId=" + id,
+                "INSERT INTO configurationAppPermissions(configurationId, applicationId, permission, state) VALUES ("
+                        + id + ", " + blocked + ", 'android.permission.CAMERA', 'grant')");
+        ApplicationDAO dao = DB.get(ApplicationDAO.class);
+        CyclicBarrier start = new CyclicBarrier(2);
+        ArrayList<FutureTask<Boolean>> installs = new ArrayList<>();
+        for (int version : new int[]{installedVersion, blockedVersion}) {
+            FutureTask<Boolean> install = new FutureTask<>(() -> {
+                User user = Fakes.user(5, customer, "edit_application_versions");
+                SecurityContext.init(user);
+                try {
+                    ApplicationVersionConfigurationLink link = new ApplicationVersionConfigurationLink();
+                    link.setConfigurationId(id);
+                    link.setAction(1);
+                    link.setShowIcon(true);
+                    LinkConfigurationsToAppVersionRequest request = new LinkConfigurationsToAppVersionRequest();
+                    request.setApplicationVersionId(version);
+                    request.setConfigurations(new ArrayList<>(Collections.singletonList(link)));
+                    start.await(10, TimeUnit.SECONDS);
+                    dao.updateApplicationVersionConfigurations(request, user);
+                    return true;
+                } catch (AppPermissionConflictException refused) {
+                    return false;
+                } finally {
+                    SecurityContext.release();
+                }
+            });
+            installs.add(install);
+            new Thread(install).start();
+        }
+        int saved = 0;
+        for (FutureTask<Boolean> install : installs) if (install.get(30, TimeUnit.SECONDS)) saved++;
+        assertEquals(1, saved);
+        assertEquals(1, DB.scalar("SELECT count(*) FROM configurationApplications WHERE action=1 AND configurationId=" + id));
     }
 
     @Test

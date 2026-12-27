@@ -1,6 +1,36 @@
-import { describe, expect, it } from 'vitest';
-import { ApiError } from './client';
-import { BULK_DELETE_PARTIAL, bulkDeletePartial, bulkErrorText } from './devices';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, apiClient } from './client';
+import { BULK_DELETE_PARTIAL, bulkDeletePartial, bulkErrorText, countUnassignedDevices } from './devices';
+
+describe('countUnassignedDevices', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('uses the server total from one row and forwards cancellation', async () => {
+    const signal = new AbortController().signal;
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({
+      unassignedOnly: true, devices: { items: [{ id: 8, number: 'Lobby' }], totalItemsCount: 1234 },
+    });
+    expect(await countUnassignedDevices(signal)).toBe(1234);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith('/private/devices/search',
+      { value: '', pageSize: 1, pageNum: 1, unassignedOnly: true }, signal);
+  });
+
+  it('distinguishes confirmed zero from an older server, bad responses and a network failure', async () => {
+    const devices = { items: [], totalItemsCount: 0 };
+    vi.spyOn(apiClient, 'post')
+      .mockResolvedValueOnce({ unassignedOnly: true, devices })
+      .mockResolvedValueOnce({ devices: { items: [{ id: 1, number: 'A' }], totalItemsCount: 1001 } })
+      .mockResolvedValueOnce({ unassignedOnly: true, devices: { items: [], totalItemsCount: -1 } })
+      .mockResolvedValueOnce({ unassignedOnly: true, devices: { items: [{ id: 1, wipedAt: 1 }], totalItemsCount: 1 } })
+      .mockRejectedValueOnce(new Error('offline'));
+    expect(await countUnassignedDevices()).toBe(0);
+    expect(await countUnassignedDevices()).toBeNull();
+    expect(await countUnassignedDevices()).toBeNull();
+    expect(await countUnassignedDevices()).toBeNull();
+    await expect(countUnassignedDevices()).rejects.toThrow('offline');
+  });
+});
 
 describe('bulkDeletePartial', () => {
   it('lists what a partial bulk delete deleted and left', () => {

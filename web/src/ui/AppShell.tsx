@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { Outlet, useLocation, useNavigationType } from 'react-router';
+import type { DeviceListReturn } from '../data/deviceListReturn';
 import { ConnectionNotice } from './ConnectionNotice';
 import { ReloadPrompt } from './ReloadPrompt';
 import { SupervisorProvider } from '../data/useSupervisor';
@@ -110,6 +111,7 @@ function usePageTop() {
  */
 export function AppShell() {
   const location = useLocation();
+  const lastDeviceList = useRef<DeviceListReturn | null>(null);
   const mobile = useMediaQuery(MOBILE_QUERY);
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -198,7 +200,7 @@ export function AppShell() {
               <Suspense fallback={<PageSkeleton />}>
                 <PageErrorBoundary key={location.pathname}>
                   <div className="v2-route">
-                    <Outlet />
+                    <Outlet context={lastDeviceList} />
                   </div>
                 </PageErrorBoundary>
               </Suspense>

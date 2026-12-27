@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
 import type { AndroidUser, AndroidUserApps, AndroidUsers } from '../api/androidUsers';
 import type { CommandHistoryItem } from '../api/commands';
-import { renderInConsole, role, ROLES, settled, stubApi, usable } from '../test/console';
+import { mobileLayout, renderInConsole, role, ROLES, settled, stubApi, usable } from '../test/console';
 import { chooseOption, selectValue } from '../test/select';
 import { activeUserCommand, DeviceUsers, inventoryDelay, userPollDelay } from './DeviceUsers';
 import { useSearchParams } from 'react-router';
@@ -44,6 +44,24 @@ async function open(data = snapshot, commands: CommandHistoryItem[] = [], report
 }
 
 describe('Device Owner users', () => {
+  it('keeps state, serial and actions together on phones and still requires the exact serial', async () => {
+    mobileLayout();
+    const alias = 'A'.repeat(60);
+    const { writes } = await open({ ...snapshot, users: snapshot.users.map((u) => u.serialNumber ? { ...u, alias } : u) });
+    const row = within(userTable().getByRole('row', { name: /Stopped/ }));
+    expect(row.getAllByRole('cell')).toHaveLength(1);
+    expect(row.getByText(alias)).toBeTruthy();
+    expect(row.queryByRole('button', { name: 'Delete user' })).toBeNull();
+    fireEvent.keyDown(row.getByRole('button', { name: `Actions for ${alias} · #12` }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete user' }));
+    const dialog = within(screen.getByRole('alertdialog'));
+    const submit = dialog.getByRole('button', { name: 'Delete user' });
+    expect(usable(submit)).toBe(false);
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: '12' } });
+    expect(usable(submit)).toBe(true);
+    expect(writes()).toEqual([]);
+  });
+
   it('refreshes only until the roster or targeted app list catches up to the fast acknowledgement', () => {
     const done = { id: 1, type: 'users.create', status: 'done', deliveredAt: 100, completedAt: 110 };
     expect(inventoryDelay({ ...snapshot, reportedAt: 100 }, done, 0)).toBe(1000);
@@ -266,6 +284,24 @@ describe('Non-system apps for each Android user', () => {
   }
 
   const picker = () => within(screen.getByRole('dialog', { name: 'Install app' }));
+  it('stacks app identity and permissions on phones, with uninstall behind the named menu and confirmation', async () => {
+    mobileLayout();
+    const { data, reports } = managed();
+    const { writes } = await open(data, [], reports);
+    fireEvent.click(appLink('Apps (2) for Owner, serial 0'));
+    await settled();
+    const row = within(modal().getByRole('row', { name: /org.example.notes/ }));
+    expect(row.getAllByRole('cell')).toHaveLength(1);
+    expect(row.getByText(/Version/)).toBeTruthy();
+    expect(row.getByRole('button', { name: 'Permissions' })).toBeTruthy();
+    fireEvent.click(row.getByRole('button', { name: 'Actions for org.example.notes' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Uninstall' }));
+    const confirm = within(screen.getByRole('alertdialog'));
+    expect(confirm.getByText(/Owner · Serial 0/)).toBeTruthy();
+    expect(confirm.getByText('org.example.notes')).toBeTruthy();
+    expect(writes()).toEqual([]);
+  });
+
   async function pickApp() {
     fireEvent.click(appLink('Apps (0) for Work, serial 12'));
     await settled();

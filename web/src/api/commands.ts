@@ -1,5 +1,5 @@
 import { defineMessages, type IntlShape, type NoMessageValues } from 'react-intl';
-import { ApiError, apiClient, isUnreachable } from './client';
+import { ApiError, apiClient, isUnreachable, UNREADABLE } from './client';
 import { apiErrorText } from './errorText';
 
 // Queue a command for a device (agent v1 contract):
@@ -98,11 +98,11 @@ export function capabilityWaitText(intl: IntlShape, count?: number): string {
 
 /**
  * Whether a failed request may still have been carried out: the server couldn't be reached by the time the answer
- * came (no answer, a proxy's 5xx or the recovery page), or a server failure (5xx) that can come after it queued it. A
+ * came (no answer, a proxy's 5xx or the recovery page), or its answer was unreadable or a server failure (5xx). A
  * refusal the server answered (its ERROR reply, a 4xx) queued nothing.
  */
 export const mayHaveBeenQueued = (e: unknown): boolean =>
-  isUnreachable(e) || (e instanceof ApiError && e.httpStatus >= 500);
+  isUnreachable(e) || (e instanceof ApiError && (e.message === UNREADABLE || e.httpStatus >= 500));
 
 const bulkToastMessages = defineMessages<{ nothingQueued: { action: string } }>({
   nothingQueued: { id: 'devices.bulk.nothingQueued', defaultMessage: '{action}: nothing queued' },
@@ -451,6 +451,10 @@ export async function bulkInstall(
   label: string,
 ): Promise<ReturnType<typeof bulkToast>> {
   const res = await bulkQueueCommand(deviceIds, buildInstallCommand(spec));
+  return bulkInstallToast(intl, label, res);
+}
+
+export function bulkInstallToast(intl: IntlShape, label: string, res: BulkCommandResult): ReturnType<typeof bulkToast> {
   const skipped = res.skipped?.length ?? 0;
   const devices = `${res.queued} device${res.queued === 1 ? '' : 's'}`;
   const text = `${label} → ${devices}` + (skipped ? ` (${skipped} skipped)` : '') + '.';

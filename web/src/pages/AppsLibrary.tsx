@@ -9,6 +9,7 @@ import {
   type ApplicationVersion,
 } from '../api/applications';
 import { useAuth } from '../auth/AuthContext';
+import { repeatedApps } from './configurations/assignmentRules';
 import {
   AppTile,
   Badge,
@@ -139,13 +140,14 @@ export function AppsLibrary({
   const extensionColumns = useListColumns('apps');
   const listHelpers = useRowActionHelpers(reload);
 
+  const repeated = useMemo(() => repeatedApps(apps ?? []), [apps]);
   const shown = useMemo(() => {
     if (!apps) return [];
     const needle = q.trim().toLowerCase();
     const matching = apps.filter(
       (a) =>
         (filter === 'all' || sourceOf(a, baseUrl).kind === filter) &&
-        (!needle || `${a.name} ${a.pkg}`.toLowerCase().includes(needle)),
+        (!needle || `${a.name} ${a.pkg} ${a.version ?? ''}`.toLowerCase().includes(needle)),
     );
     const byExtension = sort && extensionColumns.compare(sort.key, sort.dir);
     return byExtension ? [...matching].sort(byExtension) : matching;
@@ -259,12 +261,14 @@ export function AppsLibrary({
     const items = rowMenu.items(a);
     const single = loneButtonItem(items);
     const busy = deployingId === a.id;
+    const label = repeated.get(a.id) ?? a.name;
     return (
       <div className="v2-rowactions">
+        {repeated.has(a.id) && <span className="v2-apps-lib__muted">{a.version || `#${a.id}`}</span>}
         {onDeploy ? (
           <Tooltip content={busy ? 'Opening' : 'Deploy'}>
             <IconButton
-              label={`Deploy ${a.name}`}
+              label={intl.formatMessage({ id: 'apps.library.deployVersion', defaultMessage: 'Deploy {app}' }, { app: label })}
               size={size}
               onClick={() => onDeploy(a)}
               // Not disabled while it opens: focus must stay on the button so the dialog can return it there.
@@ -282,12 +286,12 @@ export function AppsLibrary({
             disabled={single.disabled}
             onClick={single.onSelect}
             // The visible words first ("Removing" while busy), then the app (one such button per row; 2.5.3).
-            aria-label={`${typeof single.label === 'string' ? single.label : (single.textValue ?? '')} ${a.name}`.trim()}
+            aria-label={`${typeof single.label === 'string' ? single.label : (single.textValue ?? '')} ${label}`.trim()}
           >
             {single.label}
           </Button>
         ) : items.length > 0 ? (
-          <Menu label={`More for ${a.name}`} iconSize={size} items={items} />
+          <Menu label={intl.formatMessage({ id: 'apps.library.moreVersion', defaultMessage: 'More for {app}' }, { app: label })} iconSize={size} items={items} />
         ) : null}
       </div>
     );
@@ -543,6 +547,7 @@ export function AppsLibrary({
         role="alertdialog"
         size="sm"
         title={removeShown ? `Remove ${removeShown.name} from the library?` : ''}
+        description={removeShown ? repeated.get(removeShown.id) : undefined}
         footer={
           <>
             <Button size="lg" onClick={cancelRemove}>

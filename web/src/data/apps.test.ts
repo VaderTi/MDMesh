@@ -35,4 +35,11 @@ describe('resolveApp', () => {
       versionName: '1.62.0',
     });
   });
+
+  it('does not silently substitute another APK if the selected version is missing', async () => {
+    stubApi(() => [{ id: 132, applicationId: 31, version: '2.0', versionCode: 150, url: 'https://cdn.example.com/other.apk' }]);
+    const url = 'https://cdn.example.com/selected.apk';
+    expect(await resolveApp({ ...APP, url })).toMatchObject({ applicationId: 31, versionCode: 120, url });
+    expect(await resolveApp({ ...APP, latestVersion: undefined, url })).toMatchObject({ applicationId: 31, versionCode: 150 });
+  });
 });

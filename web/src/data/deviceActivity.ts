@@ -2,6 +2,7 @@
 // command, and device event labels. Pure, no React.
 import { defineMessage, defineMessages, type IntlShape, type MessageDescriptor } from 'react-intl';
 import type { CommandHistoryItem } from '../api/commands';
+import { paths } from '../routes';
 import { classifyOutcome, outcomeSummary } from './configOutcomes';
 
 const COMMAND_NAMES: Record<string, string> = {
@@ -195,6 +196,20 @@ export function parseCommandResult(
   const m = detail?.match(/^(\d+)(?:-(\d+))?:([\w.-]+)$/);
   return m ? { id: m[1], createdAt: m[2], status: m[3] } : null;
 }
+
+/** Keep the creation time in the link. Restoring a database can reuse a numeric ID. */
+export function commandActivityPath(device: string | number, event: { type: string; detail?: string | null }) {
+  if (event.type !== 'commandResult') return undefined;
+  const command = parseCommandResult(event.detail?.trim());
+  const params = new URLSearchParams({ tab: 'activity', activity: 'commands' });
+  if (command) {
+    params.set('command', command.id);
+    if (command.createdAt) params.set('created', command.createdAt);
+  }
+  return `${paths.device(device)}?${params}`;
+}
+
+export const ACTIVITY_PAGE_SIZE = 25;
 
 /** A command's reported step, as words after its name ("Lock: done"). */
 const STEP_WORDS: Record<string, string> = {

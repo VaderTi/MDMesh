@@ -1,7 +1,8 @@
-import { createElement, startTransition, useCallback, useEffect, useOptimistic } from 'react';
+import { createElement, startTransition, useCallback, useEffect, useLayoutEffect, useOptimistic, useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
 import { useLocation, useNavigate, useSearchParams, type Path } from 'react-router';
 import { TabPanel, Tabs } from '../../ui/Tabs';
+import { Menu } from '../../ui/Menu';
 import { ExtensionBoundary } from '../ExtensionBoundary';
 import type { SlotEntry } from '../registry';
 import { useRegistry } from '../RegistryContext';
@@ -132,17 +133,54 @@ export function DeviceTabsLoading({ tabs, active, idBase }: DeviceTabsState & { 
 /** The tab strip and the open tab's body, in its own error boundary (reset per device and per tab). */
 export function DeviceTabs({ tabs, active, select, idBase }: DeviceTabsState & { idBase: string }) {
   const device = useDevice();
+  const intl = useIntl();
   const items = useTabItems(tabs, device);
   const open = tabs.find((e) => e.contribution.id === active);
+  const strip = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useState(0);
+  const keys = JSON.stringify(items.map((item) => item.key));
+  useLayoutEffect(() => {
+    const list = strip.current?.querySelector<HTMLElement>('[role="tablist"]');
+    if (!list) return;
+    const buttons = Array.from(list.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const measure = () => {
+      const bounds = list.getBoundingClientRect();
+      setHidden(list.scrollWidth <= list.clientWidth + 1 ? 0 : buttons.filter((button) => {
+        const rect = button.getBoundingClientRect();
+        return rect.left < bounds.left - 1 || rect.right > bounds.right + 1;
+      }).length);
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    for (const element of [list, ...buttons]) observer?.observe(element);
+    list.addEventListener('scroll', measure);
+    return () => {
+      observer?.disconnect();
+      list.removeEventListener('scroll', measure);
+    };
+  }, [keys]);
+  const sections = intl.formatMessage({ id: 'device.tabs.all', defaultMessage: 'All sections · {hidden} hidden' }, { hidden });
   return (
     <>
-      <Tabs
-        items={items}
-        value={active ?? ''}
-        onChange={(id, via) => select(id, { replace: via === 'keyboard' })}
-        aria-label={TABS_LABEL}
-        idBase={idBase}
-      />
+      <div ref={strip}>
+        <Tabs
+          items={items}
+          value={active ?? ''}
+          onChange={(id, via) => select(id, { replace: via === 'keyboard' })}
+          aria-label={TABS_LABEL}
+          idBase={idBase}
+        />
+        {hidden > 0 && (
+          <Menu className="v2-device-all-tabs" trigger="button" align="start" buttonSize="sm"
+            label={sections} buttonText={sections} items={items.map(({ key, label }) => ({
+              key,
+              label: active === key
+                ? intl.formatMessage({ id: 'device.tabs.current', defaultMessage: '{label} · Current section' }, { label })
+                : label,
+              onSelect: () => { if (key !== active) select(key); },
+            }))} />
+        )}
+      </div>
       {open ? (
         <TabPanel idBase={idBase} tabKey={open.contribution.id} className="v2-device-panel">
           <ExtensionBoundary key={`${device.device.number}:${open.key}`} entry={open}>

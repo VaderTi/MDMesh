@@ -18,6 +18,35 @@
   padding-top: var(--space-4);
   border-top: 1px solid var(--line-soft);
 }
+.v2 .v2-configs-permission-review {
+  overflow-wrap: anywhere;
+  font-size: var(--text-ui);
+  line-height: var(--lh-ui);
+}
+.v2 .v2-configs-review {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-ui);
+  line-height: var(--lh-ui);
+}
+.v2 .v2-configs-review__line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-bottom: var(--hairline) solid var(--line-soft);
+  overflow-wrap: anywhere;
+}
+.v2 .v2-configs-review__line > div {
+  color: var(--secondary);
+}
+.v2 .v2-configs-review__line strong {
+  color: var(--text);
+}
 
 /* chooser: one row per starting point, a radio group drawn as selectable cards (the card ring at rest; selected: fill,
    the selected card's ink ring, check) */

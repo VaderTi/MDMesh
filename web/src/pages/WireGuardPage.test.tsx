@@ -1,13 +1,187 @@
-import { fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { IntlProvider } from 'react-intl';
-import { wireGuardError } from '../api/wireGuard';
+import { wireGuard, wireGuardError } from '../api/wireGuard';
 import { useWireGuardText } from './wireGuardText';
 import { webcrypto } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
-import { renderInConsole, ROLES, settled, stubApi } from '../test/console';
+import { mobileLayout, renderInConsole, ROLES, settled, stubApi } from '../test/console';
 import { chooseOption } from '../test/select';
 import { WireGuardPage, WireGuardTunnels } from './WireGuardPage';
 import { WireGuardProfileEditor } from './WireGuardProfileEditor';
+
+const tunnelRows = [
+  { id: 'one', deviceNumber: 'Phone-01', deviceDescription: 'Front desk', name: 'Office' },
+  { id: 'two', deviceNumber: 'Phone-02', deviceDescription: 'Warehouse', name: 'Lab' },
+].map((row) => ({
+  ...row, profileId: `profile-${row.id}`, active: true, wantedUp: true, locked: false, reportedAt: Date.now(),
+  endpoints: 'vpn.example.test:51820', addresses: '10.77.0.2/32',
+}));
+
+async function selectTunnels(items = tunnelRows) {
+  const sent: string[] = [];
+  stubApi((url, init) => {
+    if (url.includes('/wireguard/tunnels')) return items;
+    if (init?.method === 'POST' && url.includes('/wireguard/devices/')) sent.push(url.split('/wireguard/devices/')[1]);
+    return [];
+  });
+  renderInConsole(<WireGuardPage />, { user: ROLES.admin });
+  await screen.findByRole('table', { name: 'WireGuard tunnels' });
+  await settled();
+  for (const row of items) {
+    fireEvent.click(screen.getByRole('checkbox', { name: `Select ${row.name} on ${row.deviceNumber}` }));
+  }
+  return sent;
+}
+
+function bulkMenu() {
+  fireEvent.click(screen.getByRole('button', { name: 'Actions' }));
+  return within(screen.getByRole('menu'));
+}
+
+it('keeps a phone tunnel and its state, primary action and menu together, with connection details folded', async () => {
+  mobileLayout();
+  const deviceNumber = 'bdbd492e-42af-42fe-aad5-ef19a3443113';
+  const name = 'VPN'.repeat(20);
+  const sent = await selectTunnels([{ ...tunnelRows[0], deviceNumber, name }]);
+  const row = within(screen.getByRole('row', { name: /VPN/ }));
+  expect(row.getAllByRole('cell')).toHaveLength(2); // checkbox and a single content column
+  expect(row.getByText('Up')).toBeTruthy();
+  expect(row.getByRole('link', { name: deviceNumber })).toBeTruthy();
+  expect(row.getByRole('button', { name: 'Stop tunnel' })).toBeTruthy();
+  const connection = row.getByText('Connection details');
+  expect(row.getByText(tunnelRows[0].endpoints).closest('details')).toHaveProperty('open', false);
+  fireEvent.click(connection);
+  expect(connection.closest('details')).toHaveProperty('open', true);
+  fireEvent.click(row.getByRole('button', { name: `Actions for ${name} · ${deviceNumber}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+  expect(screen.getByRole('alertdialog').textContent).toContain(name);
+  expect(sent).toEqual([]);
+});
+
+it('shows names, numbers, profiles and the effect before stopping multiple tunnels', async () => {
+  const sent = await selectTunnels();
+  fireEvent.click(bulkMenu().getByRole('menuitem', { name: 'Stop tunnel' }));
+  const dialog = within(screen.getByRole('alertdialog', { name: 'Stop tunnel · 2 devices' }));
+  expect(dialog.getByText(/lose access to services/)).toBeTruthy();
+  expect(dialog.getByText('Front desk').closest('li')?.textContent).toContain('Phone-01');
+  expect(dialog.getByText('Warehouse').closest('li')?.textContent).toContain('Profile “Lab”');
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+  expect(sent).toEqual([]);
+  fireEvent.click(bulkMenu().getByRole('menuitem', { name: 'Stop tunnel' }));
+  expect(sent).toEqual([]);
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Stop tunnel' }));
+  await screen.findByText('Stop tunnel queued for 2 devices.');
+  expect(sent).toEqual(['Phone-01/tunnels/one/down', 'Phone-02/tunnels/two/down']);
+  await settled();
+});
+
+it.each(['Remove', 'Unlock', 'Lock', 'Start tunnel', 'Apply'])('shows targets before a bulk %s', async (action) => {
+  const sent = await selectTunnels(tunnelRows.map((row) => ({ ...row, locked: action === 'Unlock' })));
+  fireEvent.click(bulkMenu().getByRole('menuitem', { name: action }));
+  const dialog = within(screen.getByRole('alertdialog'));
+  expect(dialog.getAllByRole('listitem')).toHaveLength(2);
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+  expect(sent).toEqual([]);
+});
+
+it.each(['locked', 'missing', 'pending', 'reassigned'])('blocks the whole batch when a refreshed tunnel is %s', async (change) => {
+  const rows = tunnelRows.map((row) => ({ ...row, commandStatus: '' }));
+  const sent = await selectTunnels(rows);
+  if (change === 'missing') rows.pop();
+  if (change === 'locked') rows[1].locked = true;
+  if (change === 'pending') rows[1].commandStatus = 'pending';
+  if (change === 'reassigned') rows[1].profileId = 'new-profile';
+  // The pending list refresh finishes after the dialog opens.
+  fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
+  fireEvent.click(bulkMenu().getByRole('menuitem', { name: 'Stop tunnel' }));
+  const dialog = within(screen.getByRole('alertdialog'));
+  await dialog.findByRole('alert');
+  const stop = dialog.getByRole('button', { name: 'Stop tunnel' });
+  expect(stop).toHaveProperty('disabled', true);
+  fireEvent.click(stop);
+  expect(sent).toEqual([]);
+  await settled();
+});
+
+it('allows only one status refresh for two tunnels on one device and blocks batch changes', async () => {
+  const sent = await selectTunnels(tunnelRows.map((row) => ({ ...row, deviceNumber: 'Phone-01' })));
+  const menu = bulkMenu();
+  expect(menu.getByRole('menuitem', { name: /^Stop tunnel/ }).getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(menu.getByRole('menuitem', { name: 'Refresh device' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  await settled();
+  expect(sent).toEqual(['Phone-01/status']);
+});
+
+it('waits for slow polls and blocks the open review when a later answer reports a lock', async () => {
+  vi.useFakeTimers();
+  try {
+    let locked = false;
+    vi.spyOn(wireGuard, 'profiles').mockResolvedValue([]);
+    const calls = vi.spyOn(wireGuard, 'tunnels').mockImplementation(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 11_000));
+      return tunnelRows.map((row) => ({ ...row, locked }));
+    });
+    renderInConsole(<WireGuardPage />, { user: ROLES.admin });
+    await act(() => vi.advanceTimersByTimeAsync(11_000));
+    expect(calls).toHaveBeenCalledTimes(1);
+    for (const row of tunnelRows) {
+      fireEvent.click(screen.getByRole('checkbox', { name: `Select ${row.name} on ${row.deviceNumber}` }));
+    }
+    fireEvent.click(bulkMenu().getByRole('menuitem', { name: 'Stop tunnel' }));
+    const dialog = within(screen.getByRole('alertdialog'));
+    const stop = dialog.getByRole('button', { name: 'Stop tunnel' });
+    expect(stop).toHaveProperty('disabled', false);
+    locked = true;
+    await act(() => vi.advanceTimersByTimeAsync(21_000));
+    expect(calls).toHaveBeenCalledTimes(2);
+    expect(dialog.getByRole('alert').textContent).toContain('Unlock the tunnel first');
+    expect(dialog.getByRole('button', { name: 'Stop tunnel' })).toHaveProperty('disabled', true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('lets manual reload supersede a slow request and still reports the new slow failure', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(wireGuard, 'profiles').mockResolvedValue([]);
+    const calls = vi.spyOn(wireGuard, 'tunnels').mockImplementation(async (_device, signal) => {
+      await new Promise((resolve) => window.setTimeout(resolve, 11_000));
+      if (signal?.aborted) return tunnelRows; // Even if cancellation arrived too late to stop the original answer.
+      throw new Error('Unavailable');
+    });
+    renderInConsole(<WireGuardPage />, { user: ROLES.admin });
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
+    expect(calls.mock.calls[0][1]?.aborted).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(11_000));
+    expect(calls).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByText(/^Couldn’t load WireGuard tunnels\./)).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not turn a batch into a quick command if a selected tunnel disappears before review', async () => {
+  const rows = [...tunnelRows];
+  const sent = await selectTunnels(rows);
+  rows.pop();
+  fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
+  await settled();
+  const stop = bulkMenu().getByRole('menuitem', { name: /^Stop tunnel/ });
+  expect(stop.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(stop);
+  expect(sent).toEqual([]);
+});
+
+it('stops one tunnel immediately', async () => {
+  const sent = await selectTunnels(tunnelRows.slice(0, 1));
+  fireEvent.click(screen.getByRole('button', { name: 'Stop tunnel' }));
+  await settled();
+  expect(sent).toEqual(['Phone-01/tunnels/one/down']);
+});
 
 it('keeps distinct translations for server refusals and agent failures with similar wire codes', () => {
   const messages = {

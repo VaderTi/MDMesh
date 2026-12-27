@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   searchDevices,
+  unassignedTotal,
   type DeviceView,
   type DeviceSearchRequest,
   type ConfigurationLookup,
@@ -8,24 +9,71 @@ import {
 import { ApiError } from '../api/client';
 import { apiErrorText } from '../api/errorText';
 
-export type AndroidUserRange = Pick<DeviceSearchRequest, 'minAndroidUsers' | 'maxAndroidUsers'>;
+export type DeviceFilters = Pick<DeviceSearchRequest, 'minAndroidUsers' | 'maxAndroidUsers' | 'sync' | 'configurationId' | 'unassignedOnly'>;
+
+/** A server-only filter changed: the previous rows cannot stand in for the new slice. */
+export const sameDeviceScope = (a: DeviceFilters | null, b: DeviceFilters) =>
+  a?.sync === b.sync && a?.configurationId === b.configurationId && a?.unassignedOnly === b.unassignedOnly;
+
+export const UNASSIGNED_UNAVAILABLE = 'devices.unassigned.unavailable';
 
 export interface DevicesState {
   devices: DeviceView[];
   total: number;
+  /** The current response's fleet total, only when this query was unfiltered. */
+  fleetTotal: number | null;
+  loadedAt: number | null;
   configurations: Record<string, ConfigurationLookup>;
   loading: boolean;
   error: string | null;
-  /** The list is a server's answer: false before the first one, after a failure, and while a retry of it runs. */
+  /** Whether we have a successful answer for this query, even if a refresh failed. */
   known: boolean;
   /** The search value the shown list answers (the latest request's, once its answer is in). */
   query: string;
   /** Loads the list for `value`; an answer that arrives after a newer request's is dropped. */
-  reload: (value?: string, range?: AndroidUserRange) => Promise<void>;
+  reload: (value?: string, range?: DeviceFilters, background?: AbortSignal) => Promise<void>;
+}
+
+export const DEVICES_REFRESH_MS = 60_000;
+
+/** Only an idle, visible list polls. Returning to the tab refreshes it immediately. */
+export function useDeviceRefresh(enabled: boolean, refresh: (signal: AbortSignal) => Promise<void>) {
+  const run = useEffectEvent(refresh);
+  useEffect(() => {
+    if (!enabled) return;
+    let active: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      if (!document.hidden) timer = setTimeout(poll, DEVICES_REFRESH_MS);
+    };
+    const poll = async () => {
+      if (document.hidden || active) return;
+      clearTimeout(timer);
+      const request = new AbortController();
+      active = request;
+      await run(request.signal);
+      if (request.signal.aborted) return;
+      active = null;
+      schedule();
+    };
+    const pause = () => {
+      clearTimeout(timer);
+      active?.abort();
+      active = null;
+    };
+    const visibility = () => document.hidden ? pause() : void poll();
+    schedule();
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      pause();
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [enabled]);
 }
 
 /** The generic load failure (no reason known): ErrorState says "Couldn't load …" without repeating it. */
 export const LOAD_DEVICES_FAILED = 'Failed to load devices.';
+const EMPTY: DeviceView[] = [];
 
 function messageFor(err: unknown): string {
   if (err instanceof ApiError) {
@@ -39,9 +87,13 @@ function messageFor(err: unknown): string {
 export function useDevices(
   initialValue = '',
   pageSize = 1000,
+  filters: DeviceFilters = {},
 ): DevicesState {
   const [devices, setDevices] = useState<DeviceView[]>([]);
   const [total, setTotal] = useState(0);
+  const [fleetTotal, setFleetTotal] = useState<number | null>(null);
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
+  const last = useRef<DeviceSearchRequest | null>(null);
   const [configurations, setConfigurations] = useState<
     Record<string, ConfigurationLookup>
   >({});
@@ -55,21 +107,42 @@ export function useDevices(
   useEffect(() => () => void (seq.current += 1), []);
 
   const reload = useCallback(
-    async (value = '', range: AndroidUserRange = {}) => {
+    async (value = '', range: DeviceFilters = {}, background?: AbortSignal) => {
       const mine = ++seq.current;
-      setLoading(true);
-      setError(null);
+      if (!background) {
+        setLoading(true);
+        setError(null);
+      }
+      const request = { value, pageSize, ...range };
       try {
-        const res = await searchDevices({ value, pageSize, ...range });
-        if (mine !== seq.current) return;
+        const res = await searchDevices(request, background);
+        if (mine !== seq.current || background?.aborted) return;
+        if (range.unassignedOnly && unassignedTotal(res) === null) throw new Error(UNASSIGNED_UNAVAILABLE);
+        last.current = request;
         setDevices(res.devices?.items ?? []);
         setTotal(res.devices?.totalItemsCount ?? 0);
+        const unfiltered = !value && !range.sync && range.configurationId == null && !range.unassignedOnly &&
+          range.minAndroidUsers == null && range.maxAndroidUsers == null;
+        setFleetTotal(unfiltered ? res.devices?.totalItemsCount ?? null : null);
+        setLoadedAt(Date.now());
+        setError(null);
         setConfigurations(res.configurations ?? {});
         setQuery(value);
         setKnown(true);
       } catch (err) {
-        if (mine !== seq.current) return;
-        setError(messageFor(err));
+        if (mine !== seq.current || background?.aborted) return;
+        const unsupported = err instanceof Error && err.message === UNASSIGNED_UNAVAILABLE;
+        setError(unsupported ? UNASSIGNED_UNAVAILABLE : messageFor(err));
+        // A failed refresh can keep the snapshot of this search, never another query or a revoked view.
+        const previous = last.current;
+        const denied = err instanceof ApiError &&
+          (err.httpStatus === 401 || err.httpStatus === 403 || err.message === 'error.permission.denied');
+        if (!denied && !unsupported && previous?.value === value && sameDeviceScope(previous, range) &&
+          previous.minAndroidUsers === range.minAndroidUsers &&
+          previous.maxAndroidUsers === range.maxAndroidUsers) return;
+        setFleetTotal(null);
+        last.current = null;
+        setLoadedAt(null);
         setKnown(false);
         setDevices([]);
         setTotal(0);
@@ -82,9 +155,14 @@ export function useDevices(
   );
 
   useEffect(() => {
-    void reload(initialValue);
+    void reload(initialValue, filters);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reload]);
 
-  return { devices, total, configurations, loading, error, known, query, reload };
+  // Text and Android user ranges can be narrowed locally. A new server-only slice must never act on the old rows.
+  if (known && !sameDeviceScope(last.current, filters)) {
+    return { devices: EMPTY, total: 0, fleetTotal: null, loadedAt: null, configurations,
+      loading: true, error: null, known: false, query, reload };
+  }
+  return { devices, total, fleetTotal, loadedAt, configurations, loading, error, known, query, reload };
 }

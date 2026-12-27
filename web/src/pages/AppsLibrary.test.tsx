@@ -46,6 +46,35 @@ async function loaded() {
 }
 
 describe('Library row actions', () => {
+  it('distinguishes fourteen versions and a namesake, even after filtering, and deploys the chosen id', async () => {
+    const versions = Array.from({ length: 14 }, (_, i) => ({ ...SCANNER, id: i + 1, version: `1.${i}` }));
+    const calls = stubApi((path) => {
+      const p = new URL(path, 'http://console').pathname.replace('/rest/private', '');
+      if (p === '/applications/search') return [...versions, { ...SCANNER, id: 15, pkg: 'org.example.different' }];
+      if (p === '/configurations/list') return [{ id: 5, name: 'Warehouse' }];
+      return [];
+    });
+    renderInConsole(<AppRoutes />, { path: '/apps' });
+    const actions = await main().findAllByRole('button', { name: /^Deploy Scanner · / }, LOAD);
+    expect(new Set(actions.map((a) => a.getAttribute('aria-label'))).size).toBe(15);
+    expect(main().getByRole('button', { name: 'Deploy Scanner · 1.0 · org.example.different' })).toBeTruthy();
+    expect(main().getByRole('button', { name: 'More for Scanner · 1.12 · com.acme.scanner' })).toBeTruthy();
+    fireEvent.change(main().getByRole('searchbox'), { target: { value: '1.12' } });
+    fireEvent.click(main().getByRole('button', { name: 'Deploy Scanner · 1.12 · com.acme.scanner' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Deploy Scanner' });
+    expect(dialog.textContent).toContain('com.acme.scanner · version 1.12');
+    expect(calls.mock.calls.some(([path]) => String(path).endsWith('/applications/13/versions'))).toBe(true);
+    await settled();
+    fireEvent.click(within(dialog).getByRole('combobox'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Warehouse' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add to configuration' }));
+    await settled();
+    const post = calls.mock.calls.find(([path, init]) => String(path).endsWith('/applications/configurations') && init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+      applicationId: 13, configurations: [{ configurationId: 5, applicationId: 13, action: 1 }],
+    });
+  });
+
   it('keeps a lone Remove from library in the row’s “…”, not as a button', async () => {
     open();
     await loaded();

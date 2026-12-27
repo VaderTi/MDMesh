@@ -8,6 +8,12 @@ explains the **Network**, **Security** and **Enrollment** sections of the editor
 
 ## Network and Security
 
+In **Network**, use **Networks and radios** for Wi-Fi and Bluetooth, **Location** for the reporting interval,
+and **Command delivery** for connectivity. Links at the top jump directly to the interval and delivery fields.
+In **Security**, **App installation and launch** groups the rules
+for outside installs and restricting apps to those assigned. The same heading in **Apps** opens these controls.
+Use **Kiosk settings** to switch kiosk mode on, then follow the link back to choose the main app in **Apps**.
+
 Most of these settings have three states:
 
 | State | Meaning |
@@ -64,9 +70,11 @@ Set Always-on here for devices that must take commands at once.
 
 ## Enrollment
 
-**Setup Wi-Fi name (SSID)**, **Setup Wi-Fi password** and **Setup Wi-Fi security** are not sent to devices. The
-**Enroll** page can put this Wi-Fi network in the enrollment QR code, so a new device joins it during setup. The
-password is in the QR code in plain text. Left unset, the security is WPA/WPA2.
+Enter **Setup Wi-Fi name (SSID)**, then **Setup Wi-Fi security** and the password if required. The default
+is WPA/WPA2. The editor runs the same checks as **Enroll** without creating a code. Enterprise (EAP) and
+networks with invalid keys stay out of the setup QR. Open networks omit the password while keeping any
+saved value in the configuration. A password included in the QR is plain text. After enrollment the
+**Wi-Fi radio** setting under **Network** controls the radio.
 
 ### Extra QR parameters
 

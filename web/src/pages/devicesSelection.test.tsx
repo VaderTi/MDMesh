@@ -53,6 +53,118 @@ const checked = () => [1, 2, 3, 4, 5].filter((n) => box(n).checked);
 const clickDevice = (name: string, init: { shiftKey?: boolean } = {}) =>
   fireEvent.click(main().getByText(name).closest('tr, li') as HTMLElement, init);
 
+it('reviews the exact selection across pages before exiting kiosk', async () => {
+  const items = Array.from({ length: 11 }, (_, i) => ({
+    id: i + 1, number: `D-${i + 1}`, description: `Store ${String(i + 1).padStart(2, '0')}`, lastUpdate: NOW,
+  }));
+  const sent: unknown[] = [];
+  stubApi((path, init) => {
+    if (path.endsWith('/devices/search')) return { devices: { items, totalItemsCount: items.length } };
+    if (path.endsWith('/bulk/commands')) {
+      sent.push(JSON.parse(String(init?.body)));
+      return { queued: 2 };
+    }
+    return api(path);
+  });
+  renderInConsole(<AppRoutes />, { path: '/devices' });
+  await main().findByText('Store 01', {}, LOAD);
+  await settled();
+  fireEvent.click(box(1));
+  fireEvent.click(main().getByRole('button', { name: 'Next' }));
+  fireEvent.click(box(11));
+  fireEvent.click(main().getByRole('button', { name: 'Run action' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Exit kiosk' }));
+  const list = within(screen.getByRole('list', { name: 'Target devices' }));
+  expect(list.getByText('Other page').closest('li')?.textContent).toContain('Store 01');
+  expect(list.getByText('Store 11').closest('li')?.textContent).toContain('D-11');
+  expect(sent).toEqual([]);
+  fireEvent.click(screen.getByRole('button', { name: 'Exit kiosk on 2 devices' }));
+  await settled();
+  expect(sent).toMatchObject([{ deviceIds: [1, 11], command: { type: 'kiosk.exit' } }]);
+});
+
+describe('device queue summary', () => {
+  async function send(queued: number) {
+    let rows = DEVICES;
+    const sent: number[][] = [];
+    const fetch = stubApi((path, init) => {
+      if (path.endsWith('/devices/search')) return { devices: { items: rows, totalItemsCount: rows.length } };
+      if (path.endsWith('/bulk/commands')) {
+        const ids = JSON.parse(String(init?.body)).deviceIds as number[];
+        sent.push(ids);
+        return sent.length === 1 ? { queued, skipped: ids.slice(queued), withoutCapability: queued ? [1] : [] }
+          : { queued: ids.length, skipped: [] };
+      }
+      return api(path);
+    });
+    renderInConsole(<AppRoutes />, { path: '/devices' });
+    await main().findByText('Alpha', {}, LOAD);
+    await settled();
+    fireEvent.click(box(1));
+    fireEvent.click(box(2));
+    fireEvent.click(main().getByRole('button', { name: 'Run action' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lock' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lock 2 devices' }));
+    const summary = within(await main().findByRole('region', { name: 'Command queue summary' }));
+    await settled();
+    return { sent, summary, fetch, replace: (items: typeof DEVICES) => { rows = items; } };
+  }
+
+  it.each([0, 1, 2])('keeps individual queue results for %i accepted out of two', async (queued) => {
+    const { sent, summary, fetch } = await send(queued);
+    expect(checked()).toEqual([]);
+    const heading = summary.getByText(`Lock · ${queued} queued · ${2 - queued} skipped`);
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(summary.getByText(/still need an agent report/)).toBeTruthy();
+    if (queued === 2) {
+      expect(summary.queryByRole('button', { name: 'Select skipped' })).toBeNull();
+      fireEvent.click(summary.getByText(/Lock · 2 queued/));
+      expect(summary.getAllByRole('listitem')).toHaveLength(2);
+      return;
+    }
+    if (queued) {
+      expect(summary.getByText('Alpha').closest('li')?.textContent).toContain('Queued');
+      expect(summary.getByText('Alpha').closest('li')?.textContent).toContain('waits up to an hour');
+    }
+    expect(summary.getByText('Bravo').closest('li')?.textContent).toBe('BravoD-2Skipped');
+    const searches = () => fetch.mock.calls.filter(([url]) => String(url).endsWith('/devices/search')).length;
+    const previous = searches();
+    fireEvent.click(summary.getByRole('button', { name: 'Select skipped' }));
+    await settled();
+    const retry = queued ? [2] : [1, 2];
+    expect(searches()).toBe(previous + 1);
+    expect(checked()).toEqual(retry);
+    expect(sent).toEqual([[1, 2]]);
+    fireEvent.click(main().getByRole('button', { name: 'Run action' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lock' }));
+    if (!queued) fireEvent.click(screen.getByRole('button', { name: 'Lock 2 devices' }));
+    await settled();
+    expect(sent).toEqual([[1, 2], retry]);
+  });
+
+  it('does not reselect a vanished or reassigned device', async () => {
+    const { summary, sent, replace } = await send(0);
+    replace([{ ...DEVICES[0], number: 'Replacement' }, ...DEVICES.slice(2)]);
+    fireEvent.click(summary.getByRole('button', { name: 'Select skipped' }));
+    await settled();
+    expect(summary.getByRole('status').textContent).toContain('2 unavailable or outside this list');
+    expect(main().queryAllByRole('checkbox', { checked: true })).toHaveLength(0);
+    expect(sent).toEqual([[1, 2]]);
+  });
+
+  it('keeps the summary and never uses stale rows if availability could not be checked', async () => {
+    const { summary, sent, fetch } = await send(1);
+    const ok = fetch.getMockImplementation()!;
+    fetch.mockImplementation((url, init) => String(url).endsWith('/devices/search')
+      ? Promise.resolve(new Response('Server error', { status: 500 })) : ok(url, init));
+    fireEvent.click(summary.getByRole('button', { name: 'Select skipped' }));
+    await settled();
+    expect(summary.getByRole('status').textContent).toContain('Couldn’t verify');
+    expect(checked()).toEqual([]);
+    expect(sent).toEqual([[1, 2]]);
+  });
+});
+
 describe.each([
   ['the list', '/devices'],
   ['the cards', '/devices?view=cards'],

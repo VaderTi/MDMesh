@@ -8,7 +8,8 @@ import { defineMessages, FormattedMessage, useIntl } from 'react-intl';
 import { listApplications, type Application } from '../api/applications';
 import {
   ACTION_TEMPLATES,
-  bulkInstall,
+  buildInstallCommand,
+  bulkInstallToast,
   bulkQueueCommand,
   bulkToast,
   commandErrorText,
@@ -25,6 +26,7 @@ import {
 } from '../api/configurations';
 import { bulkDeletePartial, bulkErrorText, bulkSetConfiguration, deleteDevicesBulk } from '../api/devices';
 import { EXIT_PIN_RULE, exitPinValid } from '../data/configurationRules';
+import { appLabel, repeatedApps } from '../pages/configurations/assignmentRules';
 import {
   buildKioskPayload,
   configuredKiosk,
@@ -40,6 +42,8 @@ import {
 import { useToast } from './toast';
 import { Button } from './Button';
 import { Callout } from './Card';
+import { CommandTargets } from './CommandTargets';
+import { queueOutcomes, queueReceipt, type BulkReceipt, type QueueOutcome } from './BulkQueueSummary';
 import { EmptyState } from './EmptyState';
 import { ErrorState } from './ErrorState';
 import { Eyebrow, Field } from './Field';
@@ -91,6 +95,7 @@ type Step =
   | { kind: 'catalog' }
   | { kind: 'params'; t: CommandTemplateExt }
   | { kind: 'apps' }
+  | { kind: 'install'; app: Application; label: string }
   | { kind: 'kiosk' }
   | { kind: 'configured' };
 
@@ -183,20 +188,41 @@ const bulkModalMessages = defineMessages<{
 
 export function RunActionModal({
   open = true,
-  deviceIds,
-  devices,
+  deviceIds: selectedIds,
+  devices: selectedRows,
+  pageRows,
+  focusOnClose,
   onClose,
   onDone,
 }: {
   open?: boolean;
   deviceIds: number[];
-  devices: ReadonlyArray<{ id: number; configurationId?: number }>;
+  devices: ReadonlyArray<{ id: number; configurationId?: number; description?: string; number?: string }>;
+  pageRows?: ReadonlyArray<{ id: number }>;
+  focusOnClose?: () => boolean;
   onClose: () => void;
-  /** After a command was queued (clears the selection). */
-  onDone: () => void;
+  /** Queue results, including skips and requests whose answers were lost. */
+  onDone: (receipt: BulkReceipt) => void;
 }) {
   const toast = useToast();
   const intl = useIntl();
+  // DevicesPage gives every opening a fresh key. Never silently shrink a reviewed batch to one quick command.
+  const [{ deviceIds, devices }] = useState(() => ({ deviceIds: [...new Set(selectedIds)], devices: selectedRows }));
+  const currentIds = new Set(selectedIds);
+  const currentRows = new Map(selectedRows.map((row) => [row.id, row]));
+  const changed = !deviceIds.length || currentIds.size !== deviceIds.length
+    || deviceIds.some((id) => !currentIds.has(id) || !currentRows.has(id))
+    || devices.some((row) => {
+      const current = currentRows.get(row.id);
+      return current?.number !== row.number || current?.description !== row.description || current?.configurationId !== row.configurationId;
+    });
+  function targets(ids: number[]) {
+    const page = pageRows && new Set(pageRows.map((row) => row.id));
+    return <CommandTargets targets={ids.map((id) => {
+      const row = currentRows.get(id);
+      return { number: row?.number || `#${id}`, description: row?.description, offPage: page && !page.has(id) };
+    })} />;
+  }
   const n = deviceIds.length;
   const [step, setStep] = useState<Step>({ kind: 'catalog' });
   const [values, setValues] = useState<Record<string, string>>({});
@@ -217,6 +243,8 @@ export function RunActionModal({
   const [groupsErr, setGroupsErr] = useState<string | null>(null);
   const [groupsAttempt, setGroupsAttempt] = useState(0);
   const [sendErr, setSendErr] = useState<string | null>(null);
+  const customKiosk = intl.formatMessage({ id: 'devices.bulk.customKiosk', defaultMessage: 'Custom kiosk' });
+  const returnKiosk = intl.formatMessage({ id: 'devices.bulk.returnKiosk', defaultMessage: 'Return to configured kiosk' });
   useEffect(() => {
     if (step.kind !== 'configured') return;
     let cancelled = false;
@@ -234,39 +262,56 @@ export function RunActionModal({
     };
   }, [step.kind, deviceIds, devices, groupsAttempt]);
 
-  const finish = () => {
-    onDone();
+  const finish = (action: string, outcomes: QueueOutcome[]) => {
+    onDone(queueReceipt(action, outcomes, devices));
     onClose();
   };
 
+  function failed(action: string, error: unknown, ids = deviceIds, skipped: QueueOutcome[] = []) {
+    const reason = commandErrorText(error);
+    if (mayHaveBeenQueued(error)) {
+      finish(action, [...skipped, ...ids.map((id) => ({ id, state: 'unconfirmed' as const, reason }))]);
+    } else {
+      setSendErr(intl.formatMessage({ id: 'devices.bulk.refused', defaultMessage: 'Couldn’t queue the command: {reason}' },
+        { reason: asSentence(reason) }));
+    }
+  }
+
   async function run(t: CommandTemplateExt, vals: Record<string, string>) {
     setBusy(true);
+    setSendErr(null);
     try {
       const req = t.build ? t.build(vals) : t.request;
       const res = await bulkQueueCommand(deviceIds, req);
-      const skipped = res.skipped?.length ?? 0;
-      const text = `Queued for ${plural(res.queued)}` + (skipped ? ` (${skipped} skipped)` : '') + '.';
-      toast.push(...bulkToast(intl, t.label, res.queued, skipped, text, res.withoutCapability?.length));
-      finish();
+      const outcomes = queueOutcomes(deviceIds, res);
+      if (!outcomes.some((row) => row.state === 'unconfirmed')) {
+        const skipped = res.skipped?.length ?? 0;
+        const text = `Queued for ${plural(res.queued)}` + (skipped ? ` (${skipped} skipped)` : '') + '.';
+        toast.push(...bulkToast(intl, t.label, res.queued, skipped, text, res.withoutCapability?.length));
+      }
+      finish(t.label, outcomes);
     } catch (e) {
-      toast.push('err', `${t.label} failed`, commandErrorText(e));
+      failed(t.label, e);
     } finally {
       setBusy(false);
     }
   }
 
-  async function runInstall(app: Application) {
+  async function runInstall(app: Application, label: string, action: string) {
     const spec = specForApp(app);
     if (!spec) {
-      toast.push('err', 'Not installable', `${app.name} has no hosted APK.`);
+      toast.push('err', 'Not installable', `${label} has no hosted APK.`);
       return;
     }
     setBusy(true);
+    setSendErr(null);
     try {
-      toast.push(...(await bulkInstall(intl, deviceIds, spec, app.name)));
-      finish();
+      const res = await bulkQueueCommand(deviceIds, buildInstallCommand(spec));
+      const outcomes = queueOutcomes(deviceIds, res);
+      if (!outcomes.some((row) => row.state === 'unconfirmed')) toast.push(...bulkInstallToast(intl, label, res));
+      finish(action, outcomes);
     } catch (e) {
-      toast.push('err', 'Install failed', commandErrorText(e));
+      failed(action, e);
     } finally {
       setBusy(false);
     }
@@ -274,6 +319,7 @@ export function RunActionModal({
 
   async function enterKiosk() {
     setBusy(true);
+    setSendErr(null);
     try {
       const choice: KioskChoice = { mode, packages: Array.from(pkgs), exitMode, password };
       // One command per configuration, each carrying that configuration's launcher theme (classic BulkKioskModal).
@@ -286,35 +332,52 @@ export function RunActionModal({
       let queued = 0;
       let skipped = 0;
       let sent = 0;
-      let sending = 0;
+      let sending: number[] = [];
+      const outcomes: QueueOutcome[] = [];
       try {
         for (const [cid, ids] of groups) {
           const payload = buildKioskPayload(choice, kioskTheme(configs.find((c) => c.id === cid)));
-          sending = ids.length;
+          sending = ids;
           const res = await bulkQueueCommand(ids, { type: 'kiosk.enter', payload: JSON.stringify(payload) });
+          const batch = queueOutcomes(ids, res);
+          outcomes.push(...batch);
+          if (batch.some((row) => row.state === 'unconfirmed')) {
+            const attempted = new Set(outcomes.map((item) => item.id));
+            for (const id of deviceIds) if (!attempted.has(id)) outcomes.push({ id, state: 'notSent' });
+            finish(customKiosk, outcomes);
+            return;
+          }
           queued += res.queued ?? 0;
           skipped += res.skipped?.length ?? 0;
           sent += ids.length;
         }
       } catch (e) {
-        if (sent === 0) throw e;
+        if (sent === 0 && !mayHaveBeenQueued(e)) throw e;
         // Some configurations' devices already have it: say so, and why the rest don't. Every device is counted once.
         // When the answer was lost, the devices of that request may have it: they are unconfirmed, not "not sent", and
         // count as possibly queued for the toast's tone (red only when no device can have it).
         const reason = asSentence(commandErrorText(e));
-        const unconfirmed = mayHaveBeenQueued(e) ? sending : 0;
+        const unconfirmed = mayHaveBeenQueued(e) ? sending.length : 0;
+        const completed = new Set(outcomes.map((item) => item.id));
+        const interrupted = new Set(sending);
+        for (const id of deviceIds) {
+          if (!completed.has(id)) outcomes.push({
+            id, state: unconfirmed && interrupted.has(id) ? 'unconfirmed' : 'notSent',
+            reason: interrupted.has(id) ? reason : undefined,
+          });
+        }
         const rest = deviceIds.length - sent - unconfirmed;
         const text = unconfirmed
           ? intl.formatMessage(bulkModalMessages.partlyUnconfirmed, { queued, skipped, unconfirmed, rest, reason })
           : intl.formatMessage(bulkModalMessages.partlySent, { queued, skipped, rest, reason });
-        toast.push(...bulkToast(intl, 'Custom kiosk', queued + unconfirmed, skipped + unconfirmed + rest, text));
-        finish();
+        toast.push(...bulkToast(intl, customKiosk, queued + unconfirmed, skipped + unconfirmed + rest, text));
+        finish(customKiosk, outcomes);
         return;
       }
-      toast.push(...bulkToast(intl, 'Custom kiosk', queued, skipped, `Queued for ${plural(queued)}` + (skipped ? ` (${skipped} skipped)` : '') + '.'));
-      finish();
+      toast.push(...bulkToast(intl, customKiosk, queued, skipped, `Queued for ${plural(queued)}` + (skipped ? ` (${skipped} skipped)` : '') + '.'));
+      finish(customKiosk, outcomes);
     } catch (e) {
-      toast.push('err', 'Custom kiosk failed', commandErrorText(e));
+      failed(customKiosk, e);
     } finally {
       setBusy(false);
     }
@@ -326,29 +389,36 @@ export function RunActionModal({
     setBusy(true);
     setSendErr(null);
     const ready = groups.filter((g) => g.kiosk).flatMap((g) => g.ids);
+    const unavailable = groups.filter((group) => !group.kiosk).flatMap((group) =>
+      group.ids.map((id) => ({ id, state: 'skipped' as const, reason: group.skip })));
     try {
       const res = await bulkQueueCommand(ready, { type: 'kiosk.enter', payload: CONFIGURED_KIOSK_COMMAND });
-      const skipped = groups.filter((g) => !g.kiosk).reduce((n, g) => n + g.ids.length, 0) + (res.skipped?.length ?? 0);
+      const outcomes = [...queueOutcomes(ready, res), ...unavailable];
+      if (outcomes.some((row) => row.state === 'unconfirmed')) {
+        finish(returnKiosk, outcomes);
+        return;
+      }
+      const skipped = unavailable.length + (res.skipped?.length ?? 0);
       toast.push(
         ...bulkToast(
           intl,
-          'Return to configured kiosk',
+          returnKiosk,
           res.queued ?? 0,
           skipped,
           `Queued for ${plural(res.queued ?? 0)}` + (skipped ? ` (${skipped} skipped)` : '') + '.',
         ),
       );
-      finish();
+      finish(returnKiosk, outcomes);
     } catch (e) {
-      setSendErr(`Couldn’t queue the command: ${asSentence(errText(e) || 'the server didn’t accept it')}`);
+      failed(returnKiosk, e, ready, unavailable);
     } finally {
       setBusy(false);
     }
   }
 
   function pick(t: CommandTemplateExt) {
-    // Inputs or a confirmation (Reboot) first; everything else queues at once, as in the v0.3 console.
-    if ((t.params && t.params.length > 0) || t.confirm) {
+    setSendErr(null);
+    if ((t.params && t.params.length > 0) || t.confirm || (n > 1 && t.group === 'disruptive')) {
       setValues({});
       setStep({ kind: 'params', t });
       return;
@@ -370,13 +440,24 @@ export function RunActionModal({
     if (m === 'single' && pkgs.size > 1) setPkgs(new Set([Array.from(pkgs)[0]]));
   }
 
+  const appLabels = useMemo(() => {
+    const apps = (library.apps ?? []).map((a) => ({
+      ...a, version: a.version || (a.versionCode != null ? `#${a.versionCode}` : undefined),
+    }));
+    const repeated = repeatedApps(apps);
+    return new Map(apps.map((a) => [a.id, repeated.get(a.id) ?? appLabel(a)]));
+  }, [library.apps]);
   const filteredApps = useMemo(
-    () => (library.apps ?? []).filter((a) => `${a.name} ${a.pkg}`.toLowerCase().includes(appQuery.toLowerCase())),
-    [library.apps, appQuery],
+    () => (library.apps ?? []).filter((a) => {
+      const text = step.kind === 'apps' ? appLabels.get(a.id)! : `${a.name} ${a.pkg}`;
+      return text.toLowerCase().includes(appQuery.toLowerCase());
+    }),
+    [library.apps, appLabels, appQuery, step.kind],
   );
 
   const back = (
-    <Button size="lg" disabled={busy} onClick={() => setStep({ kind: 'catalog' })}>
+    <Button size="lg" autoFocus={step.kind === 'install' || (step.kind === 'params' && step.t.group === 'disruptive')} disabled={busy}
+      onClick={() => { setSendErr(null); setStep({ kind: step.kind === 'install' ? 'apps' : 'catalog' }); }}>
       Back
     </Button>
   );
@@ -386,7 +467,13 @@ export function RunActionModal({
   let body: ReactNode;
   let footer: ReactNode;
 
-  if (step.kind === 'catalog') {
+  if (changed && open && !busy) {
+    title = intl.formatMessage({ id: 'devices.bulk.changed', defaultMessage: 'Device selection changed' });
+    body = <Callout tone="warn" role="alert">
+      <FormattedMessage id="devices.bulk.reviewAgain" defaultMessage="Close this dialog and check the selected devices before running the action." />
+    </Callout>;
+    footer = <Button size="lg" onClick={onClose}><FormattedMessage id="devices.bulk.close" defaultMessage="Close" /></Button>;
+  } else if (step.kind === 'catalog') {
     body = (
       <>
         {BULK_GROUPS.map((g) => (
@@ -405,7 +492,7 @@ export function RunActionModal({
           </ActionGroup>
         ))}
         <ActionGroup title="Apps">
-          <Button disabled={busy} onClick={() => setStep({ kind: 'apps' })}>
+          <Button disabled={busy} onClick={() => { setSendErr(null); setStep({ kind: 'apps' }); }}>
             Install app
           </Button>
         </ActionGroup>
@@ -418,12 +505,12 @@ export function RunActionModal({
                 setStep({ kind: 'configured' });
               }}
             >
-              Return to configured kiosk
+              {returnKiosk}
             </Button>
           </Tooltip>
           <Tooltip content="Locks the devices to apps you pick now, as a one-time kiosk their configurations don’t define.">
-            <Button disabled={busy} onClick={() => setStep({ kind: 'kiosk' })}>
-              Custom kiosk
+            <Button disabled={busy} onClick={() => { setSendErr(null); setStep({ kind: 'kiosk' }); }}>
+              {customKiosk}
             </Button>
           </Tooltip>
         </ActionGroup>
@@ -437,13 +524,17 @@ export function RunActionModal({
   } else if (step.kind === 'params') {
     const t = step.t;
     const missing = t.params?.find((p) => p.required && !values[p.key]);
-    title = t.title ?? t.label;
+    const review = n > 1 && t.group === 'disruptive';
+    const action = t.key === 'kiosk-exit'
+      ? intl.formatMessage({ id: 'devices.bulk.exitKiosk', defaultMessage: 'Exit kiosk on {count, plural, one {# device} other {# devices}}' }, { count: n })
+      : intl.formatMessage({ id: 'devices.bulk.action', defaultMessage: '{action} {count, plural, one {# device} other {# devices}}' }, { action: t.label, count: n });
+    title = review ? action : t.title ?? t.label;
     description = t.description;
     body = (
       <>
-        <p className="v2-bulkmodal__text">
+        {review ? targets(deviceIds) : <p className="v2-bulkmodal__text">
           This will run on <strong>{plural(n)}</strong>.
-        </p>
+        </p>}
         {t.params?.map((p) =>
           p.kind === 'password' ? (
             <Field key={p.key} label={p.label}>
@@ -485,7 +576,7 @@ export function RunActionModal({
             void run(t, values);
           }}
         >
-          {t.danger ? `${t.label} ${plural(n)}` : `Send to ${plural(n)}`}
+          {review || t.danger ? action : `Send to ${plural(n)}`}
         </Button>
       </>
     );
@@ -497,25 +588,28 @@ export function RunActionModal({
         <LibraryState apps={library.apps} err={library.err} empty={filteredApps.length === 0} />
         {filteredApps.length > 0 ? (
           <div className="v2-bulkmodal__grid">
-            {filteredApps.map((a) => (
-              <Tooltip key={a.id ?? a.pkg} content={a.pkg}>
-                <Button
-                  className="v2-btn--wrap"
-                  disabled={busy}
-                  onClick={() => {
-                    void runInstall(a);
-                  }}
-                >
-                  {a.name}
-                  {a.version ? ` (${a.version})` : ''}
-                </Button>
-              </Tooltip>
-            ))}
+            {filteredApps.map((app) => {
+              const label = appLabels.get(app.id)!;
+              return <Button key={app.id} className="v2-btn--wrap" disabled={busy}
+                onClick={() => setStep({ kind: 'install', app, label })}>{label}</Button>;
+            })}
           </div>
         ) : null}
       </>
     );
     footer = back;
+  } else if (step.kind === 'install') {
+    const action = intl.formatMessage({ id: 'devices.bulk.installAction', defaultMessage: 'Install {app}' }, { app: step.label });
+    title = action;
+    body = targets(deviceIds);
+    footer = <>
+      {back}
+      <Button size="lg" variant="primary" pending={busy}
+        pendingLabel={<FormattedMessage id="apps.deploy.pending" defaultMessage="Deploying" />}
+        onClick={() => void runInstall(step.app, step.label, action)}>
+        <FormattedMessage id="devices.bulk.installOn" defaultMessage="Install on {count, plural, one {# device} other {# devices}}" values={{ count: n }} />
+      </Button>
+    </>;
   } else if (step.kind === 'configured') {
     const ready = groups?.filter((g) => g.kiosk) ?? [];
     const readyCount = ready.reduce((k, g) => k + g.ids.length, 0);
@@ -546,11 +640,7 @@ export function RunActionModal({
             ))}
           </ul>
         )}
-        {sendErr ? (
-          <Callout tone="alert" role="alert">
-            {sendErr}
-          </Callout>
-        ) : null}
+        {n > 1 && readyCount > 0 && targets(ready.flatMap((group) => group.ids))}
       </>
     );
     footer = (
@@ -584,7 +674,7 @@ export function RunActionModal({
           {known ? (
             `Return ${plural(readyCount)} to configured kiosk`
           ) : (
-            <FormattedMessage id="devices.bulk.returnKiosk" defaultMessage="Return to configured kiosk" />
+            returnKiosk
           )}
         </Button>
       </>
@@ -650,6 +740,7 @@ export function RunActionModal({
             />
           </Tooltip>
         </Field>
+        {n > 1 && targets(deviceIds)}
       </>
     );
     footer = (
@@ -676,6 +767,8 @@ export function RunActionModal({
     <Modal
       open={open}
       onClose={busy ? () => undefined : onClose}
+      focusOnClose={focusOnClose}
+      className={step.kind === 'install' ? 'v2-install-dialog' : undefined}
       title={title}
       description={description}
       dismissOnBackdrop={step.kind === 'catalog'}
@@ -684,6 +777,7 @@ export function RunActionModal({
       footer={footer}
     >
       {body}
+      {sendErr && !changed && <Callout tone="alert" role="alert">{sendErr}</Callout>}
     </Modal>
   );
 }
@@ -738,17 +832,17 @@ export function ChangeConfigurationModal({
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
   const n = ids.length;
+  const selected = configurations.find((c) => String(c.id) === target);
 
   async function apply() {
-    if (!target) return;
+    if (!selected || configurationsError) return;
     setBusy(true);
     try {
-      const apps = await getConfigurationApps(Number(target));
+      const apps = await getConfigurationApps(selected.id);
       const removed = apps.filter((app) => app.action === 4);
       if (removed.length && !window.confirm(intl.formatMessage({ id: 'devices.configuration.uninstall.confirm', defaultMessage: 'This configuration uninstalls {apps} and removes their data from {devices}. Continue?' }, { apps: removed.map((app) => app.name ?? app.pkg ?? String(app.id)).join(', '), devices: plural(n) }))) return;
-      await bulkSetConfiguration(ids, Number(target));
-      const name = configurations.find((c) => c.id === Number(target))?.name ?? 'configuration';
-      toast.push('ok', 'Configuration changed', `${plural(n)} → ${name}.`);
+      await bulkSetConfiguration(ids, selected.id);
+      toast.push('ok', 'Configuration changed', `${plural(n)} → ${selected.name}.`);
       onClose();
       await onDone();
     } catch (e) {
@@ -773,10 +867,10 @@ export function ChangeConfigurationModal({
           <Button
             size="lg"
             variant="primary"
-            disabled={!target}
-            disabledReason={
+            disabled={!selected || !!configurationsError}
+            disabledReason={configurationsError || (
               <FormattedMessage id="devices.bulk.blocked.configuration" defaultMessage="Pick a configuration." />
-            }
+            )}
             pending={busy}
             pendingLabel="Moving"
             onClick={() => {

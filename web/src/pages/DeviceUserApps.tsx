@@ -8,7 +8,8 @@ import {
   Badge, Button, Callout, Card, CardHeader, EmptyState, IconApps, IconPlus, IconShield, IconSync, IconTrash,
   SearchInput, SkeletonRows, StatusPill, Table, type Column,
 } from '../ui';
-import { appColumns } from './DeviceDetailApps';
+import { CompactActions, useCompactTable } from '../ui/CompactActions';
+import { appColumns, compactAppColumn } from './DeviceDetailApps';
 import { commandStatus } from './deviceDetailFormat';
 import { UserAppDialog } from './UserAppDialog';
 import { UserAppPolicyDialog } from './UserAppPolicy';
@@ -42,6 +43,7 @@ export function UserOperation({ command, waiting, live }: { command: CommandHist
 
 export function UserApps({ number, deviceName, configurationId, otherUsers, last, user, name, saved, management, permissionCommands, now, overview }: Props) {
   const intl = useIntl();
+  const narrow = useCompactTable();
   const { serialNumber, appsCollectedAt, appCount } = user;
   const [policyOpen, setPolicyOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -77,20 +79,26 @@ export function UserApps({ number, deviceName, configurationId, otherUsers, last
   const current = !saved && inventory?.collectedAt === appsCollectedAt && inventory.apps.length === appCount;
   const available = !!target?.available && current;
   const busy = management?.pending || waiting;
-  const columns: Column<AndroidUserApp>[] = appColumns(intl);
-  if (inventory?.apps.some(hasInstallIdentity)) columns.push({
-    key: 'actions', shrink: true, headerHidden: true, align: 'right',
-    header: intl.formatMessage({ id: 'device.users.actions', defaultMessage: 'Actions' }),
-    cell: (app) => hasInstallIdentity(app) && <div className="v2-device-users__actions">
+  const appActions = (app: AndroidUserApp) => {
+    if (!hasInstallIdentity(app)) return null;
+    const uninstall = intl.formatMessage({ id: 'device.users.apps.uninstall', defaultMessage: 'Uninstall',
+      description: 'DESTRUCTIVE: Removes this app and its local data for one user.' });
+    const remove = () => { if (target && available && !busy) setDialog({ target, remove: app }); };
+    return <div className={narrow ? 'v2-device-compact__line' : 'v2-device-users__actions'}>
       <Button size="sm" icon={<IconShield />} onClick={() => setPermissions({ app, name })} aria-haspopup="dialog">
         <FormattedMessage id="device.users.permissions.open" defaultMessage="Permissions" />
       </Button>
-      {target && available && <Button variant="danger" size="sm" icon={<IconTrash />}
-        disabled={busy} onClick={() => setDialog({ target, remove: app })} aria-haspopup="dialog">
-        <FormattedMessage id="device.users.apps.uninstall" defaultMessage="Uninstall"
-          description="DESTRUCTIVE: Removes this app and its local data for one user." />
-      </Button>}
-    </div>,
+      {target && available && (narrow ? <CompactActions target={app.pkg} items={[
+        { key: 'uninstall', label: uninstall, icon: <IconTrash />, danger: true, disabled: busy, onSelect: remove },
+      ]} /> : <Button variant="danger" size="sm" icon={<IconTrash />}
+        disabled={busy} onClick={remove} aria-haspopup="dialog">{uninstall}</Button>)}
+    </div>;
+  };
+  const columns: Column<AndroidUserApp>[] = narrow ? [compactAppColumn(intl, appActions)] : appColumns(intl);
+  if (!narrow && inventory?.apps.some(hasInstallIdentity)) columns.push({
+    key: 'actions', shrink: true, headerHidden: true, align: 'right',
+    header: intl.formatMessage({ id: 'device.users.actions', defaultMessage: 'Actions' }),
+    cell: appActions,
   });
 
   return <Card className="v2-user-app-list" aria-label={title}>
@@ -140,7 +148,7 @@ export function UserApps({ number, deviceName, configurationId, otherUsers, last
                 values={{ shown: matches.length, total: inventory.apps.length }} />
             </span>
           </div>
-          <Table aria-label={title} columns={columns} rows={matches} rowKey={(app) => app.pkg}
+          <Table aria-label={title} columns={columns} rows={matches} rowKey={(app) => app.pkg} headless={narrow} edge={narrow ? 0 : 16}
             empty={<FormattedMessage id="device.users.apps.noMatch" defaultMessage="No apps match this search." />} />
         </> : <EmptyState bare icon={<IconApps />} title={intl.formatMessage({
           id: 'device.users.apps.empty', defaultMessage: 'No non-system apps were found in this scan.',

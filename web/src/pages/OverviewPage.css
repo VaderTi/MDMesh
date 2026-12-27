@@ -12,6 +12,20 @@
 .v2 .v2-ov-stats {
   justify-content: center;
 }
+.v2 .v2-ov-scope {
+  font-size: var(--text-meta);
+  line-height: var(--lh-meta);
+  color: var(--secondary);
+}
+.v2 .v2-ov-device-name {
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+}
+.v2 .v2-ov-feed-time {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
 
 /* On a phone the subtitle is mostly two lines: both are kept, so what the sync check adds doesn't move the page. */
 @media (max-width: 600px) {

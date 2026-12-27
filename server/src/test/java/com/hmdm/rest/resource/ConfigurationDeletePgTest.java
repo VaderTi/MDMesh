@@ -3,10 +3,13 @@
  */
 package com.hmdm.rest.resource;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hmdm.event.EventService;
 import com.hmdm.notification.AgentWakeHub;
 import com.hmdm.notification.PushService;
 import com.hmdm.persistence.AgentEnrollmentDAO;
+import com.hmdm.persistence.AgentCommandDAO;
 import com.hmdm.persistence.AgentEnrollmentTokenDAO;
 import com.hmdm.persistence.ApplicationDAO;
 import com.hmdm.persistence.ApplicationSettingDAO;
@@ -21,6 +24,7 @@ import com.hmdm.persistence.domain.AgentEnrollmentToken;
 import com.hmdm.persistence.domain.Configuration;
 import com.hmdm.persistence.domain.ConfigurationUsage;
 import com.hmdm.persistence.domain.Device;
+import com.hmdm.persistence.domain.DeviceSearchRequest;
 import com.hmdm.persistence.domain.User;
 import com.hmdm.persistence.mapper.ApplicationMapper;
 import com.hmdm.persistence.mapper.ConfigurationMapper;
@@ -45,8 +49,10 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 /**
  * Deleting a configuration on real PostgreSQL, on an install with several customers: refused while devices, the
@@ -205,10 +211,10 @@ public class ConfigurationDeletePgTest {
         int gone = DB.configuration(customer, "Gone");
         int stranded = device("stranded", gone);
         int front = DB.scalar("INSERT INTO groups (name, customerId) VALUES ('Front', " + customer + ") RETURNING id");
-        DB.sql("ALTER TABLE devices DROP CONSTRAINT devices_configurationid_fkey",
-                "DELETE FROM configurations WHERE id = " + gone,
-                "ALTER TABLE devices ADD CONSTRAINT devices_configurationid_fkey FOREIGN KEY (configurationId) "
-                        + "REFERENCES configurations (id) NOT VALID");
+        removeAsEarlierVersion(gone);
+        AgentCommandDAO sync = DB.get(AgentCommandDAO.class);
+        assertTrue(sync.listDevicesForSync(customer).isEmpty());
+        assertEquals(stranded, unassigned("", 1).path("items").get(0).path("id").asInt());
         Device save = new Device();
         save.setId(stranded);
         save.setNumber("stranded-" + customer);
@@ -226,6 +232,106 @@ public class ConfigurationDeletePgTest {
         assertEquals("OK null", answer(asUser(() -> devices().updateDevice(save)).call()));
         assertEquals(1, DB.scalar("SELECT count(*) FROM deviceGroups WHERE deviceId = " + stranded));
         assertEquals(lobby, DB.scalar("SELECT configurationId FROM devices WHERE id = " + stranded));
+        assertTrue(sync.listDevicesForSync(customer).stream()
+                .anyMatch(row -> row.getDeviceId() == stranded && row.getConfigurationId() == lobby));
+        assertEquals(0, asUser(() -> unassigned("", 1)).call().path("totalItemsCount").asInt());
+    }
+
+    private static void removeAsEarlierVersion(int configuration) throws Exception {
+        DB.sql("ALTER TABLE devices DROP CONSTRAINT devices_configurationid_fkey",
+                "DELETE FROM configurations WHERE id = " + configuration,
+                "ALTER TABLE devices ADD CONSTRAINT devices_configurationid_fkey FOREIGN KEY (configurationId) "
+                        + "REFERENCES configurations (id) NOT VALID");
+    }
+
+    @Test
+    public void bulkMoveAssignsAnUnassignedDeviceAndReturnsItToTheSyncSummary() throws Exception {
+        int gone = DB.configuration(customer, "Deleted");
+        int stranded = device("bulk-stranded", gone);
+        removeAsEarlierVersion(gone);
+        AgentCommandDAO sync = DB.get(AgentCommandDAO.class);
+        assertTrue(sync.listDevicesForSync(customer).isEmpty());
+        JsonNode filtered = unassigned("", 1);
+        assertEquals(stranded, filtered.path("items").get(0).path("id").asInt());
+        // Clearing the filter must keep this row and not resurrect the deleted configuration ID.
+        DeviceSearchRequest all = new DeviceSearchRequest();
+        all.setValue("");
+        all.setPageSize(1);
+        JsonNode view = new ObjectMapper().valueToTree(devices().getAllDevices(all).getData());
+        assertFalse(view.has("unassignedOnly"));
+        assertEquals(filtered, view.path("devices"));
+
+        // Change configuration on the Devices page uses the bulk API even for a single row.
+        Device move = new Device();
+        move.setIds(Collections.singletonList(stranded));
+        move.setConfigurationId(lobby);
+        assertEquals("OK null", answer(devices().updateDevice(move)));
+        assertEquals(lobby, DB.scalar("SELECT configurationId FROM devices WHERE id = " + stranded));
+        assertEquals(0, unassigned("", 1).path("totalItemsCount").asInt());
+        assertTrue(sync.listDevicesForSync(customer).stream()
+                .anyMatch(row -> row.getDeviceId() == stranded && row.getConfigurationId() == lobby));
+    }
+
+    private JsonNode unassigned(String value, int pageSize) {
+        DeviceSearchRequest request = new DeviceSearchRequest();
+        request.setUnassignedOnly(true);
+        request.setValue(value);
+        request.setPageSize(pageSize);
+        Response response = devices().getAllDevices(request);
+        assertEquals(Response.ResponseStatus.OK, response.getStatus());
+        JsonNode view = new ObjectMapper().valueToTree(response.getData());
+        assertTrue(view.path("unassignedOnly").asBoolean());
+        assertEquals(0, view.path("configurations").size());
+        return view.path("devices");
+    }
+
+    @Test
+    public void unassignedSearchFiltersBeforeThePageAndExcludesWipedAndOtherCustomers() throws Exception {
+        DB.sql("INSERT INTO devices(number, customerId, configurationId, lastUpdate) "
+                + "SELECT 'first-" + customer + "-' || i, " + customer + ", " + lobby
+                + ", 0 FROM generate_series(1,1000) AS i");
+        int gone = DB.configuration(customer, "Deleted");
+        int last = device("zzz", gone);
+        int wiped = device("erased", gone);
+        int other = DB.customer();
+        int otherGone = DB.configuration(other, "Also deleted");
+        int foreign = device("mislinked", DB.configuration(other, "Other customer"));
+        DB.sql("UPDATE devices SET wipedAt = 1 WHERE id = " + wiped,
+                "INSERT INTO devices(number, customerId, configurationId, lastUpdate) VALUES ("
+                        + "'foreign-" + other + "', " + other + ", " + otherGone + ", 0)");
+        removeAsEarlierVersion(gone);
+        removeAsEarlierVersion(otherGone);
+        assertTrue(DB.get(AgentCommandDAO.class).listDevicesForSync(customer).stream()
+                .noneMatch(row -> row.getDeviceId() == foreign));
+        JsonNode count = unassigned("", 1);
+        assertEquals(1, count.path("totalItemsCount").asInt());
+        assertEquals(1, count.path("items").size());
+        assertEquals(last, count.path("items").get(0).path("id").asInt());
+        assertFalse(count.path("items").get(0).has("configurationId"));
+        assertEquals(count, unassigned("zzz", 1000));
+        assertEquals(0, unassigned("first", 1).path("totalItemsCount").asInt());
+    }
+
+    @Test
+    public void unassignedSearchRespectsGroupsAndDoesNotTreatARestrictedConfigurationAsMissing() throws Exception {
+        int gone = DB.configuration(customer, "Deleted");
+        int visible = device("visible", gone);
+        device("hidden", gone);
+        int assigned = device("assigned", lobby);
+        removeAsEarlierVersion(gone);
+        int group = DB.scalar("INSERT INTO groups (name, customerId) VALUES ('Front', " + customer + ") RETURNING id");
+        int restricted = DB.user(customer, PgDatabase.ORG_ADMIN, false);
+        DB.sql("UPDATE users SET allConfigAvailable = false WHERE id = " + restricted,
+                "INSERT INTO deviceGroups(deviceId,groupId) VALUES (" + visible + "," + group + "),("
+                        + assigned + "," + group + ")",
+                "INSERT INTO userDeviceGroupsAccess(userId,groupId) VALUES (" + restricted + "," + group + ")");
+        SecurityContext.release();
+        SecurityContext.init(Fakes.user(restricted, customer));
+        assertFalse(DB.get(ConfigurationDAO.class).hasConfigurationAccess(lobby));
+        JsonNode page = unassigned("", 1000);
+        assertEquals(1, page.path("totalItemsCount").asInt());
+        assertEquals(1, page.path("items").size());
+        assertEquals(visible, page.path("items").get(0).path("id").asInt());
     }
 
     @Test

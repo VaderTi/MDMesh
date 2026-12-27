@@ -25,6 +25,7 @@ package com.hmdm.persistence.mapper;
 import java.util.List;
 
 import com.hmdm.persistence.domain.ApplicationSetting;
+import com.hmdm.persistence.domain.ConfigurationAppSummary;
 import com.hmdm.persistence.domain.ConfigurationApplicationParameters;
 import com.hmdm.persistence.domain.ConfigurationFile;
 import com.hmdm.persistence.domain.ConfigurationUsage;
@@ -222,6 +223,9 @@ public interface ConfigurationMapper {
 
     @Delete("DELETE FROM configurationAppPermissions WHERE configurationId=#{id}")
     void removeManagedAppPermissions(@Param("id") Integer id);
+
+    List<ConfigurationAppSummary> getAppSummary(@Param("customerId") int customerId, @Param("userId") int userId,
+                                                @Param("canReadLibrary") boolean canReadLibrary);
 
     /**
      * <p>Gets the list of all existing applications in context of applications usage by specified configuration.</p>

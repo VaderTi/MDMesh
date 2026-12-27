@@ -95,6 +95,62 @@ describe('DeployModal device presence', () => {
 });
 
 describe('DeployModal install once', () => {
+  async function submit(result: unknown) {
+    const fetch = open({}, (path) => path.endsWith('/bulk/commands') ? result : null);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all 2 shown' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Launch the app after install' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Deploy to 2 devices' }));
+    await settled();
+    return fetch;
+  }
+
+  it('only offers verified skips for retry and retains the original results', async () => {
+    const fetch = await submit({ queued: 1, skipped: [2], withoutCapability: [1] });
+    const heading = await screen.findByText('Install Scanner · com.acme.scanner · 1 queued · 1 skipped');
+    expect(document.activeElement).toBe(heading);
+    expect(screen.getByText('WH-1').closest('li')?.textContent).toContain('waits up to an hour');
+    expect(screen.getByText('WH-2').closest('li')?.textContent).toContain('Skipped');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Select skipped' }));
+    const deploy = await screen.findByRole('button', { name: 'Deploy to 1 device' });
+    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/devices/search'))).toHaveLength(2);
+    expect(within(screen.getByRole('list', { name: 'Devices' })).getAllByRole('listitem')).toHaveLength(1);
+    fetch.mockResolvedValueOnce(json({ status: 'OK', data: { queued: 1, skipped: [] } }));
+    fireEvent.click(deploy);
+    await screen.findByText(/2 queued · 0 skipped/);
+    expect(screen.queryByRole('button', { name: 'Select skipped' })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    const sends = fetch.mock.calls.filter(([path]) => String(path).endsWith('/bulk/commands'))
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(sends.map((body) => body.deviceIds)).toEqual([[1, 2], [2]]);
+    expect(JSON.parse(sends[1].command.payload).runAfterInstall).toBe(true);
+  });
+
+  it('fails closed on a failed check, a changed identity or a wiped device', async () => {
+    const fetch = await submit({ queued: 0, skipped: [1, 2] });
+    const check = await screen.findByRole('button', { name: 'Select skipped' });
+    fetch.mockResolvedValueOnce(new Response('', { status: 500 }));
+    fireEvent.click(check);
+    await screen.findByText(/Couldn’t verify the selected devices/);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    const items = [{ ...DEVICES[0], number: 'Other' }, { ...DEVICES[1], wipedAt: NOW }];
+    fetch.mockResolvedValueOnce(json({ status: 'OK', data: { devices: { items } } }));
+    fireEvent.click(check);
+    await screen.findByText(/2 unavailable or outside this list/);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(fetch.mock.calls.filter(([path]) => String(path).endsWith('/bulk/commands'))).toHaveLength(1);
+  });
+
+  it.each([new Response('', { status: 502 }), new Response('{', { status: 200 }), { queued: 1, skipped: [] }])(
+    'blocks a duplicate install after an uncertain result %#', async (result) => {
+      await submit(result);
+      expect(await screen.findByText(/2 unconfirmed/)).toBeTruthy();
+      expect(screen.getByText(/Unconfirmed commands may already be queued/)).toBeTruthy();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Select skipped' })).toBeNull();
+    },
+  );
+
   it('queues the install for every picked device in one request, by device id, and counts the skipped', async () => {
     const result = { queued: 1, skipped: [2], withoutCapability: [] };
     const fetch = open({}, (path) => (path.endsWith('/bulk/commands') ? result : null));
@@ -129,6 +185,8 @@ describe('DeployModal install once', () => {
     expect(t.className).toContain('err');
     expect(t.textContent).toContain('Install failed');
     expect(t.textContent).toContain('You don’t have permission to do this.');
+    expect(screen.getByRole('alert').textContent).toContain('You don’t have permission to do this.');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Deploy to 2 devices' }).disabled).toBe(false);
     await settled();
   });
 

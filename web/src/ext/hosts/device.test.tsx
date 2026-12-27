@@ -85,9 +85,102 @@ const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent);
 const selectedTab = () => screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true')?.textContent;
 const rail = () => screen.getByRole('complementary', { name: 'Device' });
 const railTitles = () => Array.from(rail().querySelectorAll('.v2-kvgroup')).map((g) => g.querySelector('h2')?.textContent);
-const panel = () => screen.getByRole('tabpanel');
+const panel = () => {
+  const tab = within(screen.getByRole('tablist', { name: 'Device sections' })).getByRole('tab', { selected: true });
+  return document.getElementById(tab.getAttribute('aria-controls')!)!;
+};
 const calls = (fetch: ReturnType<typeof stubApi>, suffix: string, method = 'GET') =>
   fetch.mock.calls.filter(([input, init]) => String(input).endsWith(suffix) && (init?.method ?? 'GET') === method);
+
+describe.each([
+  ['telemetry', 'telemetry', 'TC52'],
+  ['events', 'activity', 'Boot'],
+  ['commands', 'activity&activity=commands', 'No commands yet'],
+])('refreshing %s', (resource, tab, content) => {
+  it.each([true, false])('keeps the previous result if loaded and recovers (initial failure %s)', async (failFirst) => {
+    const fetch = stubApi(deviceApi);
+    const base = fetch.getMockImplementation()!;
+    let failed = failFirst;
+    let count = 0;
+    fetch.mockImplementation(async (input, init) => {
+      if (new URL(String(input), 'http://console').pathname.endsWith('/' + resource)) {
+        count++;
+        if (failed) return new Response('Error', { status: 500 });
+      }
+      return base(input, init);
+    });
+    renderInConsole(<AppRoutes />, { path: '/devices/WH-1?tab=' + tab });
+    await waitFor(() => expect(count).toBe(1));
+    await settled();
+    const visible = () => within(panel());
+    if (failFirst) {
+      expect(visible().getByText(/Could not load this section/)).toBeTruthy();
+      expect(visible().queryByText(content)).toBeNull();
+      fireEvent.click(visible().getByRole('button', { name: 'Retry' }));
+    } else {
+      failed = true;
+      fireEvent(document, new Event('visibilitychange'));
+    }
+    await waitFor(() => expect(count).toBe(2));
+    await settled();
+    expect(visible().getByRole('alert').textContent).toContain(failFirst ? 'Could not load' : 'Last loaded');
+    if (!failFirst) expect(panel().textContent).toContain(content);
+    expect(screen.getByRole('tab', { name: 'Location' })).toBeTruthy();
+    failed = false;
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(count).toBe(3));
+    await settled();
+    expect(visible().queryByRole('alert')).toBeNull();
+    expect(panel().textContent).toContain(content);
+  });
+});
+
+it('reveals an exact event on a later page and explains when it is unavailable', async () => {
+  stubApi((path, init) => path.includes('/events?')
+    ? Array.from({ length: 200 }, (_, id) => ({ id, type: 'boot', ts: HOUR_AGO })) : deviceApi(path, init));
+  renderInConsole(<><AppRoutes /><Probe /></>, { path: '/devices/WH-1?tab=activity&activity=events&event=199' });
+  await waitFor(() => expect(document.activeElement?.classList.contains('v2-device-linked-event')).toBe(true));
+  await act(() => go('/devices/WH-1?tab=activity&activity=events&event=205'));
+  await screen.findByText(/outside the latest 200 events/);
+  expect(document.querySelector('.v2-device-linked-event')).toBeNull();
+  await settled();
+});
+
+it('retains the unsaved location draft across tab changes and keeps the map on saved values', async () => {
+  const { fetch } = openDevice({ user: ROLES.admin });
+  const interval = await screen.findByRole('spinbutton', { name: /Location reporting interval/ });
+  fireEvent.change(interval, { target: { value: '59' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Location' }));
+  await screen.findByText(/Showing saved settings/);
+  expect(panel().textContent).not.toContain('59 minutes');
+  fireEvent.click(screen.getByRole('button', { name: 'View reporting settings' }));
+  const restored = await screen.findByRole('spinbutton', { name: /Location reporting interval/ });
+  expect(restored).toHaveProperty('value', '59');
+  await settled();
+  expect(calls(fetch, '/location-policy', 'PUT')).toHaveLength(0);
+});
+
+it('opens reporting from location history without changing any policy', async () => {
+  const { fetch } = openDevice({ path: '/devices/WH-1?tab=location', user: ROLES.admin });
+  await screen.findByText('Last known (passive) · Configuration');
+  fireEvent.click(screen.getByRole('button', { name: 'View reporting settings' }));
+  const reporting = await screen.findByRole('combobox', { name: 'Location reporting' });
+  await waitFor(() => expect(document.activeElement).toBe(reporting));
+  await settled();
+  expect(calls(fetch, '/location-policy', 'PUT')).toHaveLength(0);
+});
+
+it('explains overrides and zero interval on the map without suggesting tracking to an observer', async () => {
+  stubApi((path, init) => path.endsWith('/location-policy') ? {
+    services: 'inherit', reporting: 'off', effectiveServices: 'on', effectiveReporting: 'off',
+    intervalMinutes: 0, effectiveIntervalMinutes: 0,
+  } : deviceApi(path, init));
+  renderInConsole(<AppRoutes />, { path: '/devices/WH-1?tab=location', user: ROLES.observer });
+  await screen.findByText('Off · Device override');
+  expect(screen.getByText('Every check-in · Device override')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'View reporting settings' })).toBeNull();
+  await settled();
+});
 
 it('overrides the configuration Wi-Fi mode on this device and can restore inheritance', async () => {
   const suffix = '/wifi-radio-policy';
@@ -173,7 +266,7 @@ describe('the device page without extensions', () => {
     await screen.findByRole('tab', { name: 'Control' });
     await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Users', 'WireGuard', 'Activity1', 'Location']));
     expect(selectedTab()).toBe('Control');
-    expect(railTitles()).toEqual(['Status', 'Location', 'Hardware', 'Management']);
+    expect(railTitles()).toEqual(['Status', 'Last fix', 'Hardware', 'Management']);
     // Only the last group is marked last.
     expect(Array.from(rail().querySelectorAll('.v2-kvgroup.is-last')).map((g) => g.textContent)).toEqual([
       expect.stringContaining('Management'),
@@ -317,7 +410,7 @@ describe('extension tabs and rail groups', () => {
     openDevice({ registry: registryOf(demo) });
     await screen.findByRole('tab', { name: 'Demo' });
     await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Demo', 'Apps', 'Users', 'WireGuard', 'Activity1', 'Location', 'Demo admin']));
-    expect(railTitles()).toEqual(['Status', 'Location', 'Hardware', 'Demo', 'Management']);
+    expect(railTitles()).toEqual(['Status', 'Last fix', 'Hardware', 'Demo', 'Management']);
     expect(within(rail()).getByText('Demo agent').closest('div, li, dl')?.textContent).toContain('0.3.7');
     await settled();
   });
@@ -346,7 +439,7 @@ describe('extension tabs and rail groups', () => {
     };
     openDevice({ registry: registryOf(ext('boom', [tab('boom', Boom, { label: 'Boom' })])), path: '/devices/WH-1?tab=boom' });
     expect(await within(await screen.findByRole('tabpanel')).findByText(/The “Boom” extension ran into a problem/)).toBeTruthy();
-    expect(railTitles()).toEqual(['Status', 'Location', 'Hardware', 'Management']);
+    expect(railTitles()).toEqual(['Status', 'Last fix', 'Hardware', 'Management']);
     fireEvent.click(screen.getByRole('tab', { name: 'Telemetry' }));
     expect(await within(panel()).findByText('TC52')).toBeTruthy();
     expect(screen.queryByText(/ran into a problem/)).toBeNull();
@@ -361,7 +454,7 @@ describe('extension tabs and rail groups', () => {
     openDevice({ registry: registryOf(ext('iconic', [tab('iconic', () => 'Iconic body', { label: 'Iconic', icon: BadIcon } as Partial<Contribution>)])) });
     await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Users', 'WireGuard', 'Activity1', 'Location', 'Iconic']));
     expect(screen.getByRole('tab', { name: 'Iconic' }).querySelector('svg')).toBeNull();
-    expect(railTitles()).toEqual(['Status', 'Location', 'Hardware', 'Management']);
+    expect(railTitles()).toEqual(['Status', 'Last fix', 'Hardware', 'Management']);
     await settled();
   });
 
@@ -389,7 +482,7 @@ describe('extension tabs and rail groups', () => {
     openDevice({ registry: registryOf(broken) });
     await screen.findByRole('tab', { name: 'Counted' });
     await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Users', 'WireGuard', 'Activity1', 'Location', 'Counted', 'Odd']));
-    expect(railTitles()).toEqual(['Status', 'Location', 'Hardware', 'Management']);
+    expect(railTitles()).toEqual(['Status', 'Last fix', 'Hardware', 'Management']);
     expect(within(rail()).getByRole('alert').textContent).toMatch(/The “Broken” extension ran into a problem/);
     await settled();
   });
@@ -404,7 +497,7 @@ describe('the open tab lives in the URL', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /Activity/ }));
     expect(here).toBe('/devices/WH-1?tab=activity');
-    expect(await within(panel()).findByText('Events')).toBeTruthy();
+    expect(await within(panel()).findByRole('tab', { name: /^Events/, selected: true })).toBeTruthy();
 
     await act(() => go(-1));
     await waitFor(() => expect(selectedTab()).toBe('Telemetry'));
@@ -442,7 +535,7 @@ describe('the open tab lives in the URL', () => {
       await Promise.resolve();
       expect(here).toBe('/devices/WH-1?tab=telemetry'); // not rendered yet: the gap this test is about
       expect(selectedTab()).toBe('Activity1');
-      expect(within(panel()).getByText('Events')).toBeTruthy();
+      expect(within(panel()).getByRole('tab', { name: /^Events/, selected: true })).toBeTruthy();
       await waitFor(() => expect(here).toBe('/devices/WH-1?tab=activity'));
     });
     await settled();

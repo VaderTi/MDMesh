@@ -31,6 +31,11 @@
 }
 
 /* Sub-group heading row inside a section card */
+.v2 .v2-cfged-related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
 .v2 .v2-cfged-eyebrow {
   padding: var(--space-4) 0 var(--space-1);
   border-top: var(--hairline) solid var(--line-soft);
@@ -242,22 +247,24 @@
 .v2 .v2-cfged-app__kiosk.is-off {
   color: var(--faint);
 }
-/* the On devices explanation, folded under the table */
+.v2 .v2-cfged-action {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  width: clamp(174px, 30cqi, 220px);
+  max-width: 100%;
+  white-space: normal;
+}
+.v2 .v2-cfged-app__help,
 .v2 .v2-cfged-apps__note {
-  padding: var(--space-3) 0;
-  border-top: var(--hairline) solid var(--line-soft);
+  overflow-wrap: anywhere;
   font-size: var(--text-meta);
   line-height: var(--lh-meta);
   color: var(--secondary);
 }
-.v2 .v2-cfged-apps__note > summary {
-  width: fit-content;
-  cursor: pointer;
-  color: var(--text-2);
-}
-.v2 .v2-cfged-apps__note > p {
-  margin: var(--space-2) 0 0;
-  max-width: 80ch;
+.v2 .v2-cfged-apps__note {
+  padding: var(--space-3) 0;
+  border-top: var(--hairline) solid var(--line-soft);
 }
 
 .v2 .v2-cfged-app__details {
@@ -469,6 +476,21 @@
     line-height: var(--lh-meta);
     color: var(--secondary);
     white-space: nowrap;
+  }
+}
+
+@container v2-cfged-apps (width < 340px) {
+  .v2 .v2-cfged-apps .v2-table tbody tr {
+    grid-template-areas:
+      'app app rm'
+      'action action action'
+      'kiosk kiosk kiosk';
+  }
+  .v2 .v2-cfged-action {
+    width: 100%;
+  }
+  .v2 .v2-cfged-app__details {
+    grid-row: 4;
   }
 }
 

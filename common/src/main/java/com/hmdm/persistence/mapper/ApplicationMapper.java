@@ -39,6 +39,17 @@ import com.hmdm.persistence.domain.Application;
 
 public interface ApplicationMapper {
 
+    /** Check the stored install set after changing configuration links, permission rules, or a package name. */
+    boolean hasAppPermissionConflict(@Param("configurationIds") Collection<Integer> configurationIds,
+                                     @Param("applicationId") Integer applicationId);
+
+    List<Integer> lockPermissionConfigurations(@Param("configurationIds") Collection<Integer> configurationIds,
+                                               @Param("applicationId") Integer applicationId);
+
+    @Select("SELECT id FROM applications WHERE id IN (SELECT applicationId FROM configurationAppPermissions " +
+            "WHERE configurationId = #{id}) ORDER BY id FOR SHARE")
+    List<Integer> lockPermissionPackages(@Param("id") int configurationId);
+
     String SELECT_BASE =
             "SELECT applications.*, customers.name AS customerName, customers.master AS commonApplication, " +
                     "applicationVersions.version, applicationVersions.versionCode, applicationVersions.url, applicationVersions.parts, applicationVersions.requestedPermissions," +
@@ -230,26 +241,32 @@ public interface ApplicationMapper {
 //            "                        WHERE configurations.customerId=#{customerId})"})
 //    void removeApplicationConfigurationsById(@Param("customerId") int customerId, @Param("id") Integer applicationId);
 
-    @Delete({"DELETE FROM configurationApplications " +
+    String LOCKED_IDS = "<foreach collection='ids' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>";
+
+    @Delete({"<script>DELETE FROM configurationApplications " +
             "WHERE applicationVersionId=#{id} " +
             "AND configurationId IN (SELECT configurations.id " +
             "                        FROM configurations " +
-            "                        WHERE configurations.customerId=#{customerId})"})
+            "                        WHERE configurations.customerId=#{customerId}) " +
+            "AND configurationId IN " + LOCKED_IDS + "</script>"})
     void removeApplicationVersionConfigurationsById(@Param("customerId") int customerId,
-                                                    @Param("id") Integer applicationVersionId);
+                                                    @Param("id") Integer applicationVersionId,
+                                                    @Param("ids") Collection<Integer> ids);
 
     /** The links of the configurations the user may reach, and only their own customer's (a common app is shared). */
-    @Delete({"DELETE FROM configurationApplications " +
+    @Delete({"<script>DELETE FROM configurationApplications " +
             "WHERE applicationVersionId=#{id} " +
             "AND configurationId IN (SELECT userConfigurationAccess.configurationId " +
             "                        FROM userConfigurationAccess " +
             "                        INNER JOIN configurations " +
             "                                ON configurations.id = userConfigurationAccess.configurationId " +
             "                        WHERE userConfigurationAccess.userId=#{userId} " +
-            "                        AND configurations.customerId=#{customerId})"})
+            "                        AND configurations.customerId=#{customerId}) " +
+            "AND configurationId IN " + LOCKED_IDS + "</script>"})
     void removeApplicationVersionConfigurationsForLimitedUser(@Param("customerId") int customerId,
                                                               @Param("userId") int userId,
-                                                              @Param("id") Integer applicationVersionId);
+                                                              @Param("id") Integer applicationVersionId,
+                                                              @Param("ids") Collection<Integer> ids);
 
     void insertApplicationConfigurations(@Param("applicationId") Integer applicationId,
                                          @Param("versionId") Integer applicationVersionId,
@@ -394,69 +411,41 @@ public interface ApplicationMapper {
     int autoUpdateConfigurationsMainApplication(@Param("appId") Integer applicationId,
                                                 @Param("newId") Integer newAppVersionId);
 
-    // TODO : ISV : Re-check methods must be updated to find the application by package ID but not applicationId
-    @Update("UPDATE configurations " +
-            "SET mainAppId = (" +
-            "                 SELECT ca.applicationVersionId " +
-            "                 FROM configurationApplications ca " +
-            "                 INNER JOIN applications apps ON apps.id = ca.applicationId " +
-            "                 WHERE ca.configurationId = configurations.id " +
-            "                 AND ca.action = 1 " +
-            "                 AND apps.pkg = (SELECT apps2.pkg " +
-            "                                 FROM applicationVersions av " +
-            "                                 INNER JOIN applications apps2 ON apps2.id = av.applicationId " +
-            "                                 WHERE av.id = configurations.mainAppId)" +
-            ") " +
-            "WHERE configurations.customerId = #{customerId} " +
-            "AND NOT configurations.mainAppId IS NULL")
-    int recheckConfigurationMainApplications(@Param("customerId") Integer customerId);
+    // Preserve the selected installed version even if another library ID has the same package.
+    // If it disappeared, only a single unambiguous replacement may take over.
+    String INSTALLED_VERSION =
+            "SELECT CASE WHEN COUNT(DISTINCT ca.applicationVersionId) = 1 THEN MIN(ca.applicationVersionId) " +
+            "ELSE MAX(ca.applicationVersionId) FILTER (WHERE ca.applicationVersionId = ";
+    String SAME_PACKAGE =
+            ") END FROM configurationApplications ca " +
+            "JOIN applications apps ON apps.id = ca.applicationId " +
+            "WHERE ca.configurationId = configurations.id AND ca.action = 1 " +
+            "AND apps.pkg = (SELECT a.pkg FROM applicationVersions av " +
+            "JOIN applications a ON a.id = av.applicationId WHERE av.id = ";
+    String RECHECK_MAIN = "UPDATE configurations SET mainAppId = (" +
+            INSTALLED_VERSION + "configurations.mainAppId" + SAME_PACKAGE + "configurations.mainAppId)) " +
+            "WHERE mainAppId IS NOT NULL AND ";
+    String RECHECK_CONTENT = "UPDATE configurations SET contentAppId = (" +
+            INSTALLED_VERSION + "configurations.contentAppId" + SAME_PACKAGE + "configurations.contentAppId)) " +
+            "WHERE contentAppId IS NOT NULL AND ";
 
-    @Update("UPDATE configurations " +
-            "SET mainAppId = (" +
-            "                 SELECT ca.applicationVersionId " +
-            "                 FROM configurationApplications ca " +
-            "                 INNER JOIN applications apps ON apps.id = ca.applicationId " +
-            "                 WHERE ca.configurationId = configurations.id " +
-            "                 AND ca.action = 1 " +
-            "                 AND apps.pkg = (SELECT apps2.pkg " +
-            "                                 FROM applicationVersions av " +
-            "                                 INNER JOIN applications apps2 ON apps2.id = av.applicationId " +
-            "                                 WHERE av.id = configurations.mainAppId)" +
-            ") " +
-            "WHERE configurations.id = #{configurationId} " +
-            "AND NOT configurations.mainAppId IS NULL")
+    String LINK_TARGETS = "customerId = #{customerId} AND id IN " + LOCKED_IDS;
+
+    @Select("SELECT DISTINCT ca.configurationId FROM configurationApplications ca " +
+            "JOIN configurations c ON c.id = ca.configurationId " +
+            "WHERE c.customerId = #{customerId} AND ca.applicationVersionId = #{versionId}")
+    List<Integer> linkedConfigurationIds(@Param("customerId") int customerId, @Param("versionId") int versionId);
+
+    @Update("<script>" + RECHECK_MAIN + LINK_TARGETS + "</script>")
+    int recheckConfigurationMainApplications(@Param("customerId") int customerId, @Param("ids") Collection<Integer> ids);
+
+    @Update(RECHECK_MAIN + "id = #{configurationId}")
     int recheckConfigurationMainApplication(@Param("configurationId") Integer configurationId);
 
-    @Update("UPDATE configurations " +
-            "SET contentAppId = (" +
-            "                 SELECT ca.applicationVersionId " +
-            "                 FROM configurationApplications ca " +
-            "                 INNER JOIN applications apps ON apps.id = ca.applicationId " +
-            "                 WHERE ca.configurationId = configurations.id " +
-            "                 AND ca.action = 1 " +
-            "                 AND apps.pkg = (SELECT apps2.pkg " +
-            "                                 FROM applicationVersions av " +
-            "                                 INNER JOIN applications apps2 ON apps2.id = av.applicationId " +
-            "                                 WHERE av.id = configurations.contentAppId)" +
-            ") " +
-            "WHERE configurations.customerId = #{customerId} " +
-            "AND NOT configurations.contentAppId IS NULL")
-    int recheckConfigurationContentApplications(@Param("customerId") Integer customerId);
+    @Update("<script>" + RECHECK_CONTENT + LINK_TARGETS + "</script>")
+    int recheckConfigurationContentApplications(@Param("customerId") int customerId, @Param("ids") Collection<Integer> ids);
 
-    @Update("UPDATE configurations " +
-            "SET contentAppId = (" +
-            "                 SELECT ca.applicationVersionId " +
-            "                 FROM configurationApplications ca " +
-            "                 INNER JOIN applications apps ON apps.id = ca.applicationId " +
-            "                 WHERE ca.configurationId = configurations.id " +
-            "                 AND ca.action = 1 " +
-            "                 AND apps.pkg = (SELECT apps2.pkg " +
-            "                                 FROM applicationVersions av " +
-            "                                 INNER JOIN applications apps2 ON apps2.id = av.applicationId " +
-            "                                 WHERE av.id = configurations.contentAppId)" +
-            ") " +
-            "WHERE configurations.id = #{configurationId} " +
-            "AND NOT configurations.contentAppId IS NULL")
+    @Update(RECHECK_CONTENT + "id = #{configurationId}")
     int recheckConfigurationContentApplication(@Param("configurationId") Integer configurationId);
 
     @Update("UPDATE configurations " +

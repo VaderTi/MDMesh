@@ -87,7 +87,7 @@ describe('wiped devices on Devices', () => {
       LOAD,
     );
     expect(table().queryByRole('link', { name: /Old scanner/ })).toBeNull();
-    expect(document.querySelector('.v2-pagehead')?.textContent).toContain('1 of 3 online now');
+    expect(document.querySelector('.v2-pagehead')?.textContent).toContain('1 of 3 online.');
     // The attention strip's count and its filters sit side by side (ui/Notice lays plain children out as a paragraph).
     const strip = main().getByLabelText('Needs attention');
     expect(within(strip).getByRole('button').closest('.v2-notice__row')?.textContent).toContain('1 needs attention');

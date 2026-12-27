@@ -48,15 +48,13 @@ export const EXT_SOURCES: ReadonlyArray<{ label: string; url: string }> = [
 ];
 
 /**
- * The version an app installs, for Deploy and the SHA-256 editor alike: its latest version (what configurations
- * install), else the newest one with something to install (a split-bundle version has parts but no single url).
+ * Deploy and the SHA-256 editor must agree on the version selected in the library. Only older rows without
+ * a version id use the newest installable version (a split bundle has parts but no single url).
  */
 export function targetVersion(app: Application, versions: ApplicationVersion[]): ApplicationVersion | undefined {
   const installable = versions.filter((v) => v.url || v.parts);
-  return (
-    installable.find((v) => v.id === app.latestVersion) ??
-    [...installable].sort((a, b) => (b.versionCode ?? 0) - (a.versionCode ?? 0))[0]
-  );
+  if (app.latestVersion != null) return installable.find((v) => v.id === app.latestVersion);
+  return installable.sort((a, b) => (b.versionCode ?? 0) - (a.versionCode ?? 0))[0];
 }
 
 /**

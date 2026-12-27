@@ -53,8 +53,8 @@ export function getConfigStatus(deviceId: number | string): Promise<ConfigStatus
   return apiClient.get<ConfigStatus | null>(`/private/agent/v1/devices/${deviceId}/configStatus`);
 }
 
-export function getSyncSummary(): Promise<ConfigSyncSummary[]> {
-  return apiClient.get<ConfigSyncSummary[]>('/private/agent/v1/configurations/syncSummary');
+export function getSyncSummary(signal?: AbortSignal): Promise<ConfigSyncSummary[]> {
+  return apiClient.get<ConfigSyncSummary[]>('/private/agent/v1/configurations/syncSummary', signal);
 }
 
 export function parseOutcomes(detail: string | null | undefined): ConfigOutcomes | null {

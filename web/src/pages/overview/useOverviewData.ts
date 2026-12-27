@@ -31,7 +31,14 @@ export const DEEP_REFRESH_MS = 5 * 60_000;
 /** Devices whose events are fetched for the activity feed (per-device endpoint, so the fan-out is capped). */
 const ACTIVITY_DEVICES = 12;
 /** Merged events kept, so a filter still has enough rows to show 8. */
-const ACTIVITY_KEEP = 60;
+export const ACTIVITY_KEEP = 60;
+
+export interface ActivityCoverage {
+  devices: number;
+  failed: number;
+  at: number;
+  retrying: boolean;
+}
 
 export interface ActivityItem {
   key: string;
@@ -56,12 +63,16 @@ export interface OverviewData {
   /** Sync summary rows; null while loading or when the last request failed (see summaryFailed). */
   summary: ConfigSyncSummary[] | null;
   summaryFailed: boolean;
+  summaryAt: number | null;
+  checkedAt: number | null;
   issues: Record<number, ConfigIssue>;
   syncCheck: SyncCheck;
   /** Whether the last check answered for this device, in the configuration it is in now. */
   isChecked: (d: DeviceView) => boolean;
   /** Newest first; null while loading. */
   activity: ActivityItem[] | null;
+  activityCoverage: ActivityCoverage | null;
+  retryActivity: () => void;
   appNames: Record<string, string>;
   /** Supervisor status; null when it is unreachable (no supervisor in dev / source installs without it). */
   update: UpdateStatus | null;
@@ -87,6 +98,8 @@ export function useOverviewData(): OverviewData {
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [summary, setSummary] = useState<ConfigSyncSummary[] | null>(null);
   const [summaryFailed, setSummaryFailed] = useState(false);
+  const [summaryAt, setSummaryAt] = useState<number | null>(null);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
   /** The summary on show, for a refresh to know whether it has one. */
   const shown = useRef(summary);
   shown.current = summary;
@@ -95,6 +108,8 @@ export function useOverviewData(): OverviewData {
   /** Devices the last check answered for (id → the configuration it was in). */
   const [checked, setChecked] = useState<ReadonlyMap<number, number>>(new Map());
   const [activity, setActivity] = useState<ActivityItem[] | null>(null);
+  const [activityCoverage, setActivityCoverage] = useState<ActivityCoverage | null>(null);
+  const missing = useRef<DeviceView[]>([]);
   const [appNames, setAppNames] = useState<Record<string, string>>({});
   const [rollout, setRollout] = useState<ActiveRollout | null>(null);
   /** When the latest refresh started: the next one is due REFRESH_MS later. */
@@ -122,6 +137,49 @@ export function useOverviewData(): OverviewData {
   const probed = useRef(new Map<number, ConfigIssue | null>());
   /** Devices whose probe failed since the last full refresh (retried by the next full one). */
   const probeFailed = useRef(new Set<number>());
+
+  // An event request that failed is not an empty timeline. A retry merges only the missing devices into
+  // the retained sample. The oldest successful read still determines its age.
+  const loadFeed = useCallback(async (targets: DeviceView[], previous?: ActivityItem[]) => {
+    const fg = ++feedGen.current;
+    missing.current = [];
+    setActivityCoverage((old) => old && { ...old, retrying: true });
+    const answers = await Promise.allSettled(targets.map((d) => getEvents(d.number)));
+    if (fg !== feedGen.current) return;
+    const items = [...(previous ?? [])];
+    answers.forEach((result, i) => {
+      const device = targets[i];
+      if (result.status !== 'fulfilled' || !Array.isArray(result.value)) {
+        missing.current.push(device);
+        return;
+      }
+      for (const ev of result.value) items.push({ key: `${device.id}-${ev.id}`, device, ev });
+    });
+    const kept = items.sort((a, b) => b.ev.ts - a.ev.ts).slice(0, ACTIVITY_KEEP);
+    const at = Date.now();
+    const failed = missing.current.length;
+    setActivityCoverage((old) => ({
+      devices: previous && old ? old.devices : targets.length,
+      failed,
+      at: previous && old && old.failed !== old.devices ? old.at : at,
+      retrying: false,
+    }));
+    // Keep known command names until the matching histories arrive.
+    setActivity((cur) => {
+      const had = new Map<number, CommandHistoryItem[]>();
+      for (const a of cur ?? []) if (a.commands) had.set(a.device.id, a.commands);
+      return kept.map((a) => had.has(a.device.id) ? { ...a, commands: had.get(a.device.id) } : a);
+    });
+    const withResults = new Set(kept.filter((a) => a.ev.type === 'commandResult' && !a.commands).map((a) => a.device));
+    for (const d of withResults) {
+      listCommandHistory(d.number)
+        .then((commands: CommandHistoryItem[]) => {
+          if (feedGen.current !== fg || !Array.isArray(commands)) return;
+          setActivity((cur) => cur && cur.map((a) => a.device.id === d.id ? { ...a, commands } : a));
+        })
+        .catch(() => {});
+    }
+  }, []);
 
   const refresh = useCallback(async (force = false) => {
     const g = ++gen.current;
@@ -161,7 +219,10 @@ export function useOverviewData(): OverviewData {
       // The sync tile needs only the summary: it shows it, or says it could not be checked, never "Checking" for good.
       void summaryP.then((sum) => {
         if (!live()) return;
-        if (sum) setSummary(sum);
+        if (sum) {
+          setSummary(sum);
+          setSummaryAt(Date.now());
+        }
         setSummaryFailed(!sum);
       });
       return;
@@ -170,53 +231,19 @@ export function useOverviewData(): OverviewData {
     }
 
     const key = list.map((d) => `${d.id}:${d.configurationId}`).sort().join(',');
-    const deep = force || fleetKey.current !== key || now - lastDeep.current >= DEEP_REFRESH_MS;
+    const changed = fleetKey.current !== key;
+    const deep = force || changed || now - lastDeep.current >= DEEP_REFRESH_MS;
     fleetKey.current = key;
     if (deep) {
+      if (changed) {
+        setActivity(null);
+        setActivityCoverage(null);
+      }
       probed.current = new Map();
       probeFailed.current = new Set();
-    }
-
-    // Activity: the most recently seen devices' events, merged (full refresh only: 12 requests, then one command
-    // history per device with a command result in the feed).
-    if (list.length === 0) {
-      setActivity([]);
-      if (deep) lastDeep.current = now;
-    } else if (deep) {
+      lastDeep.current = now;
       const top = [...list].sort((a, b) => (b.lastUpdate ?? 0) - (a.lastUpdate ?? 0)).slice(0, ACTIVITY_DEVICES);
-      void Promise.allSettled(top.map((d) => getEvents(d.number).then((evs) => ({ d, evs }))))
-        .then((results) => {
-          if (!live()) return;
-          const items: ActivityItem[] = [];
-          for (const r of results) {
-            if (r.status !== 'fulfilled') continue;
-            const { d, evs } = r.value;
-            for (const ev of evs ?? []) items.push({ key: `${d.id}-${ev.id}`, device: d, ev });
-          }
-          items.sort((a, b) => b.ev.ts - a.ev.ts);
-          const kept = items.slice(0, ACTIVITY_KEEP);
-          const fg = ++feedGen.current;
-          // Each device keeps the history the feed had for it until its fresh one comes, so rows that named their
-          // command don't fall back to "Command #id" on every full refresh.
-          setActivity((cur) => {
-            const had = new Map<number, CommandHistoryItem[]>();
-            for (const a of cur ?? []) if (a.commands) had.set(a.device.id, a.commands);
-            return kept.map((a) => (had.has(a.device.id) ? { ...a, commands: had.get(a.device.id) } : a));
-          });
-          lastDeep.current = now; // a full refresh superseded before this point leaves the next one full too
-          // Then a command result names its command, from its device's history: fetched only for the devices whose
-          // kept events include one, each applied as it comes (a slow or failed one leaves its rows as they were).
-          const withResults = [...new Set(kept.filter((a) => a.ev.type === 'commandResult').map((a) => a.device))];
-          for (const d of withResults) {
-            listCommandHistory(d.number)
-              .then((commands: CommandHistoryItem[]) => {
-                if (feedGen.current !== fg || !Array.isArray(commands)) return;
-                setActivity((cur) => cur && cur.map((a) => (a.device.id === d.id ? { ...a, commands } : a)));
-              })
-              .catch(() => {});
-          }
-        })
-        .catch(() => {});
+      void loadFeed(top);
     }
 
     // Configuration problems: online devices in a configuration the summary doesn't call clean are probed (capped),
@@ -229,6 +256,7 @@ export function useOverviewData(): OverviewData {
       return;
     }
     setSummary(sum);
+    setSummaryAt(Date.now());
     setSummaryFailed(false);
     const suspects = suspectDevices(list, sum);
     const probe = suspects.slice(0, ATTENTION_PROBE_CAP);
@@ -251,10 +279,11 @@ export function useOverviewData(): OverviewData {
       if (v) next[d.id] = v;
     }
     setIssues(next);
+    setCheckedAt(probe.length ? lastDeep.current : Date.now());
     const unanswered = new Set(suspects.filter((d) => !cache.has(d.id) || !probe.includes(d)).map((d) => d.id));
     setChecked(new Map(list.flatMap((d) => (d.configurationId != null && isOnline(d.lastUpdate) && !unanswered.has(d.id) ? [[d.id, d.configurationId]] : []))));
     setSyncCheck(suspects.length > probe.length || failed > 0 ? 'partial' : 'complete');
-  }, []);
+  }, [loadFeed]);
 
   // The next refresh, 60 s after the latest one started; a hidden tab skips it, and the return to the tab catches up.
   useEffect(() => {
@@ -312,10 +341,16 @@ export function useOverviewData(): OverviewData {
     nextAt: ranAt === null ? null : ranAt + REFRESH_MS,
     summary,
     summaryFailed,
+    summaryAt,
+    checkedAt,
     issues,
     syncCheck,
     isChecked,
     activity,
+    activityCoverage,
+    retryActivity: () => {
+      if (activity && missing.current.length) void loadFeed(missing.current, activity);
+    },
     appNames,
     update,
     rollout,

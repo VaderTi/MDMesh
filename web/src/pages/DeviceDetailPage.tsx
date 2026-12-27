@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { defineMessages, FormattedMessage, useIntl, type NoMessageValues } from 'react-intl';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { useDeviceListReturn } from '../data/deviceListReturn';
 import {
   getDeviceByNumber,
   searchDevices,
@@ -25,10 +26,10 @@ import {
   type QueueCommandRequest,
 } from '../api/commands';
 import { getEvents, type DeviceEvent } from '../api/events';
-import { getDeviceLocationPolicy, listLocations, type DeviceLocationPolicy, type LocationFix } from '../api/deviceLocations';
+import { listLocations, type LocationFix } from '../api/deviceLocations';
 import { getConfiguration, getConfigurationApps, type ConfigApp, type Configuration } from '../api/configurations';
 import { listApplications, type Application } from '../api/applications';
-import { isUnreachable } from '../api/client';
+import { ApiError, isUnreachable } from '../api/client';
 import { fmtCoords, fmtDateTime } from '../ui/format';
 import { cx } from '../ui/cx';
 import { revealAndFocus } from '../ui/scrollToProblem';
@@ -77,11 +78,12 @@ import { DeviceKioskBackground } from './configurations/KioskBackground';
 import { ActivityTab, LocationTab, TelemetryTab } from './DeviceDetailTabs';
 import { activeUserCommand, DeviceUsers, userPollDelay } from './DeviceUsers';
 import { DevicePermissions } from './DevicePermissions';
-import { DeviceLocationPolicyCard } from './DeviceLocationPolicyCard';
+import { DeviceLocationPolicyCard, useDeviceLocationPolicy } from './DeviceLocationPolicyCard';
 import { DeviceWifiRadioCard } from './DeviceWifiRadioCard';
 import { AppsTab, useAppScan } from './DeviceDetailApps';
 import { ConfiguredKioskDialog, DeviceKioskDialog } from './DeviceKioskDialog';
-import { CORE_ACTION_ACCESS } from '../ext/core/access';
+import { CORE_ACTION_ACCESS, CORE_PAGE_ACCESS } from '../ext/core/access';
+import { useAuth } from '../auth/AuthContext';
 import { withCoreParts } from '../ext/core/device';
 import { usePermission } from '../ext/permissions';
 import { commandRequest, type DeviceCommand } from '../ext/types';
@@ -271,13 +273,17 @@ const configAppsMessages = defineMessages<{ someNotQueued: NoMessageValues; notQ
   },
 });
 
-/**
- * Device detail, left-rail layout with a tabbed panel. Classic: pages/DeviceDetailPage.tsx. The
- * page loads and polls the device; its tabs and rail groups are the registry's `device.tab` and `device.railGroup`
- * contributions, core's (ext/core/device.tsx) and extensions' alike, which read it through `useDevice()`.
- */
+const initialPoll = { lastSuccess: null as number | null, failed: false };
+function pollResult(state: typeof initialPoll, result: number | 'failed' | 'reset') {
+  if (result === 'reset') return initialPoll;
+  return result === 'failed' ? { ...state, failed: true } : { lastSuccess: result, failed: false };
+}
+
+/** Device details are shared across the registry's tabs and rail groups via useDevice(). */
 export function DeviceDetailPage() {
   const { id = '' } = useParams();
+  const { origin } = useDeviceListReturn();
+  const devicesCrumb = { label: 'Devices', to: paths.devices + (origin?.search ?? ''), state: origin ? { deviceList: origin.key } : undefined };
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useToast();
@@ -286,6 +292,8 @@ export function DeviceDetailPage() {
   const tabsId = useId();
   // What the role may change (ext/core/access.ts); the reads stay for everyone.
   const canEdit = usePermission(CORE_ACTION_ACCESS.editDevices);
+  const canConfigure = usePermission(CORE_PAGE_ACCESS.configurations);
+  const { user } = useAuth();
   const canApproveDiagnostics = usePermission(CORE_ACTION_ACCESS.approveDiagnostics);
   const canRename = usePermission(CORE_ACTION_ACCESS.renameDevice);
 
@@ -295,7 +303,8 @@ export function DeviceDetailPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [tele, setTele] = useState<TelemetrySnapshot | null>(null);
-  const [teleLoaded, setTeleLoaded] = useState(false);
+  const [telePoll, recordTele] = useReducer(pollResult, initialPoll);
+  const teleLoaded = telePoll.lastSuccess !== null;
   const [ds, setDs] = useState<DeviceState | null>(null);
   const [dsLoaded, setDsLoaded] = useState(false);
   const [cfgStatus, setCfgStatus] = useState<ConfigStatus | null>(null);
@@ -304,11 +313,12 @@ export function DeviceDetailPage() {
   // status, location, PIN and power facts show placeholders rather than a "none" answer that flips a moment later.
   const [firstRound, setFirstRound] = useState(true);
   const [history, setHistory] = useState<CommandHistoryItem[]>([]);
-  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyPoll, recordHistory] = useReducer(pollResult, initialPoll);
+  const historyLoaded = historyPoll.lastSuccess !== null;
   const [events, setEvents] = useState<DeviceEvent[]>([]);
-  const [eventsLoaded, setEventsLoaded] = useState(false);
+  const [eventsPoll, recordEvents] = useReducer(pollResult, initialPoll);
+  const eventsLoaded = eventsPoll.lastSuccess !== null;
   const [fixes, setFixes] = useState<LocationFix[] | null>(null);
-  const [deviceLocationPolicy, setDeviceLocationPolicy] = useState<DeviceLocationPolicy | null>(null);
   const [fixesError, setFixesError] = useState<string | null>(null);
   const [fixesLoading, setFixesLoading] = useState(false);
   // The Location tab's time range, in hours (0: All). The rail shows the newest fix any load found, so a range with
@@ -324,6 +334,10 @@ export function DeviceDetailPage() {
   const [library, setLibrary] = useState<Application[] | null>(null);
 
   const deviceTabs = useDeviceTabs('apps');
+  const [focusLocation, setFocusLocation] = useState(false);
+  useEffect(() => {
+    if (deviceTabs.active === 'control') setFocusLocation(false);
+  }, [deviceTabs.active]);
   // "All actions" in the header menu: the Control tab, scrolled to Remote actions, which takes focus. Once the tab is
   // open (now, or after the tab change lands), and only for that request. Focus never drops to the page: without the
   // card it goes to the Control tab, and without the tab (a role that can't see it) back to the menu's trigger.
@@ -436,15 +450,6 @@ export function DeviceDetailPage() {
   }, [load]);
 
   const number = device?.number;
-  useEffect(() => {
-    setDeviceLocationPolicy(null);
-    if (!number) return;
-    let active = true;
-    void getDeviceLocationPolicy(number).then((value) => {
-      if (active && value) setDeviceLocationPolicy(value);
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, [number]);
 
   const fixesSeq = useRef(0);
   // A different device: forget the previous one's data (and drop its answers still in flight). In the commit that shows
@@ -452,23 +457,22 @@ export function DeviceDetailPage() {
   useLayoutEffect(() => {
     fixesSeq.current++;
     setTele(null);
-    setTeleLoaded(false);
+    recordTele('reset');
     setDs(null);
     setDsLoaded(false);
     setCfgStatus(null);
     setCfgLoaded(false);
     setFirstRound(true);
     setHistory([]);
-    setHistoryLoaded(false);
+    recordHistory('reset');
     setEvents([]);
-    setEventsLoaded(false);
+    recordEvents('reset');
     setFixes(null);
     setFixesError(null);
     setFixesLoading(false);
     setFixesRange(0);
     setLatestFix(null);
     setPowerRequested(null);
-    setDeviceLocationPolicy(null);
     setDialog(null);
     setKioskOpen(false);
     setReturnOpen(false);
@@ -496,11 +500,12 @@ export function DeviceDetailPage() {
         if (signal.aborted) return;
         const items = Array.isArray(answer) ? answer : [];
         setHistory(items);
-        setHistoryLoaded(true);
+        recordHistory(Date.now());
         const next = usersOpen ? activeUserCommand(items) : undefined;
         if (next?.id !== active?.id || next?.status !== active?.status) started = performance.now();
         active = next;
       } catch {
+        if (!signal.aborted) recordHistory('failed');
         active = undefined; // Resume normal polling on errors.
       } finally {
         running = false;
@@ -543,9 +548,9 @@ export function DeviceDetailPage() {
             if (!on) return;
             // A snapshot that isn't an object counts as none (nothing below may read fields off a string).
             setTele(v && typeof v === 'object' && !Array.isArray(v) ? v : null);
-            setTeleLoaded(true);
+            recordTele(Date.now());
           })
-          .catch(() => undefined),
+          .catch(() => { if (on) recordTele('failed'); }),
         getDeviceState(number)
           .then((v) => {
             if (!on) return;
@@ -564,9 +569,9 @@ export function DeviceDetailPage() {
           .then((v) => {
             if (!on) return;
             setEvents(Array.isArray(v) ? v : []);
-            setEventsLoaded(true);
+            recordEvents(Date.now());
           })
-          .catch(() => undefined),
+          .catch(() => { if (on) recordEvents('failed'); }),
       ]);
       running = false;
       if (!on) return;
@@ -638,6 +643,8 @@ export function DeviceDetailPage() {
   // it, so only a later report loads them again: a newer one, or the first one from a device that had none.
   const seenReport = useRef<{ number?: string; at?: number | null }>({});
   const reportAt = ds?.updatedAt ?? null;
+  const locationEditor = useDeviceLocationPolicy(number, reportAt);
+  const deviceLocationPolicy = locationEditor.policy;
   useEffect(() => {
     if (!dsLoaded) return;
     const seen = seenReport.current;
@@ -657,7 +664,7 @@ export function DeviceDetailPage() {
   useEffect(() => {
     setConfiguration(null);
     setConfigurationError(null);
-    if (configurationId == null) return;
+    if (configurationId == null || !canConfigure) return;
     let active = true;
     let t: ReturnType<typeof setTimeout> | undefined;
     // Retried until it loads: the Do-not-track lock and the configured kiosk below depend on it.
@@ -670,6 +677,7 @@ export function DeviceDetailPage() {
         })
         .catch((e: unknown) => {
           if (!active) return;
+          if (e instanceof ApiError && (e.message === 'error.permission.denied' || e.httpStatus === 403)) return;
           setConfigurationError(apiErrorText(e) || 'request failed');
           t = setTimeout(fetchConfiguration, 15_000);
         });
@@ -678,7 +686,7 @@ export function DeviceDetailPage() {
       active = false;
       clearTimeout(t);
     };
-  }, [configurationId]);
+  }, [configurationId, canConfigure, user]);
 
   const kioskConfigured = configuration?.kioskMode === true;
   useEffect(() => {
@@ -994,7 +1002,7 @@ export function DeviceDetailPage() {
   // The page has its h1 while it loads and when the device can’t be shown, as once it has loaded.
   const placeholderHead = (
     <>
-      <Breadcrumb items={[{ label: 'Devices', to: paths.devices }, { label: id, mono: true }]} />
+      <Breadcrumb items={[devicesCrumb, { label: id, mono: true }]} />
       <h1 className="v2-visually-hidden">Device {id}</h1>
     </>
   );
@@ -1175,6 +1183,7 @@ export function DeviceDetailPage() {
           <>
             {cfgLoaded ? (
               <ConfigPanel
+                canConfigure={canConfigure && configuration?.id != null && configuration.id === cfgStatus?.configurationId}
                 status={cfgStatus}
                 configName={configName}
                 isDeviceOwner={deviceOwner}
@@ -1206,13 +1215,15 @@ export function DeviceDetailPage() {
                 settling={firstRound}
               />
             ) : null}
-            <DeviceLocationPolicyCard key={device.number} number={device.number} reportAt={reportAt} canEdit={canEdit && !busy && !wiped} onPolicy={setDeviceLocationPolicy} />
+            <DeviceLocationPolicyCard key={device.number} editor={locationEditor} canEdit={canEdit && !busy && !wiped}
+              focusReporting={focusLocation} />
             {device.configurationId != null ? (
               <DeviceWifiRadioCard key={`${device.number}/${device.configurationId}`} number={device.number} canEdit={canEdit && !busy && !wiped} />
             ) : null}
           </>
         ),
-        telemetry: <TelemetryTab telemetry={tele} loaded={teleLoaded} reportedAt={ds?.telemetryAt ?? ds?.updatedAt} waitsForSetup={waitsForSetup} />,
+        telemetry: <TelemetryTab telemetry={tele} loaded={teleLoaded} reportedAt={ds?.telemetryAt ?? ds?.updatedAt}
+          failure={telePoll.failed ? { ...telePoll, retry: () => kickRef.current() } : undefined} waitsForSetup={waitsForSetup} />,
         apps: <DeviceUsers key={device.number} number={device.number} history={history} loaded={historyLoaded}
           deviceName={device.description || device.number} configurationId={device.configurationId ?? undefined}
           canEdit={canEdit && !wiped} refresh={refresh} now={now}
@@ -1227,10 +1238,20 @@ export function DeviceDetailPage() {
           deviceName={device.description || device.number} configurationId={device.configurationId ?? undefined}
           canEdit={canEdit && !wiped} refresh={refresh} now={now} />,
         activity: (
-          <ActivityTab deviceId={device.number} canApproveDiagnostics={canApproveDiagnostics} events={events} eventsLoaded={eventsLoaded} commands={history} commandsLoaded={historyLoaded} now={now} />
+          <ActivityTab key={device.number} deviceId={device.number} canApproveDiagnostics={canApproveDiagnostics}
+            events={events} eventsLoaded={eventsLoaded} commands={history} commandsLoaded={historyLoaded} now={now}
+            eventsFailure={eventsPoll.failed ? { ...eventsPoll, retry: () => kickRef.current() } : undefined}
+            commandsFailure={historyPoll.failed ? { ...historyPoll, retry: () => historyKick.current() } : undefined} />
         ),
         location: (
           <LocationTab
+            policy={deviceLocationPolicy}
+            policyChanged={canEdit && locationEditor.changed}
+            policyError={locationEditor.error}
+            onOpenPolicy={canEdit && !busy && !wiped && deviceTabs.tabs.some((entry) => entry.contribution.id === 'control') ? () => {
+              setFocusLocation(true);
+              deviceTabs.select('control');
+            } : undefined}
             fixes={fixes}
             error={fixesError}
             doNotTrack={doNotTrack}
@@ -1255,7 +1276,7 @@ export function DeviceDetailPage() {
 
   return (
     <DeviceProvider value={deviceValue}>
-      <Breadcrumb items={[{ label: 'Devices', to: paths.devices }, { label: docName }]} />
+      <Breadcrumb items={[devicesCrumb, { label: docName }]} />
 
       {device.wipedAt != null ? (
         <Callout tone="info">

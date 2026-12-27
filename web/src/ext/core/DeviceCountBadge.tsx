@@ -1,12 +1,18 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { searchDevices } from '../../api/devices';
 import { Badge } from '../../ui/Badge';
 
 export const DEVICE_COUNT_POLL_MS = 30_000;
 
-/** Refresh on navigation and periodically while the console is visible. */
-function useDeviceTotal(): number | null {
+const DeviceTotal = createContext<number | null>(null);
+
+export function useDeviceTotal() {
+  return useContext(DeviceTotal);
+}
+
+/** One account-scoped poll for the sidebar and the list, even while the list is searching. */
+export function DeviceCountProvider({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const [total, setTotal] = useState<number | null>(null);
   useEffect(() => {
@@ -36,7 +42,7 @@ function useDeviceTotal(): number | null {
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [pathname]);
-  return total;
+  return <DeviceTotal value={total}>{children}</DeviceTotal>;
 }
 
 /** The Devices nav item's badge: the fleet size, once known. */

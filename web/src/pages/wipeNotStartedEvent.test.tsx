@@ -47,8 +47,8 @@ describe('wipeNotStarted event', () => {
     renderInConsole(<AppRoutes />, { path: '/' });
     const feed = within(await screen.findByRole('list', { name: 'Recent activity' }, { timeout: 10_000 }));
     const row = (await feed.findByText(DETAIL, undefined, { timeout: 10_000 })).closest('li')!;
-    expect(row.textContent).toContain('WH-1 didn’t start its factory reset');
-    expect(row.textContent).not.toContain('Front desk');
+    expect(row.textContent).toContain('Front desk · WH-1 didn’t start its factory reset');
+    expect(within(row).getByRole('link').getAttribute('href')).toBe('/devices/WH-1?tab=activity&activity=events&event=9');
     await settled();
   });
 });

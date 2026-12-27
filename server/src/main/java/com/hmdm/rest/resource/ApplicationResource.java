@@ -254,6 +254,8 @@ public class ApplicationResource {
                 }
                 return Response.OK();
             }
+        } catch (AppPermissionConflictException e) {
+            return Response.ERROR(e.getMessage());
         } catch (DuplicateApplicationException e) {
             logger.error("Failed to create or update application", e);
             return Response.DUPLICATE_APPLICATION();
@@ -583,6 +585,8 @@ public class ApplicationResource {
             configurationsUpdated(changed);
 
             return Response.OK();
+        } catch (AppPermissionConflictException e) {
+            return Response.ERROR(e.getMessage());
         } catch (BadRequestException e) {
             throw e;
         } catch (Exception e) {
@@ -656,6 +660,8 @@ public class ApplicationResource {
             configurationsUpdated(changed);
 
             return Response.OK();
+        } catch (AppPermissionConflictException e) {
+            return Response.ERROR(e.getMessage());
         } catch (Exception e) {
             logger.error("Unexpected error when updating application configurations", e);
             return Response.INTERNAL_ERROR();
