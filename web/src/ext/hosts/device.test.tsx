@@ -171,14 +171,16 @@ describe('the device page without extensions', () => {
   it('shows core’s tabs and rail groups as before, the first tab open and no ?tab in the URL', async () => {
     openDevice();
     await screen.findByRole('tab', { name: 'Control' });
-    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Users', 'Activity1', 'Location']));
+    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Users', 'WireGuard', 'Activity1', 'Location']));
     expect(selectedTab()).toBe('Control');
     expect(railTitles()).toEqual(['Status', 'Location', 'Hardware', 'Management']);
     // Only the last group is marked last.
     expect(Array.from(rail().querySelectorAll('.v2-kvgroup.is-last')).map((g) => g.textContent)).toEqual([
       expect.stringContaining('Management'),
     ]);
-    expect(await within(panel()).findByRole('button', { name: 'View all activity' })).toBeTruthy();
+    await within(panel()).findAllByRole('heading', { level: 2 });
+    // The Activity tab is the way to the full history: Control has no link of its own to it.
+    expect(within(panel()).queryByRole('button', { name: 'View all activity' })).toBeNull();
     expect(here).toBe('/devices/WH-1');
     await settled();
   });
@@ -304,7 +306,7 @@ describe('core fills the slots like any extension', () => {
     const dropped = (c: Contribution) => (c.slot === 'device.tab' || c.slot === 'device.railGroup') && c.id === 'location';
     const { registry } = createRegistry({ ...CORE_EXTENSION, contributions: CORE_EXTENSION.contributions.filter((c) => !dropped(c)) }, []);
     openDevice({ registry });
-    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Users', 'Activity1']));
+    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Users', 'WireGuard', 'Activity1']));
     expect(railTitles()).toEqual(['Status', 'Hardware', 'Management']);
     await settled();
   });
@@ -314,7 +316,7 @@ describe('extension tabs and rail groups', () => {
   it('orders them among core’s by ORDER', async () => {
     openDevice({ registry: registryOf(demo) });
     await screen.findByRole('tab', { name: 'Demo' });
-    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Demo', 'Apps', 'Users', 'Activity1', 'Location', 'Demo admin']));
+    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Demo', 'Apps', 'Users', 'WireGuard', 'Activity1', 'Location', 'Demo admin']));
     expect(railTitles()).toEqual(['Status', 'Location', 'Hardware', 'Demo', 'Management']);
     expect(within(rail()).getByText('Demo agent').closest('div, li, dl')?.textContent).toContain('0.3.7');
     await settled();
@@ -357,7 +359,7 @@ describe('extension tabs and rail groups', () => {
       throw new Error('no icon');
     };
     openDevice({ registry: registryOf(ext('iconic', [tab('iconic', () => 'Iconic body', { label: 'Iconic', icon: BadIcon } as Partial<Contribution>)])) });
-    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Users', 'Activity1', 'Location', 'Iconic']));
+    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Users', 'WireGuard', 'Activity1', 'Location', 'Iconic']));
     expect(screen.getByRole('tab', { name: 'Iconic' }).querySelector('svg')).toBeNull();
     expect(railTitles()).toEqual(['Status', 'Location', 'Hardware', 'Management']);
     await settled();
@@ -386,7 +388,7 @@ describe('extension tabs and rail groups', () => {
     ]);
     openDevice({ registry: registryOf(broken) });
     await screen.findByRole('tab', { name: 'Counted' });
-    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Users', 'Activity1', 'Location', 'Counted', 'Odd']));
+    await waitFor(() => expect(tabNames()).toEqual(['Control', 'Telemetry', 'Apps', 'Users', 'WireGuard', 'Activity1', 'Location', 'Counted', 'Odd']));
     expect(railTitles()).toEqual(['Status', 'Location', 'Hardware', 'Management']);
     expect(within(rail()).getByRole('alert').textContent).toMatch(/The “Broken” extension ran into a problem/);
     await settled();
@@ -459,16 +461,6 @@ describe('the open tab lives in the URL', () => {
     await settled();
   });
 
-  it('opens Activity from the Control tab’s "View all activity" link, as a history entry', async () => {
-    openDevice();
-    // "View all activity" shows before the events answer; the Activity tab's count comes with them.
-    await waitFor(() => expect(tabNames()).toContain('Activity1'));
-    fireEvent.click(screen.getByRole('button', { name: 'View all activity' }));
-    expect(here).toBe('/devices/WH-1?tab=activity');
-    expect(selectedTab()).toBe('Activity1');
-    await settled();
-  });
-
   it('keeps the rest of the query and the hash when the tab changes', async () => {
     openDevice({ path: ['/devices', '/devices/WH-1?tab=nope&from=list#x'] });
     await waitFor(() => expect(here).toBe('/devices/WH-1?from=list#x'));
@@ -530,7 +522,7 @@ describe('the open tab lives in the URL', () => {
     renderInConsole(<AppRoutes />, { registry: registryOf(plugExtension(ORDER.deviceTab.control - 50)), path: '/devices/WH-1' });
     await screen.findByRole('tab', { name: 'Control' });
     await answer([]);
-    expect(await within(await screen.findByRole('tabpanel')).findByRole('button', { name: 'View all activity' })).toBeTruthy();
+    await within(await screen.findByRole('tabpanel')).findAllByRole('heading', { level: 2 });
     expect(selectedTab()).toBe('Control');
   });
 });
@@ -633,7 +625,7 @@ describe('useDevice()', () => {
     fireEvent.click(await within(await screen.findByRole('tabpanel')).findByRole('button', { name: 'Send' }));
     expect(await screen.findByText('Sent 2')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Control' }));
-    await within(panel()).findByRole('button', { name: 'View all activity' });
+    await within(panel()).findByRole('region', { name: 'Remote actions' });
     expect(within(panel()).queryByText('Waiting for the device')).toBeNull();
     expect(within(panel()).queryByText('Sent')).toBeNull();
     expect(await within(panel()).findByRole('heading', { name: 'Location' })).toBeTruthy();

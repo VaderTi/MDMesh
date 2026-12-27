@@ -76,7 +76,7 @@ describe('core pages by seeded role', () => {
       .entries('nav.item')
       .filter((e) => evaluate(user, e.requires, 'unknown') === 'allowed')
       .map((e) => e.contribution.id);
-  const everything = ['overview', 'devices', 'configurations', 'apps', 'enroll', 'settings'];
+  const everything = ['overview', 'devices', 'configurations', 'wireguard', 'apps', 'enroll', 'settings'];
 
   it('shows super-admins and admins everything, as before', () => {
     expect(visibleNav(ROLES.superAdmin)).toEqual(everything);
@@ -88,7 +88,7 @@ describe('core pages by seeded role', () => {
   });
 
   it('hides from an Observer the pages the server refuses it', () => {
-    expect(visibleNav(ROLES.observer)).toEqual(['overview', 'devices', 'apps', 'settings']);
+    expect(visibleNav(ROLES.observer)).toEqual(['overview', 'devices', 'wireguard', 'apps', 'settings']);
   });
 });
 

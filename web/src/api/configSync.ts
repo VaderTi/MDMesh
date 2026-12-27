@@ -142,6 +142,12 @@ export function configResult(s: ConfigStatus | null): ConfigOutcomes | null {
 
 export const APPLYING_LABEL = 'Applying';
 
+/** A configuration is on its way to the device or being applied: its latest config.apply hasn't finished. */
+export function isApplying(s: ConfigStatus | null): boolean {
+  const st = s?.lastCommand?.status;
+  return !!s && s.configurationId != null && s.supported && !s.inSync && (st === 'pending' || st === 'delivered');
+}
+
 /** One-line verdict for badges. Pure, so it can be unit-tested. */
 export function summarizeStatus(s: ConfigStatus | null): { tone: 'ok' | 'warn' | 'alert' | 'idle'; label: string } {
   if (!s || s.configurationId == null) return { tone: 'idle', label: 'No configuration' };
@@ -156,8 +162,8 @@ export function summarizeStatus(s: ConfigStatus | null): { tone: 'ok' | 'warn' |
     const deferred = Object.values(outcomes).some((o) => typeof o === 'string' && o.startsWith('deferred'));
     return deferred ? { tone: 'warn', label: SOME_DEFERRED_LABEL } : { tone: 'ok', label: 'In sync' };
   }
+  if (isApplying(s)) return applying;
   const st = s.lastCommand?.status;
-  if (st === 'pending' || st === 'delivered') return applying;
   if (s.awaitingAppInstall && st === 'failed') return { tone: 'warn', label: outOfSync };
   if (st === 'failed') return { tone: 'alert', label: 'Apply failed' };
   if (!s.appliedRevision) return { tone: 'idle', label: 'Not reported yet' };

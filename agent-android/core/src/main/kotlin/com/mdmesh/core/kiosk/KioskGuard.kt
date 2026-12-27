@@ -17,7 +17,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Protects kiosk apps while lock task is active. While armed it holds:
+ * Protects kiosk apps while lock task is active. The guard releases its restrictions while the kiosk waits
+ * for setup with lock task off and the allowlist cleared. While armed it holds:
  * - `DISALLOW_APPS_CONTROL` and an uninstall block on every kiosk app;
  * - no installs from unknown sources ([KioskGuardControl.unknownSourcesRestriction]);
  * - `DISALLOW_FACTORY_RESET`, except while a wipe the admin asked for is under way ([wiping]);

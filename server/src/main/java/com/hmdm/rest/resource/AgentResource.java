@@ -465,7 +465,7 @@ public class AgentResource {
         AgentCommandResult result = request.getResults().get(0);
         if (result == null || result.getCommandId() == null || !ALLOWED_RESULT_STATUS.contains(result.getStatus())
                 || "accepted".equals(result.getStatus())) return Response.OK();
-        Integer id = parseCommandId(result.getCommandId());
+        Integer id = reportedCommand(number, result.getCommandId());
         if (id == null || id <= 0) return Response.OK();
         AgentCommand command = commandDAO.findByDeviceAndId(number, id);
         if (command == null || !"delivered".equals(command.getStatus())
@@ -495,7 +495,7 @@ public class AgentResource {
         if (result == null) return Response.OK();
         String status = result.getStatus();
         if (!"accepted".equals(status) && !"done".equals(status) && !"failed".equals(status)) return Response.OK();
-        Integer id = parseCommandId(result.getCommandId());
+        Integer id = reportedCommand(number, result.getCommandId());
         String detail = result.getDetail();
         if (id == null || id <= 0 || detail == null || detail.length() > MAX_RESULT_DETAIL_CHARS
                 || detail.indexOf(0) >= 0) return Response.OK();
@@ -695,6 +695,7 @@ public class AgentResource {
                 results = results.subList(0, MAX_RESULTS_PER_CHECKIN);
             }
             resultsAccepted = results.size();
+            int unmatched = 0;
             for (AgentCommandResult result : results) {
                 if (result == null || result.getCommandId() == null || result.getStatus() == null) {
                     continue;
@@ -703,12 +704,12 @@ public class AgentResource {
                 if (!ALLOWED_RESULT_STATUS.contains(result.getStatus())) {
                     continue;
                 }
-                Integer commandId = parseCommandId(result.getCommandId());
+                Integer commandId = reportedCommand(deviceNumber, result.getCommandId());
                 if (commandId == null) {
+                    unmatched++;
                     continue;
                 }
-                // Ownership is enforced inside the UPDATE's WHERE (id + deviceNumber) — no
-                // per-result pre-SELECT needed on the hot path.
+                // Ownership is enforced inside the UPDATE's WHERE too (id + deviceNumber).
                 String status = result.getStatus();
                 String detail = withoutNul(result.getDetail());
                 if (detail != null && detail.length() > MAX_RESULT_DETAIL_CHARS) {
@@ -732,6 +733,10 @@ public class AgentResource {
                     logger.info("Device {} reported its wipe (command {}) {}: no longer marked wiped",
                             deviceNumber, commandId, status);
                 }
+            }
+            if (unmatched > 0) {
+                logger.info("Device {}: ignored {} result(s) for commands this database never delivered to it (from "
+                        + "before a restore?)", deviceNumber, unmatched);
             }
         }
 
@@ -1245,7 +1250,7 @@ public class AgentResource {
     private com.hmdm.rest.json.agent.AgentCommand toWire(AgentCommand stored) {
         com.hmdm.rest.json.agent.AgentCommand wire = new com.hmdm.rest.json.agent.AgentCommand();
         wire.setProtocolVersion(AgentProtocol.VERSION);
-        wire.setCommandId(stored.getId() == null ? null : String.valueOf(stored.getId()));
+        wire.setCommandId(stored.wireId());
         wire.setType(stored.getType());
         wire.setRequiresCapability(stored.getRequiresCapability());
         JsonNode change = permissionChange(stored);
@@ -1261,6 +1266,19 @@ public class AgentResource {
         }
         wire.setPayload(parsePayload(stored.getPayload()));
         return wire;
+    }
+
+    /**
+     * The row id of the device's command that {@code commandId} names, or null when it names none (a result from
+     * before a restore). A server before 0.7.0 sent the bare row id: it names only a command that was delivered. After
+     * a restore that can still be a new command, when the device sends the old result again after the check-in that
+     * delivered the new one (that response was lost, say).
+     */
+    private Integer reportedCommand(String deviceNumber, String commandId) {
+        if (commandId == null) return null;
+        Integer id = parseCommandId(commandId.split("-", 2)[0]);
+        AgentCommand stored = id == null ? null : commandDAO.findByDeviceAndId(deviceNumber, id);
+        return stored != null && stored.matchesWireId(commandId) ? id : null;
     }
 
     private static JsonNode parsePayload(String payload) {

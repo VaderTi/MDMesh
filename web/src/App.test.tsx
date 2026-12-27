@@ -23,7 +23,7 @@ describe('the shell renders core and extension contributions', () => {
     expect(await screen.findByText('Demo page')).toBeTruthy();
     expect(screen.getByText('Signed in as role-1')).toBeTruthy();
     await waitFor(() =>
-      expect(navLinks()).toEqual(['Overview', 'Devices248', 'Demo', 'Configurations', 'Apps', 'Enroll', 'Settings']),
+      expect(navLinks()).toEqual(['Overview', 'Devices248', 'Demo', 'Configurations', 'WireGuard', 'Apps', 'Enroll', 'Settings']),
     );
     expect(screen.getByRole('link', { name: 'Demo' }).className).toContain('is-active');
   });
@@ -31,7 +31,7 @@ describe('the shell renders core and extension contributions', () => {
   it('renders the core sidebar unchanged without extensions: the Devices badge is its badge contribution', async () => {
     stubApi(fleet);
     renderInConsole(<AppRoutes />, { path: '/demo' });
-    await waitFor(() => expect(navLinks()).toEqual(['Overview', 'Devices248', 'Configurations', 'Apps', 'Enroll', 'Settings']));
+    await waitFor(() => expect(navLinks()).toEqual(['Overview', 'Devices248', 'Configurations', 'WireGuard', 'Apps', 'Enroll', 'Settings']));
     const devices = screen.getByRole('link', { name: /Devices/ });
     expect(devices.querySelector('.v2-navitem__label')?.textContent).toBe('Devices');
     expect(devices.querySelector('.v2-badge')?.textContent).toBe('248');
@@ -92,7 +92,7 @@ describe('permission gating: the console hides what the role cannot use', () => 
     stubApi(fleet);
     renderInConsole(<AppRoutes />, { user: ROLES.observer, registry: registryOf(demo), path: '/demo' });
     await screen.findByText('Demo page');
-    await waitFor(() => expect(navLinks()).toEqual(['Overview', 'Devices248', 'Demo', 'Apps', 'Settings']));
+    await waitFor(() => expect(navLinks()).toEqual(['Overview', 'Devices248', 'Demo', 'WireGuard', 'Apps', 'Settings']));
   });
 
   it('explains a page the role cannot use instead of redirecting (core page)', async () => {
@@ -108,7 +108,7 @@ describe('permission gating: the console hides what the role cannot use', () => 
       fetch.mock.calls.map(([input]) => new URL(String(input), 'http://console').pathname).filter((p) => p.includes('/configurations'));
     const { unmount } = renderInConsole(<AppRoutes />, { user: ROLES.observer, path: '/configurations' });
     await screen.findByText('You don’t have access to this page');
-    await waitFor(() => expect(navLinks()).toEqual(['Overview', 'Devices248', 'Apps', 'Settings'])); // the shell has loaded
+    await waitFor(() => expect(navLinks()).toEqual(['Overview', 'Devices248', 'WireGuard', 'Apps', 'Settings'])); // the shell has loaded
     expect(pageCalls()).toEqual([]);
     unmount();
     localStorage.clear();

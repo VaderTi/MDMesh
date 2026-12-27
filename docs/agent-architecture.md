@@ -166,7 +166,7 @@ alone: a new URL for the same file (a server that moved) causes no re-download a
 - Placement (protocol 1.10, optional `fit` and `focalX`/`focalY`): fill (cropped, keeping the focal point in view;
   the centre by default) or fit (the whole image, letterboxed with the background color). Servers without them mean
   fill around the centre. A new fit or focal point redraws the same decoded image.
-- Decoding: BitmapFactory only (JPEG, PNG, WebP lossy, lossless and with transparency, on Android 7 and up), never
+- Decoding: BitmapFactory only (JPEG, PNG, WebP lossy, lossless and with transparency, on Android 9 and up), never
   a hardware bitmap, off the main thread, once per image, window size and background color (again after a
   rotation), upright by the JPEG's EXIF orientation, cropped to what the window shows. At most 2560 px on the long
   edge, 1280 px and 2 bytes a pixel on a low-RAM device or one with a heap class of 128 MB or less (its plates are

@@ -1,0 +1,1 @@
+After a database restore, the server checks command identifiers on early results, configuration progress and permission reports so an old report cannot update a newer command with a reused row number. Older agents can still report previously delivered commands.

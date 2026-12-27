@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ApiError, isUnreachable } from '../api/client';
 import { getConfigurations, getNewDevicesSetting, type Configuration, type NewDevicesSetting } from '../api/configurations';
 import { mintEnrollToken, revokeAllEnrollTokens } from '../api/enroll';
-import { getUpdateStatus, type UpdateStatus } from '../api/updates';
+import { getUpdateStatus, isPublic, type UpdateStatus } from '../api/updates';
 import { agentUnavailable } from '../data/updateStatus';
 import { useNow } from '../data/useNow';
 import { Link } from 'react-router';
@@ -294,6 +294,8 @@ export function EnrollPage() {
   const intl = useIntl();
   const toast = useToast();
   const mobile = useMediaQuery(MOBILE_QUERY);
+  // Phones put the code first (below), so the cards drop their step numbers rather than show 2 above 1.
+  const step = (n: number) => (mobile ? undefined : n);
 
   const [method, setMethod] = useState<Method>('qr');
   const [cfgId, setCfgId] = useState('');
@@ -361,7 +363,7 @@ export function EnrollPage() {
     if (!RELEASE_BUILD) return;
     let cancelled = false;
     void getUpdateStatus().then((s) => {
-      if (!cancelled) setUpdate(s);
+      if (!cancelled) setUpdate(isPublic(s) ? null : s);
     });
     return () => {
       cancelled = true;
@@ -616,7 +618,7 @@ export function EnrollPage() {
 
   const chooseCard = (
     <Card gap={16} aria-labelledby="v2-enroll-choose" className="v2-enroll__choose">
-      <CardHeader number={1} title="Choose what the device gets" titleId="v2-enroll-choose" />
+      <CardHeader number={step(1)} title="Choose what the device gets" titleId="v2-enroll-choose" />
       <Field label="Configuration" help={configHelp}>
         <Select value={cfgId} onChange={(e) => setCfgId(e.target.value)} disabled={configs === null}>
           {configs === null ? (
@@ -781,7 +783,7 @@ export function EnrollPage() {
   const enrollCard = (
     <Card gap={16} aria-labelledby="v2-enroll-device" className="v2-enroll__device">
       <CardHeader
-        number={2}
+        number={step(2)}
         title="Enroll the device"
         titleId="v2-enroll-device"
         actions={

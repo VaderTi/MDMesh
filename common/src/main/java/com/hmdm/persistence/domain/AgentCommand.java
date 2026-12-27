@@ -21,6 +21,16 @@ public class AgentCommand extends CreatedByRow implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    /** Include creation time so a restored database can reuse a row id without reusing the device command id. */
+    public String wireId() {
+        return createdAt == null ? String.valueOf(id) : id + "-" + createdAt;
+    }
+
+    /** Older servers sent bare ids. Accept those only for commands already delivered. */
+    public boolean matchesWireId(String value) {
+        return wireId().equals(value) || (deliveredAt != null && String.valueOf(id).equals(value));
+    }
+
     private Integer id;
     private String deviceNumber;
     private String type;

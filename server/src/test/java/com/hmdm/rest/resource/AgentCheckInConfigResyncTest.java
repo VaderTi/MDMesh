@@ -332,7 +332,7 @@ public class AgentCheckInConfigResyncTest {
         }
         @Override public AgentCommand findByDeviceAndId(String n, Integer id) {
             return commands.stream().filter(c -> n.equals(c.getDeviceNumber()) && id.equals(c.getId()))
-                    .findFirst().orElse(null);
+                    .findFirst().map(FakeCommandDAO::copy).orElse(null);
         }
         @Override public void markResultWithTime(String n, Integer id, String status, String detail, Long at) {
             AgentCommand c = commands.get(id - 1);
@@ -417,6 +417,30 @@ public class AgentCheckInConfigResyncTest {
         state.setAppliedConfigRevision(revision);
         req.setState(state);
         return req;
+    }
+
+    @Test
+    public void earlyReportsRejectReusedRowIdsAndAcceptCurrentWireIds() throws Exception {
+        checkIn("0.3.2", null);
+        AgentCommand command = commandDAO.commands.get(0);
+        command.setCreatedAt(123L);
+        String auth = "Bearer " + SECRET;
+        AgentCheckInRequest request = progressRequest("accepted", revision);
+        AgentCommandResult result = request.getResults().get(0);
+        result.setCommandId("1-122");
+        resource.configProgress(auth, request);
+        assertEquals(0, commandDAO.progressWrites);
+        result.setCommandId("1-123");
+        resource.configProgress(auth, request);
+        assertEquals(1, commandDAO.progressWrites);
+        command.setType("users.create");
+        result.setStatus("done");
+        result.setCommandId("1-122");
+        resource.commandResults(auth, request);
+        assertEquals("delivered", command.getStatus());
+        result.setCommandId("1-123");
+        resource.commandResults(auth, request);
+        assertEquals("done", command.getStatus());
     }
 
     @Test
@@ -979,6 +1003,19 @@ public class AgentCheckInConfigResyncTest {
                 commandDAO.getState(NUMBER).getAppliedConfigRevision());
         assertEquals(0, checkIn("0.3.5", newer).size());
         assertEquals(2, configApplies());
+    }
+
+    @Test
+    public void a_result_from_before_a_database_restore_leaves_the_new_command_alone() throws Exception {
+        checkIn("0.3.5", null);
+        AgentCommand current = commandDAO.commands.get(0);
+        // The device ran another command that had this row id before the restore, and reports it only now.
+        outbox.get(0).setCommandId(current.getId() + "-" + (current.getCreatedAt() - 1));
+        commandDAO.getState(NUMBER).setConfigAgentVersion("0.3.4");
+        checkIn("0.3.5", null);
+        assertNotEquals("done", current.getStatus());
+        assertEquals("no configuration counted as applied", "0.3.4",
+                commandDAO.getState(NUMBER).getConfigAgentVersion());
     }
 
     @Test

@@ -1,5 +1,8 @@
 package com.mdmesh.core.config
 
+import android.Manifest.permission.CAMERA
+import android.app.admin.DevicePolicyManager.PERMISSION_POLICY_AUTO_GRANT
+import android.app.admin.DevicePolicyManager.PERMISSION_POLICY_PROMPT
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
@@ -17,8 +20,11 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.mdmesh.core.kiosk.AndroidUserSetup
 import com.mdmesh.core.kiosk.FakeController
+import com.mdmesh.core.kiosk.FakeGuardDevice
 import com.mdmesh.core.kiosk.FakeHome
 import com.mdmesh.core.kiosk.KioskApplier
+import com.mdmesh.core.kiosk.KioskGuard
+import com.mdmesh.core.kiosk.LoggedRecords
 import com.mdmesh.core.kiosk.SetupWait
 import com.mdmesh.core.kiosk.UserSetup
 import com.mdmesh.core.store.InMemoryConfigStateStore
@@ -27,16 +33,23 @@ import com.mdmesh.core.store.configuredKiosk
 import com.mdmesh.core.sync.ConfigReapplyWorker
 import com.mdmesh.core.testing.fixedToggles
 import com.mdmesh.kiosk.KioskResult
+import com.mdmesh.kiosk.OverlayReads
 import com.mdmesh.policy.PolicyOutcome
 import com.mdmesh.policy.TogglePolicy
 import com.mdmesh.proto.ConfigApplyPayload
 import com.mdmesh.proto.ConfigApplyResult
 import com.mdmesh.proto.ConfigOutcome
 import com.mdmesh.proto.KioskApplyPayload
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,19 +64,30 @@ import org.robolectric.annotation.Config
 /** A configuration's kiosk and the setup wizard ([UserSetup]), with the agent's real [AndroidUserSetup]. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ConfigApplierSetupWizardTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val workManager by lazy { WorkManager.getInstance(context) }
 
     private val config = InMemoryConfigStateStore()
     private val saved = InMemoryKioskStateStore()
-    private val controller = FakeController(KioskResult.Ok)
+    /** The kiosk guard's device: its log also records the allowlist's writes, so their order is seen. */
+    private val d = FakeGuardDevice(apps = mutableMapOf("com.a" to listOf(CAMERA)))
+    private val records = LoggedRecords(d)
+    private val controller = FakeController(KioskResult.Ok).apply {
+        beforeEnter = { d.log += "lock:$it" }
+        onExit = { d.log += "exit" }
+    }
     private val home = FakeHome()
     private var boot = 1L
     private var kernel: String? = null // the kernel's boot id; none reads as on Android 8.x: BOOT_COUNT then
     private var updated = 1L
     private var now = 0L
     private var locked = false
+    /** Lock task reads left before a stop reads off (the system applies it a moment late); -1: no stop under way. */
+    private var readsUntilOff = -1
+    /** The applier's io: a test that waits for lock task to read off sets the test's, so it waits on virtual time. */
+    private var io: CoroutineDispatcher = Dispatchers.Unconfined
 
     private val kioskDoc = ConfigApplyPayload(
         revision = "k1",
@@ -86,12 +110,18 @@ class ConfigApplierSetupWizardTest {
             override fun setEnabled(enabled: Boolean) = PolicyOutcome.Applied
         }
         val kiosk = KioskApplier(controller, saved, home, ComponentName("a", "b"), onEntered = { userSetup.endWait() },
-            onExited = { userSetup.kioskExited() }, desiredKioskOn = desiredKioskOn, userSetup = userSetup) { locked }
+            onExited = { userSetup.kioskExited() }, desiredKioskOn = desiredKioskOn, userSetup = userSetup, io = io,
+            guard = KioskGuard(d, records, "com.mdmesh.agent", overlays = OverlayReads.None) { locked }) { lockRead() }
         val toggles = fixedToggles("wifi" to wifi)
         return ConfigApplier(toggles, kiosk, {}, config, setPowerMode = {}, userSetup = userSetup) to kiosk
     }
 
     private fun applier() = appliers().first
+
+    private fun lockRead(): Boolean {
+        if (readsUntilOff >= 0 && readsUntilOff-- == 0) locked = false
+        return locked
+    }
 
     @Before
     fun setUp() {
@@ -230,6 +260,8 @@ class ConfigApplierSetupWizardTest {
         val (a, kiosk) = appliers()
         assertFalse(kiosk.returnToKiosk())
         assertEquals("HOME released while the kiosk waits", listOf("claim:false"), home.log)
+        assertTrue("and its allowlist cleared", controller.exited && controller.allowlist.isEmpty())
+        controller.exited = false
         setupComplete(true)
         home.onLauncher = { locked = true }
 
@@ -329,6 +361,7 @@ class ConfigApplierSetupWizardTest {
     }
 
     @Test fun `the launcher's check arms the wait for an upgraded kiosk, even under the boot lock`() = runTest {
+        io = UnconfinedTestDispatcher(testScheduler)
         saved.save(kioskDoc.kiosk!!) // entered over the wizard by an older agent: no wait, no mark
         config.save(kioskDoc)
         val kiosk = appliers().second
@@ -422,6 +455,7 @@ class ConfigApplierSetupWizardTest {
     }
 
     @Test fun `the launcher's hold releases HOME though the lock it stopped still reads on`() = runTest {
+        io = UnconfinedTestDispatcher(testScheduler)
         saved.save(kioskDoc.kiosk!!)
         val kiosk = appliers().second
         locked = true
@@ -437,10 +471,12 @@ class ConfigApplierSetupWizardTest {
             saved.save(KioskApplyPayload(mode = "single", pinPackage = "com.b")) // a kiosk.enter before this boot
             val (a, kiosk) = appliers(desiredKioskOn = { config.configuredKiosk() != null })
             assertFalse("the launcher locks it", kiosk.armSetupWait())
+            assertEquals("its allowlist set first", listOf(listOf("com.b")), controller.enters)
             locked = true
 
             assertEquals(ConfigOutcome.APPLIED, a.apply(kioskDoc).outcomes["kiosk"])
-            assertEquals("the configuration's kiosk replaces it", listOf(listOf("com.a")), controller.enters)
+            val entered = listOf(listOf("com.b"), listOf("com.a"))
+            assertEquals("the configuration's kiosk replaces it", entered, controller.enters)
         }
 
     @Test fun `under the boot lock of another kiosk, the configuration's still waits for the launcher's check`() =
@@ -466,6 +502,111 @@ class ConfigApplierSetupWizardTest {
         assertEquals(KioskResult.Ok, entry.await())
         assertEquals("locked again", listOf(listOf("com.a")), controller.enters)
         assertTrue(setup().enteredThisRun())
+    }
+
+    /** A kiosk entered over the wizard, then a reboot: guard and allowlist still set, and setup isn't done. */
+    private suspend fun enteredThenRebooted(): KioskApplier {
+        appliers().second.enter(kioskDoc.kiosk!!)
+        boot++
+        assertTrue("armed from before", armed())
+        return appliers().second
+    }
+
+    private fun armed() =
+        d.policy == PERMISSION_POLICY_PROMPT && records.record != null && "com.a" in d.uninstallBlocked
+
+    /** Outside kiosk: nothing allowlisted, then the guard settled (Android asks again, the kiosk app removable). */
+    private fun assertOutsideKiosk() {
+        assertTrue("allowlist cleared", controller.allowlist.isEmpty())
+        assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
+        assertNull("guard record gone", records.record)
+        assertTrue(d.uninstallBlocked.isEmpty())
+        val exit = d.log.lastIndexOf("exit")
+        assertTrue("cleared first", exit >= 0 && exit < d.log.lastIndexOf("uninstallBlocked:com.a:false"))
+    }
+
+    @Test fun `a kiosk held for the wizard is outside kiosk, HOME and the allowlist dropped, then the guard settled`() =
+        runTest {
+            assertFalse(enteredThenRebooted().returnToKiosk())
+            assertEquals("claim:false", home.log.last())
+            assertOutsideKiosk()
+        }
+
+    @Test fun `a launcher stop that still reads locked keeps the guard and allowlist until the lock-exit reconcile`() =
+        runTest {
+            io = UnconfinedTestDispatcher(testScheduler)
+            val kiosk = enteredThenRebooted()
+            locked = true // the system's boot lock; its stop doesn't read off yet
+
+            val start = currentTime
+            assertTrue(kiosk.armSetupWait())
+            assertEquals("the wait gives up after 2 s", 2_000L, currentTime - start)
+            assertTrue(armed())
+            assertEquals(listOf("com.a", "com.mdmesh.agent"), controller.allowlist)
+            locked = false
+            kiosk.reconcileGuard() // lock task's exit callback
+            assertOutsideKiosk()
+        }
+
+    @Test fun `the launcher's stop settles the guard itself once lock task reads off, with no exit callback`() =
+        runTest {
+            io = UnconfinedTestDispatcher(testScheduler)
+            val kiosk = enteredThenRebooted()
+            locked = true // the system's boot lock
+
+            assertTrue(kiosk.armSetupWait(unlock = { readsUntilOff = 3 }))
+            assertOutsideKiosk()
+        }
+
+    @Test fun `a launcher stopped during the wait still settles the guard, then its cancellation is thrown`() =
+        runTest {
+            io = UnconfinedTestDispatcher(testScheduler)
+            val kiosk = enteredThenRebooted()
+            locked = true // the system's boot lock
+            var waits: Boolean? = null
+
+            val launcher = launch { waits = kiosk.armSetupWait(unlock = { readsUntilOff = 3 }) }
+            runCurrent()
+            assertTrue("in the wait: lock task still reads on", locked && armed())
+            launcher.cancel() // the launcher stops
+            advanceUntilIdle()
+            assertOutsideKiosk()
+            assertNull("cancelled, not returned", waits)
+        }
+
+    @Test fun `a held kiosk whose guard record can't be read still has the device ask`() = runTest {
+        val kiosk = enteredThenRebooted()
+        d.policy = PERMISSION_POLICY_AUTO_GRANT // Simulate a legacy kiosk policy after an upgrade.
+        records.unreadable = true // the disarm changes nothing: only the baseline moves the policy
+
+        assertFalse(kiosk.returnToKiosk())
+        assertEquals(PERMISSION_POLICY_PROMPT, d.policy)
+    }
+
+    @Test fun `at the cap the launcher's check arms, then sets the allowlist, and nothing disarms it`() = runTest {
+        val kiosk = enteredThenRebooted()
+        assertFalse(kiosk.returnToKiosk())
+        now = SetupWait.CAP_MS
+        d.log.clear()
+
+        assertFalse(kiosk.armSetupWait())
+        assertEquals(listOf("com.a", "com.mdmesh.agent"), controller.allowlist)
+        val protectedAt = d.log.indexOf("uninstallBlocked:com.a:true")
+        assertTrue(protectedAt >= 0 && protectedAt < d.log.indexOf("lock:[com.a]"))
+        kiosk.reconcileGuard() // lock task still off
+        assertFalse(kiosk.homeNet(usable = true, failClosed = true))
+        assertTrue(armed())
+    }
+
+    @Test fun `a launcher check that can't set the allowlist doesn't mark the kiosk entered`() = runTest {
+        saved.save(kioskDoc.kiosk!!)
+        val kiosk = appliers().second
+        assertTrue(kiosk.armSetupWait())
+        now = SetupWait.CAP_MS
+        controller.failFor = listOf("com.a")
+
+        assertFalse(kiosk.armSetupWait())
+        assertFalse(setup().enteredThisRun())
     }
 
     @Test fun `a mark that can't be written holds for the process`() {

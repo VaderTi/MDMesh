@@ -368,7 +368,7 @@ public class DeviceAppPermissionsPgTest {
         assertEquals(1, summary().getDeferred());
         AgentCommandDAO dao = DB.get(AgentCommandDAO.class);
         com.hmdm.persistence.domain.AgentCommand before = dao.findLatestOfType(a, "config.apply");
-        DB.sql("UPDATE agentCommand SET completedAt=1 WHERE id=" + ack.getCommandId());
+        DB.sql("UPDATE agentCommand SET completedAt=1 WHERE id=" + Integer.parseInt(ack.getCommandId().split("-", 2)[0]));
         assertTrue(checkIn(req).getCommands().isEmpty());
 
         ObjectNode unknown = installed.deepCopy();
@@ -421,7 +421,7 @@ public class DeviceAppPermissionsPgTest {
         ack.setStatus("failed");
         ack.setDetail(report.toString());
         assertTrue(checkIn(req).getCommands().isEmpty());
-        DB.sql("UPDATE agentCommand SET completedAt=1 WHERE id=" + ack.getCommandId());
+        DB.sql("UPDATE agentCommand SET completedAt=1 WHERE id=" + Integer.parseInt(ack.getCommandId().split("-", 2)[0]));
         req.setResults(null);
         return req;
     }
@@ -509,7 +509,7 @@ public class DeviceAppPermissionsPgTest {
         req.getState().setAppliedConfigRevision(revision);
         assertTrue(checkIn(req).getCommands().isEmpty());
         req.setResults(null);
-        DB.sql("UPDATE agentCommand SET completedAt=1 WHERE id=" + ack.getCommandId());
+        DB.sql("UPDATE agentCommand SET completedAt=1 WHERE id=" + Integer.parseInt(ack.getCommandId().split("-", 2)[0]));
         assertTrue(checkIn(req).getCommands().isEmpty());
         assertTrue(status().isInSync());
         assertNull(status().getAwaitingAppInstall());

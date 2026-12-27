@@ -86,7 +86,7 @@ public final class PermissionReports {
                 || update.toString().length() > limit) return true;
         AgentCommand latest = dao.findLatestOfType(number, DesiredConfigBuilder.COMMAND_TYPE);
         if (latest == null || latest.getDeliveredAt() == null ||
-                !String.valueOf(latest.getId()).equals(update.get("commandId").textValue())) return true;
+                !latest.matchesWireId(update.get("commandId").textValue())) return true;
         if ("delivered".equals(latest.getStatus())) return false;
         if (!"done".equals(latest.getStatus())) return true;
         String old = latest.getPermissionReport() == null ? latest.getDetail() : latest.getPermissionReport();

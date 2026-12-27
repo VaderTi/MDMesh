@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from 'react-intl';
+import { defineMessage, defineMessages, FormattedMessage, useIntl, type IntlShape } from 'react-intl';
 import { Link, useParams, useSearchParams } from 'react-router';
 import {
+  configReachMessages,
   extensionErrorsOf,
   getConfiguration,
   getConfigurationApps,
@@ -79,9 +80,11 @@ import {
   SkeletonFacts,
   StickySaveBar,
   Textarea,
+  useAttempt,
   useLeaveGuard,
   useToast,
 } from '../ui';
+import { scrollToProblem } from '../ui/scrollToProblem';
 import { CORE_ACTION_ACCESS, CORE_PAGE_ACCESS } from '../ext/core/access';
 import { CoreConfigProvider, type CoreConfigSection } from '../ext/core/config';
 import { useConfigSections, type ConfigSectionMeta } from '../ext/hosts/ConfigSections';
@@ -145,6 +148,15 @@ const qrUnused = {
     defaultMessage: "{keys}: left out of the Enroll page's code. The value isn't one this entry takes.",
   }),
 };
+const kioskFolded = defineMessage<{ count: number }>({
+  id: 'configEditor.kiosk.folded',
+  defaultMessage: 'Kiosk mode is off, so {count, plural, one {# kiosk setting doesn’t} other {# kiosk settings don’t}} apply',
+});
+const kioskFold = defineMessages({
+  turnOn: { id: 'configEditor.kiosk.turnOn', defaultMessage: 'Turn on kiosk mode' },
+  show: { id: 'configEditor.kiosk.show', defaultMessage: 'Show them' },
+  hide: { id: 'configEditor.kiosk.hide', defaultMessage: 'Hide them' },
+});
 const qrUnchecked = defineMessage<{ keys: string }>({
   id: 'configEditor.enrollment.qrUnchecked',
   defaultMessage:
@@ -187,7 +199,6 @@ function EditorLoader({ id, from }: { id: string; from: string | null }) {
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!location.hash) window.scrollTo(0, 0);
     getSyncSummary().then(setSync, () => setSyncFailed(true));
   }, []);
 
@@ -332,13 +343,13 @@ function sectionOf(f: FieldDef): SectionId {
   }
 }
 
-type Item = { eyebrow: string; help?: string; kiosk?: boolean } | string;
+type Item = { eyebrow: string } | string;
 
 /** Field order and sub-groups; every primary field not listed falls through to the end of its section. */
 const LAYOUT: Record<'kiosk' | 'network' | 'security' | 'enrollment', Item[]> = {
   kiosk: [
     'kioskMode',
-    { eyebrow: 'Buttons and system screens', kiosk: true },
+    { eyebrow: 'Buttons and system screens' },
     'kioskHome',
     'kioskRecents',
     'kioskNotifications',
@@ -346,10 +357,10 @@ const LAYOUT: Record<'kiosk' | 'network' | 'security' | 'enrollment', Item[]> = 
     'kioskKeyguard',
     'kioskLockButtons',
     'kioskLockVolume',
-    { eyebrow: 'Leaving kiosk mode', kiosk: true },
+    { eyebrow: 'Leaving kiosk mode' },
     'kioskExit',
     'password',
-    { eyebrow: 'Launcher look', kiosk: true },
+    { eyebrow: 'Launcher look' },
     'backgroundColor',
     'textColor',
     'iconSize',
@@ -423,22 +434,13 @@ function changedKeys(before: Configuration, after: Configuration): Set<string> {
 const changedLabel = (n: number) => (n > 0 ? `${n} changed` : '');
 
 /** Save-bar sentence for a configuration devices use: agents too old for config.apply never pick a change up. */
-function syncMessage(row: ConfigSyncSummary): string {
+function syncMessage(row: ConfigSyncSummary, intl: IntlShape): string {
   const old = Math.min(row.unsupported, row.total);
-  if (old === 0) return 'Devices using this configuration pick up the changes on their next sync.';
+  if (old === 0) return intl.formatMessage(configReachMessages.editorReach);
   const tooOld = (n: number) => `${n === 1 ? 'has an agent' : 'have agents'} too old for configuration sync`;
   if (old === row.total)
     return `${row.total === 1 ? 'The device' : `All ${row.total} devices`} using this configuration ${tooOld(row.total)}, so ${row.total === 1 ? 'it does' : 'they do'} not pick up changes until the agent is updated.`;
-  return `Devices using this configuration pick up the changes on their next sync, except ${plural(old, 'device')} that ${tooOld(old)}.`;
-}
-
-const FOCUSABLE = ['input', 'select', 'textarea', 'button'].map((tag) => `${tag}:not(:disabled)`).join(', ');
-
-/** Scroll to the section a save stopped at, and put the cursor in its first field. */
-function focusSection(anchor: string) {
-  const section = document.getElementById(anchor);
-  section?.scrollIntoView?.({ block: 'start' });
-  section?.querySelector<HTMLElement>(FOCUSABLE)?.focus({ preventScroll: true });
+  return intl.formatMessage(configReachMessages.editorReachExcept, { count: old });
 }
 
 // ---- editor ------------------------------------------------------------------------------------------------------
@@ -462,6 +464,7 @@ function Editor({
   crumbs: (label: string) => ReactNode;
 }) {
   const toast = useToast();
+  const saving = useAttempt(`config-save:${initial.id ?? 'new'}`);
   const intl = useIntl();
   const apps = useMemo(() => (Array.isArray(library) ? library : []), [library]);
   const libraryReady = Array.isArray(library);
@@ -551,6 +554,13 @@ function Editor({
   const qrEdited = norm(draft.qrParameters) !== norm(baseline.qrParameters);
   const pinProblem = readOnly ? null : exitPinProblem(draft.password, isNew ? null : baseline.password);
   const legacyPin = !pinProblem && hasLegacyPin(draft);
+  // Kiosk mode off folds the kiosk rows into one line; Show them opens them, disabled, until kiosk mode is turned on.
+  const [kioskShown, setKioskShown] = useState(false);
+  if (kioskOn && kioskShown) setKioskShown(false);
+  // A PIN that stops the save stays out of the fold, editable, until kiosk mode is on: fixing it doesn't fold it away.
+  const [pinKept, setPinKept] = useState(false);
+  const pinOut = !kioskOn && (pinKept || pinProblem != null);
+  if (pinOut !== pinKept) setPinKept(pinOut);
 
   const deviceCount = isNew ? 0 : affectedDeviceCount(syncRow);
   const kioskKeys = isNew ? [] : kioskAffectingChanges(baseline, draft);
@@ -646,21 +656,22 @@ function Editor({
   function requestSave() {
     if (!validLocationInterval(draft.locationIntervalMinutes)) {
       toast.push('err', intl.formatMessage(LOCATION_INTERVAL_MESSAGES.label), intl.formatMessage(LOCATION_INTERVAL_MESSAGES.invalid));
-      focusSection('network');
+      scrollToProblem(document.getElementById('network'));
       return;
     }
+    saving.retry();
     if (backgroundUploading) {
-      toast.push('err', 'Image still uploading', 'Wait for the selected background image to finish uploading before saving.');
+      saving.fail('Image still uploading', 'Wait for the selected background image to finish uploading before saving.');
       return;
     }
     if (!trimName(String(draft.name ?? ''))) {
       setNameError('Give the configuration a name.');
-      toast.push('err', 'Name required', 'Give the configuration a name.');
-      nameRef.current?.focus();
+      saving.fail('Name required', 'Give the configuration a name.');
+      scrollToProblem(nameRef.current);
       return;
     }
     if (!appsReady) {
-      toast.push('err', 'Still loading', 'The assigned apps are still loading — try again in a moment.');
+      saving.fail('Still loading', 'The assigned apps are still loading — try again in a moment.');
       return;
     }
     const installs = new Set(allowed.filter((app) => app.action === 1 || app.action == null).map((app) => app.pkg?.trim()).filter(Boolean));
@@ -671,26 +682,26 @@ function Editor({
     }
     if (invalidAppUseAllowlist) {
       toast.push('err', 'Assign an allowed app', 'Add an app for installation or switch off “Allow only assigned apps to run”.');
-      focusSection('security');
+      scrollToProblem(document.getElementById('security'));
       return;
     }
     if (pinProblem) {
-      toast.push('err', 'Check the exit PIN', pinProblem);
-      focusSection('kiosk');
-      document.querySelector<HTMLInputElement>(`[aria-labelledby="${ids}-password"]`)?.focus({ preventScroll: true });
+      saving.fail('Check the exit PIN', pinProblem);
+      scrollToProblem(document.querySelector<HTMLInputElement>(`[aria-labelledby="${ids}-password"]`) ?? document.getElementById('kiosk'));
       return;
     }
     // The Extra QR parameters are stored as one JSON object: typed text that can't be read as one isn't saved.
     if (qrEdited && storedQrParameters(draft.qrParameters) == null) {
-      toast.push('err', intl.formatMessage(qrInvalid.toastTitle), intl.formatMessage(qrInvalid.toastBody));
-      focusSection('enrollment');
-      document.querySelector<HTMLTextAreaElement>(`[aria-labelledby="${ids}-qrParameters"]`)?.focus({ preventScroll: true });
+      saving.fail(intl.formatMessage(qrInvalid.toastTitle), intl.formatMessage(qrInvalid.toastBody));
+      scrollToProblem(
+        document.querySelector<HTMLTextAreaElement>(`[aria-labelledby="${ids}-qrParameters"]`) ?? document.getElementById('enrollment'),
+      );
       return;
     }
     const invalid = host.validate();
     if (invalid) {
-      toast.push('err', `Fix ${plural(invalid.problems, 'problem')} before saving`, `${invalid.title}: ${invalid.message}`);
-      focusSection(invalid.anchor);
+      saving.fail(`Fix ${plural(invalid.problems, 'problem')} before saving`, `${invalid.title}: ${invalid.message}`);
+      scrollToProblem(document.getElementById(invalid.anchor));
       return;
     }
     const newlyUninstalled = allowed.filter((app) => app.action === 4 &&
@@ -722,7 +733,9 @@ function Editor({
       const qrParameters = qrObject == null ? draft.qrParameters : qrObject || null;
       const locationIntervalMinutes = changed.has('locationIntervalMinutes') ? draft.locationIntervalMinutes ?? 0 : draft.locationIntervalMinutes;
       await saveConfiguration({ ...draft, name, qrParameters, locationIntervalMinutes, extensions: baseline.extensions }, host.changed);
-      toast.push('ok', isNew ? 'Configuration created' : 'Configuration saved', name);
+      // A new configuration has no devices yet.
+      if (isNew) toast.push('ok', 'Configuration created', name);
+      else toast.push('ok', 'Configuration saved', intl.formatMessage(configReachMessages.saved, { name }));
       const watch: ConfigWatch | undefined =
         initial.id != null ? { id: initial.id, until: Date.now() + WATCH_MS } : undefined;
       guard.exit(paths.configurations, watch ? { watch } : undefined);
@@ -731,13 +744,13 @@ function Editor({
       const refused = extensionErrorsOf(e);
       if (refused) {
         host.showServerErrors(refused);
-        toast.push('err', 'Save failed', refused.map((r) => r.message).join(' '));
+        saving.fail('Save failed', refused.map((r) => r.message).join(' '));
         setBusy(false);
         return;
       }
       const dup = duplicateName(intl, e);
       if (dup) setNameError(dup);
-      toast.push('err', 'Save failed', dup ?? apiErrorText(e));
+      saving.fail('Save failed', dup ?? apiErrorText(e));
       setBusy(false);
     }
   }
@@ -769,7 +782,7 @@ function Editor({
     const def = FIELD[key];
     if (!def) return null;
     // A PIN that stops the save stays editable with kiosk off, so it can be fixed or cleared without turning kiosk on.
-    const off = def.kioskOnly === true && !kioskOn && !(key === 'password' && pinProblem != null);
+    const off = def.kioskOnly === true && !kioskOn && !(key === 'password' && pinOut);
     const label = configFieldLabel(def, intl);
     const noAllowlistApps = key === 'restrictAppUseToAssigned' && !hasAssignedInstallApp;
     const help = noAllowlistApps
@@ -1003,22 +1016,67 @@ function Editor({
   const renderItems = (items: Item[]) =>
     items.map((it) => {
       if (typeof it === 'string') return row(it);
-      const help = it.kiosk ? (kioskOn ? 'Only applies in kiosk mode' : 'Turn on kiosk mode to change these') : it.help;
       return (
         <div key={it.eyebrow} className="v2-cfged-eyebrow">
-          <Eyebrow as="h3" help={help}>
-            {it.eyebrow}
-          </Eyebrow>
+          <Eyebrow as="h3">{it.eyebrow}</Eyebrow>
         </div>
       );
     });
 
+  // Kiosk mode off: the kiosk rows fold into one line. Both wrappers move at once, the line closing as the rows open.
+  const kioskRows = LAYOUT.kiosk.filter((it) => it !== 'kioskMode' && !(pinOut && it === 'password'));
+  const kioskOpen = kioskOn || kioskShown;
+  const kioskSwitch = () => document.querySelector<HTMLElement>(`[aria-labelledby="${ids}-kioskMode"]`);
+  const kioskBody = (
+    <>
+      {row('kioskMode')}
+      {pinOut ? row('password') : null}
+      <div className={`v2-cfged-grow v2-cfged-fold${kioskOn ? '' : ' is-open'}`} inert={kioskOn}>
+        <div className="v2-cfged-grow__in">
+          <div className="v2-cfged-fold__line">
+            <span className="v2-cfged-fold__text">
+              {intl.formatMessage(kioskFolded, { count: kioskRows.filter((it) => typeof it === 'string').length })}
+            </span>
+            {readOnly ? null : (
+              <Button
+                size="sm"
+                onClick={() => {
+                  set('kioskMode', true);
+                  kioskSwitch()?.focus();
+                }}
+              >
+                {intl.formatMessage(kioskFold.turnOn)}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              aria-expanded={kioskShown}
+              aria-controls={`${ids}-kioskrows`}
+              onClick={() => setKioskShown(!kioskShown)}
+            >
+              {intl.formatMessage(kioskShown ? kioskFold.hide : kioskFold.show)}
+            </Button>
+          </div>
+        </div>
+      </div>
+      <div
+        id={`${ids}-kioskrows`}
+        className={`v2-cfged-grow v2-cfged-kx${kioskOpen ? ' is-open' : ''}`}
+        inert={!kioskOpen}
+      >
+        <div className="v2-cfged-grow__in">
+          {renderItems(kioskRows)}
+          {backgroundImageRow}
+          {gallery}
+        </div>
+      </div>
+    </>
+  );
+
   const section = (id: 'kiosk' | 'network' | 'security' | 'enrollment', title: string) => (
     <Card as="section" id={id} padding="rows" aria-labelledby={`${ids}-${id}-h`}>
       <CardHeader titleId={`${ids}-${id}-h`} title={title} subtitle={SECTION_SUB[id]} spacing={12} />
-      {renderItems(LAYOUT[id])}
-      {id === 'kiosk' ? backgroundImageRow : null}
-      {id === 'kiosk' ? gallery : null}
+      {id === 'kiosk' ? kioskBody : renderItems(LAYOUT[id])}
     </Card>
   );
 
@@ -1099,7 +1157,7 @@ function Editor({
   else if (kioskKeys.length > 0 && deviceCount == null)
     message = 'Kiosk settings change on the devices that use this configuration, at their next check-in.';
   else if (isNew) message = intl.formatMessage({ id: 'configuration.notSaved', defaultMessage: 'This configuration is not saved yet.' });
-  else if (syncRow && syncRow.total > 0) message = syncMessage(syncRow);
+  else if (syncRow && syncRow.total > 0) message = syncMessage(syncRow, intl);
   else if (wipedOnly(syncRow) > 0) message = `${wipedOnlyLine(syncRow)}.`;
   else if (syncKnown) message = intl.formatMessage({ id: 'configuration.noDevices', defaultMessage: 'No device uses this configuration yet.' });
 
