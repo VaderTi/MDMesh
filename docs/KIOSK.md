@@ -123,7 +123,8 @@ use a readable color instead.
 
 **Background image** (agent 0.5.0 or later) puts a PNG, JPEG or WebP photo behind the launcher, with **Fill** or **Fit**
 placement. It can be up to 10 MB and 16 megapixels. Devices download it over HTTPS only and keep the background color
-if anything goes wrong.
+if anything goes wrong. The agent checks the file contents for a supported format before decoding the image,
+even when the filename has a valid image extension.
 
 ## What the device user sees
 

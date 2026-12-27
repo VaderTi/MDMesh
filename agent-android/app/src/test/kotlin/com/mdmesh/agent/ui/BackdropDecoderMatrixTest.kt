@@ -236,8 +236,8 @@ class BackdropDecoderApi28Test {
         }
     }
 
-    @Test fun aMissingFileIsUndecodable() {
-        // Garbage is checked on 28+: the stand-in decoder here makes a picture of anything.
+    @Test fun missingAndUnsupportedFilesAreUndecodableEvenWithThePermissiveStandIn() {
+        assertEquals(Decoded.Undecodable, BackdropDecoder.decode(fixture("garbage.png"), 48, 0, DecodeLimits.NORMAL))
         val missing = BackdropDecoder.decode(File(app.cacheDir, "none.png"), 48, 0, DecodeLimits.NORMAL)
         assertEquals(Decoded.Undecodable, missing)
     }

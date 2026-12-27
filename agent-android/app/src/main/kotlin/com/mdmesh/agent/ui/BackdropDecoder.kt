@@ -5,8 +5,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ColorSpace
-import android.os.Build
 import android.graphics.Matrix
+import com.mdmesh.core.kiosk.readKioskImageBounds
 import java.io.File
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -205,7 +205,7 @@ object BackdropDecoder {
     ): Decoded {
         val request = Request(file, maxOf(1, screenLong), background, limits, pixels)
         // Only a header that doesn't read is the image's fault; everything after it is "not now".
-        val bounds = boundsOf(file) ?: return Decoded.Undecodable
+        val bounds = runCatching { readKioskImageBounds(file) }.getOrNull() ?: return Decoded.Undecodable
         return EXTRA_SAMPLES.firstNotNullOfOrNull { attempt(request, bounds, it) } ?: Decoded.Transient
     }
 
@@ -229,14 +229,6 @@ object BackdropDecoder {
         val pixels: (String, BitmapFactory.Options) -> Bitmap?,
     )
 
-    /** The header (format and size), or null when [file] is gone or isn't an image BitmapFactory reads. */
-    private fun boundsOf(file: File): BitmapFactory.Options? = runCatching {
-        if (!file.isFile) return@runCatching null // gone (the cache was cleared): the store fetches it again
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
-        bounds.takeIf { it.outWidth > 0 && it.outHeight > 0 }
-    }.getOrNull()
-
     private fun decodeSized(r: Request, bounds: BitmapFactory.Options, extraSample: Int): Decoded.Ready? {
         val orientation = exifOrientation(r.file, bounds.outMimeType)
         val options = BitmapFactory.Options().apply {
@@ -244,11 +236,8 @@ object BackdropDecoder {
             // 8 bits a channel, the sRGB values the console's rule reads.
             inPreferredConfig = Bitmap.Config.ARGB_8888
             inMutable = false
-            // An embedded profile (Display P3 included) converted to sRGB; Android 7 ignores profiles, the same as
-            // reading the pixels as sRGB.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
-            }
+            // Convert an embedded profile (Display P3 included) to sRGB.
+            inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
         }
         val sampled = r.pixels(r.file.path, options) ?: return null
         val full = orientation.apply(sampled)

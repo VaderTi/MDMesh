@@ -1,8 +1,8 @@
 package com.mdmesh.core.kiosk
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.os.SystemClock
+import androidx.core.content.edit
 import com.mdmesh.core.di.DownloadHttpClient
 import com.mdmesh.proto.KioskBackgroundImageDto
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -75,7 +75,7 @@ class KioskBackgroundImageStore internal constructor(
     ) : this(
         dir = { File(context.filesDir, DIR) },
         fetch = HttpsFetch(http)::open,
-        bounds = ::bitmapBounds,
+        bounds = { file -> readKioskImageBounds(file)?.let { it.outWidth to it.outHeight } },
         failures = PrefsFailureMemory(context),
         clocks = Clocks(SystemClock::elapsedRealtime, System::currentTimeMillis) { Random.nextDouble(-1.0, 1.0) },
         isCurrent = { hash -> kiosk.load()?.theme?.backgroundImage?.sha256?.trim()?.lowercase() == hash },
@@ -261,11 +261,18 @@ class KioskBackgroundImageStore internal constructor(
             if (prefs.getString(KEY_SOURCE, null) == source) prefs.getInt(KEY_COUNT, 0) else 0
 
         override fun failed(source: String, count: Int) {
-            prefs.edit().putString(KEY_SOURCE, source).putInt(KEY_COUNT, count).apply()
+            prefs.edit {
+                putString(KEY_SOURCE, source)
+                putInt(KEY_COUNT, count)
+            }
         }
 
         override fun succeeded(hash: String) {
-            prefs.edit().remove(KEY_SOURCE).remove(KEY_COUNT).putString(KEY_LAST_GOOD, hash).apply()
+            prefs.edit {
+                remove(KEY_SOURCE)
+                remove(KEY_COUNT)
+                putString(KEY_LAST_GOOD, hash)
+            }
         }
 
         override fun isInvalid(hash: String): Boolean = hash in prefs.getStringSet(KEY_INVALID, emptySet()).orEmpty()
@@ -273,7 +280,7 @@ class KioskBackgroundImageStore internal constructor(
         override fun markInvalid(hash: String) {
             // A few hashes at most: an admin replaces a broken image. Bounded all the same.
             val kept = prefs.getStringSet(KEY_INVALID, emptySet()).orEmpty().take(MAX_INVALID - 1).toSet()
-            prefs.edit().putStringSet(KEY_INVALID, kept + hash).apply()
+            prefs.edit { putStringSet(KEY_INVALID, kept + hash) }
         }
 
         override fun lastGood(): String? = prefs.getString(KEY_LAST_GOOD, null)
@@ -285,12 +292,11 @@ class KioskBackgroundImageStore internal constructor(
 
         fun open(url: String): InputStream? {
             val response = client.newCall(Request.Builder().url(url).get().build()).execute()
-            val body = response.body
-            if (!response.isSuccessful || body == null) {
+            if (!response.isSuccessful) {
                 response.close()
                 return null
             }
-            return body.byteStream()
+            return response.body.byteStream()
         }
     }
 
@@ -340,12 +346,6 @@ class KioskBackgroundImageStore internal constructor(
                 }
             }
             return digest.digest().joinToString("") { "%02x".format(it) }
-        }
-
-        private fun bitmapBounds(file: File): Pair<Int, Int>? {
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.path, options)
-            return (options.outWidth to options.outHeight).takeIf { it.first > 0 && it.second > 0 }
         }
     }
 }

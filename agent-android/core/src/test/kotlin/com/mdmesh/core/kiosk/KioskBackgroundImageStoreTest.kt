@@ -16,6 +16,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -25,6 +26,14 @@ import org.junit.rules.TemporaryFolder
 class KioskBackgroundImageStoreTest {
 
     @get:Rule val temp = TemporaryFolder()
+
+    @Test fun unsupportedHeadersAreRejectedBeforeAndroidDecodesThem() {
+        val file = temp.newFile("background.png")
+        for (prefix in listOf("", "not an image", "GIF89a", "RIFF1234WEB", "RIFF1234WAVE", "xxxx1234WEBP")) {
+            file.writeText(prefix)
+            assertNull(prefix, readKioskImageBounds(file))
+        }
+    }
 
     private val bytes = "an image".toByteArray()
     private val hash = sha(bytes)
