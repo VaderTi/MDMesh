@@ -1,0 +1,33 @@
+{
+  "dynamic": {
+    "batteryPct": 73,
+    "batteryHealth": "good",
+    "batteryTempC": 26.5,
+    "batteryVoltageMv": 3900,
+    "chargingSource": "usb",
+    "freeStorageBytes": 31234123,
+    "freeRamBytes": 4567890,
+    "networkType": "wifi",
+    "screenOn": true,
+    "locked": false,
+    "kioskActive": false,
+    "uptimeMs": 233000,
+    "lastBootAt": 123000
+  },
+  "performance": {
+    "samples": 20,
+    "successes": 24,
+    "failures": 1,
+    "coalesced": 2,
+    "reconnects": 3,
+    "vpnRestores": 0,
+    "lastMs": 190,
+    "averageMs": 204,
+    "p95Ms": 330,
+    "stateMs": 12,
+    "telemetryMs": 91,
+    "locationMs": 30,
+    "vpnMs": 5,
+    "httpMs": 74
+  }
+}

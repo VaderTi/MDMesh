@@ -364,6 +364,20 @@ An older server cannot approve a session. Its normal check-in and command endpoi
 - `/checkin` is authenticated by a per-device secret (`Authorization: Bearer <deviceSecret>`),
   minted at `/enroll`, stored server-side only as a SHA-256 hash, verified before any state
   change. Bare `deviceId` is not sufficient — this prevents IDOR / device spoofing.
+## Check-in performance (1.35)
+
+The optional `telemetry.performance` object describes completed work before the current collection.
+See [the shared example](vectors/agent-performance.json). All values are non-negative integers up to
+2147483647. Required counters inside this optional object are `samples` (0–128), `successes`, `failures`,
+`coalesced`, `reconnects` and `vpnRestores`. The latter five are rolling totals over at most 24 hours of the
+current process, with minute resolution. Never sum successive snapshots. Process restart and enrollment reset them.
+
+Optional millisecond values are `lastMs`, `averageMs` and `p95Ms` for the latest 128 successful check-ins,
+plus `stateMs`, `telemetryMs`, `locationMs`, `vpnMs` and `httpMs` for each stage's latest measurement.
+The server stores the latest snapshot with the existing census and its report timestamp. It discards unknown
+metrics, invalid timings and sections with malformed counters. If necessary it drops performance first to
+preserve the census size limit. No additional permission, command or database migration is required.
+
 ## WireGuard connectivity check (1.33)
 
 `POST /rest/public/agent/v1/vpn-checkin` uses the ordinary check-in authentication and device ID

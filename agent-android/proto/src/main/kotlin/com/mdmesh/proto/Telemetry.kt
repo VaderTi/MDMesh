@@ -12,6 +12,26 @@ data class TelemetrySnapshot(
     val security: SecurityPosture? = null,
     val androidUsers: AndroidUsersSnapshot? = null,
     val wireGuard: List<WireGuardTunnelStatus>? = null,
+    val performance: AgentPerformanceReport? = null,
+)
+
+/** Counts are rolling, never deltas. Only numerical aggregates leave the agent. */
+@Serializable
+data class AgentPerformanceReport(
+    val samples: Int,
+    val successes: Int,
+    val failures: Int,
+    val coalesced: Int,
+    val reconnects: Int,
+    val vpnRestores: Int,
+    val lastMs: Long? = null,
+    val averageMs: Long? = null,
+    val p95Ms: Long? = null,
+    val stateMs: Long? = null,
+    val telemetryMs: Long? = null,
+    val locationMs: Long? = null,
+    val vpnMs: Long? = null,
+    val httpMs: Long? = null,
 )
 
 /** Device Owner's view of Android users. Only complete snapshots replace the last known census. */

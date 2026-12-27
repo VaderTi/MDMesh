@@ -67,3 +67,4 @@ version; one cut from `main` would take the open row with it, and the next featu
 | 1.32 | next | Optional `location.intervalMinutes` and `device.locationInterval` capability specify the minimum gap between location reports at check-in. Omitted or zero reports at each check-in. Optional `telemetry.dynamic.locationDeferred` retains the last reported fix in the census without adding a new point. Earlier agents ignore the interval. |
 | 1.33 | next | Optional `vpn.wireguard` capability, `vpn.wg.*` commands, `telemetry.wireGuard` snapshots and authenticated `POST /vpn-checkin` for connectivity verification during activation. |
 | 1.34 | next | Optional `wantedUp` in WireGuard status items reports the device's saved activation intent. Older agents omit it and older servers ignore it. |
+| 1.35 | next | Optional `telemetry.performance` reports numeric check-in timings and rolling counters. See [the shared vector](vectors/agent-performance.json). |
