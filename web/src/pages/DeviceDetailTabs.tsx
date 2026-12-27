@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { FormattedMessage, useIntl } from 'react-intl';
+import { defineMessages, FormattedMessage, useIntl } from 'react-intl';
 import type { CommandHistoryItem } from '../api/commands';
 import type { DeviceEvent } from '../api/events';
 import type { LocationFix } from '../api/deviceLocations';
@@ -267,6 +267,8 @@ export function telemetryGroups(t: TelemetrySnapshot, waitsForSetup?: boolean): 
     }
     if (items.length) out.push({ title: g.title, items });
   }
+  // Performance has its own allowlisted card. Never echo the original payload in Other.
+  used.add('top.performance');
   // Anything else the agent sent (older or newer agents): listed raw, like the classic dump.
   const other: KeyValueItem[] = [];
   for (const sec of ['hardware', 'dynamic', 'security', 'identity'] as const) {
@@ -307,6 +309,64 @@ function telemetryLayout(groups: TeleGroup[]): Array<{ group: TeleGroup; span: 6
   return out;
 }
 
+const performanceCounters = defineMessages({
+  samples: { id: 'device.performance.samples', defaultMessage: 'Check-ins sampled' },
+  successes: { id: 'device.performance.successes', defaultMessage: 'Successful check-ins' },
+  failures: { id: 'device.performance.failures', defaultMessage: 'Failed check-ins' },
+  coalesced: { id: 'device.performance.coalesced', defaultMessage: 'Requests combined' },
+  reconnects: { id: 'device.performance.reconnects', defaultMessage: 'WebSocket reconnections' },
+  vpnRestores: { id: 'device.performance.vpnRestores', defaultMessage: 'VPN recoveries' },
+});
+
+const performanceTimings = defineMessages({
+  lastMs: { id: 'device.performance.last', defaultMessage: 'Last successful check-in' },
+  averageMs: { id: 'device.performance.average', defaultMessage: 'Average check-in time' },
+  p95Ms: { id: 'device.performance.p95', defaultMessage: 'Check-in time (P95)' },
+  httpMs: { id: 'device.performance.http', defaultMessage: 'HTTP request' },
+  stateMs: { id: 'device.performance.state', defaultMessage: 'Device state collection' },
+  telemetryMs: { id: 'device.performance.telemetry', defaultMessage: 'Telemetry collection' },
+  locationMs: { id: 'device.performance.location', defaultMessage: 'Location collection' },
+  vpnMs: { id: 'device.performance.vpn', defaultMessage: 'VPN status collection' },
+});
+
+function metric(value: unknown, maximum = 2_147_483_647): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= maximum ? value : undefined;
+}
+
+function AgentPerformanceCard({ data }: { data: Record<string, unknown> }) {
+  const intl = useIntl();
+  const items: KeyValueItem[] = [];
+  for (const [key, message] of Object.entries(performanceCounters)) {
+    const n = metric(data[key], key === 'samples' ? 128 : undefined);
+    if (n == null) return null;
+    items.push({ key, label: intl.formatMessage(message), value: intl.formatNumber(n) });
+  }
+  for (const [key, message] of Object.entries(performanceTimings)) {
+    const ms = metric(data[key]);
+    const value = ms == null ? DASH : intl.formatMessage(
+      { id: 'device.performance.milliseconds', defaultMessage: '{value, number} ms' }, { value: ms },
+    );
+    items.push({ key, label: intl.formatMessage(message), value });
+  }
+  const title = intl.formatMessage({ id: 'device.performance.title', defaultMessage: 'Agent performance' });
+  return (
+    <GridCell>
+      <Card as="section" aria-label={title} className="v2-device-tele__card">
+        <CardHeader
+          title={title}
+          level={3}
+          spacing={8}
+          subtitle={<FormattedMessage
+            id="device.performance.window"
+            defaultMessage="Check-in times cover up to 128 recent successes. Counters cover the last 24 hours or the time since the agent started, whichever is shorter."
+          />}
+        />
+        <KeyValueList items={items} columns={2} />
+      </Card>
+    </GridCell>
+  );
+}
+
 export function TelemetryTab({ telemetry, loaded, reportedAt, waitsForSetup }: { telemetry: TelemetrySnapshot | null; loaded: boolean; reportedAt?: number; waitsForSetup?: boolean }) {
   if (!telemetry) {
     if (!loaded) {
@@ -339,6 +399,7 @@ export function TelemetryTab({ telemetry, loaded, reportedAt, waitsForSetup }: {
         </p>
       ) : null}
       <Grid stretch className="v2-device-tele__grid">
+        {telemetry.performance != null && <AgentPerformanceCard data={teleObj(telemetry.performance)} />}
         {layout.map(({ group, span, rows, wide }) => (
           <GridCell key={group.title} span={span} rows={rows}>
             <Card as="section" aria-label={group.title} className="v2-device-tele__card">

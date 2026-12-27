@@ -5,6 +5,7 @@ export interface TelemetrySnapshot {
   hardware?: Record<string, unknown>;
   identity?: Record<string, unknown>;
   security?: Record<string, unknown>;
+  performance?: Record<string, unknown>;
 }
 
 export async function getTelemetry(deviceId: number | string): Promise<TelemetrySnapshot | null> {

@@ -567,6 +567,57 @@
   "device.locationPolicy.user": {
     "defaultMessage": "User controlled"
   },
+  "device.performance.average": {
+    "defaultMessage": "Average check-in time"
+  },
+  "device.performance.coalesced": {
+    "defaultMessage": "Requests combined"
+  },
+  "device.performance.failures": {
+    "defaultMessage": "Failed check-ins"
+  },
+  "device.performance.http": {
+    "defaultMessage": "HTTP request"
+  },
+  "device.performance.last": {
+    "defaultMessage": "Last successful check-in"
+  },
+  "device.performance.location": {
+    "defaultMessage": "Location collection"
+  },
+  "device.performance.milliseconds": {
+    "defaultMessage": "{value, number} ms"
+  },
+  "device.performance.p95": {
+    "defaultMessage": "Check-in time (P95)"
+  },
+  "device.performance.reconnects": {
+    "defaultMessage": "WebSocket reconnections"
+  },
+  "device.performance.samples": {
+    "defaultMessage": "Check-ins sampled"
+  },
+  "device.performance.state": {
+    "defaultMessage": "Device state collection"
+  },
+  "device.performance.successes": {
+    "defaultMessage": "Successful check-ins"
+  },
+  "device.performance.telemetry": {
+    "defaultMessage": "Telemetry collection"
+  },
+  "device.performance.title": {
+    "defaultMessage": "Agent performance"
+  },
+  "device.performance.vpn": {
+    "defaultMessage": "VPN status collection"
+  },
+  "device.performance.vpnRestores": {
+    "defaultMessage": "VPN recoveries"
+  },
+  "device.performance.window": {
+    "defaultMessage": "Check-in times cover up to 128 recent successes. Counters cover the last 24 hours or the time since the agent started, whichever is shorter."
+  },
   "device.permissions.access": {
     "defaultMessage": "Current access"
   },
