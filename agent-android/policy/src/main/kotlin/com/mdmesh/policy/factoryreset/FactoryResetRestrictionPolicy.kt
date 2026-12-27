@@ -1,6 +1,5 @@
 package com.mdmesh.policy.factoryreset
 
-import android.os.Build
 import com.mdmesh.policy.PolicyOutcome
 import com.mdmesh.policy.UserRestrictions
 import com.mdmesh.policy.wifi.DpmHandle
@@ -8,8 +7,7 @@ import com.mdmesh.policy.wifi.DpmHandle
 /**
  * Factory-reset strategy via the `DISALLOW_FACTORY_RESET` user restriction.
  *
- * The restriction exists from API 21, so the module floor (API 28) is always sufficient; the guard
- * keeps SDK discipline uniform. It is only *enforced* on a Device/Profile Owner, which is why
+ * The restriction is only enforced on a Device/Profile Owner, which is why
  * [isSupported] also requires Device Owner — otherwise the key would be advertised on a device
  * where the restriction is silently ignored. The restriction key comes from the pure
  * [UserRestrictions] helper, so this file holds no policy knowledge itself.
@@ -31,9 +29,7 @@ internal class FactoryResetRestrictionPolicy(
     private val restrictions: Set<String> =
         UserRestrictions.forKey(FactoryResetPolicy.CAPABILITY_KEY).orEmpty()
 
-    override fun isSupported(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&
-            handle.dpm.isDeviceOwnerApp(handle.admin.packageName)
+    override fun isSupported(): Boolean = handle.dpm.isDeviceOwnerApp(handle.admin.packageName)
 
     override fun setEnabled(enabled: Boolean): PolicyOutcome = runCatching {
         // Feature ON (enabled=true) => reset allowed => restriction cleared; OFF => blocked => added.

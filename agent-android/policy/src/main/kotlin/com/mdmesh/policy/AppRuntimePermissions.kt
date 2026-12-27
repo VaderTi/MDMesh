@@ -10,6 +10,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.NameNotFoundException
 import android.content.pm.PermissionInfo
+import android.os.Build
 import com.mdmesh.policy.wifi.DpmHandle
 
 /** Runtime permission control shared by configuration rules and device commands. */
@@ -109,7 +110,7 @@ class DeviceOwnerAppRuntimePermissions(
             ) return AppPermissionOutcome.Applied
             return AppPermissionOutcome.Failed("Not a runtime permission")
         }
-        if (permission == ACCESS_BACKGROUND_LOCATION && state == AppRuntimePermissions.GRANT) {
+        if (isBackgroundLocation(permission) && state == AppRuntimePermissions.GRANT) {
             require(hasForegroundLocation(info, checkNotNull(info.applicationInfo))) {
                 "Grant foreground location first"
             }
@@ -179,8 +180,11 @@ class DeviceOwnerAppRuntimePermissions(
 
     private fun accessBlocked(info: PackageInfo, permission: String): Boolean =
         context.permissionAppOp(info.applicationInfo, permission)?.blocked == true ||
-            (permission == ACCESS_BACKGROUND_LOCATION && context.backgroundLocationRestricted(info))
+            (isBackgroundLocation(permission) && context.backgroundLocationRestricted(info))
 }
+
+private fun isBackgroundLocation(permission: String): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && permission == ACCESS_BACKGROUND_LOCATION
 
 private fun androidState(state: String) = when (state) {
     AppRuntimePermissions.GRANT -> DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED

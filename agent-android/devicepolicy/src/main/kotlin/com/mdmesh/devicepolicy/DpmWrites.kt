@@ -62,22 +62,19 @@ class DpmWrites(
         return dpm.setPermissionGrantState(admin, pkg, permission, state)
     }
 
-    /** The lock-task allowlist, in any order. API 24–25 can't read it back, so they always write. */
+    /** The lock-task allowlist, in any order. */
     fun lockTaskPackages(packages: Array<String>) =
-        write({
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                dpm.getLockTaskPackages(admin).toSet() == packages.toSet()
-        }) { dpm.setLockTaskPackages(admin, packages) }
+        write({ dpm.getLockTaskPackages(admin).toSet() == packages.toSet() }) {
+            dpm.setLockTaskPackages(admin, packages)
+        }
 
     /**
-     * Lock-task features exist from API 28; below that this does nothing. From Android 14, with an empty allowlist
+     * From Android 14, with an empty allowlist
      * there is no lock-task policy and the features read GLOBAL_ACTIONS, which is also what Android enforces then: a
      * NONE is written again, and a skip is never wrong. Entering sets the allowlist first.
      */
     fun lockTaskFeatures(features: Int) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            write({ dpm.getLockTaskFeatures(admin) == features }) { dpm.setLockTaskFeatures(admin, features) }
-        }
+        write({ dpm.getLockTaskFeatures(admin) == features }) { dpm.setLockTaskFeatures(admin, features) }
     }
 
     /**
@@ -88,9 +85,7 @@ class DpmWrites(
     fun clearLockTask(ownPackage: String) {
         dpm.setLockTaskPackages(admin, emptyArray())
         dpm.clearPackagePersistentPreferredActivities(admin, ownPackage)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
-        }
+        dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
     }
 
     private inline fun write(isSet: () -> Boolean, set: () -> Unit) {

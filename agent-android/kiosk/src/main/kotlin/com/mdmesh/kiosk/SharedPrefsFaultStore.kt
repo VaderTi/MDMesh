@@ -24,6 +24,7 @@
 package com.mdmesh.kiosk
 
 import android.content.Context
+import androidx.core.content.edit
 
 /**
  * SharedPreferences-backed [FaultStore]. Uses [CrashLoopGuard.FAULT_PREFERENCE_NAME]
@@ -42,10 +43,10 @@ class SharedPrefsFaultStore(context: Context) : FaultStore {
         get() = prefs.getLong(KEY_LAST_FAULT_TIME, -1L) // -1 == never faulted
 
     override fun write(counter: Int, lastFaultTime: Long) {
-        prefs.edit()
-            .putInt(KEY_COUNTER, counter)
-            .putLong(KEY_LAST_FAULT_TIME, lastFaultTime)
-            .commit()
+        prefs.edit(commit = true) {
+            putInt(KEY_COUNTER, counter)
+            putLong(KEY_LAST_FAULT_TIME, lastFaultTime)
+        }
     }
 
     private companion object {

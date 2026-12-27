@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
+import com.mdmesh.devicepolicy.bestEffort
 
 private const val SAW = Manifest.permission.SYSTEM_ALERT_WINDOW
 
@@ -66,8 +67,8 @@ class OverlayAccess(private val context: Context) : OverlayReads {
     fun watch(onChange: (String?) -> Unit): AutoCloseable {
         val ops = context.getSystemService(AppOpsManager::class.java)
         val listener = AppOpsManager.OnOpChangedListener { _, pkg -> onChange(pkg) }
-        runCatching { ops.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, null, listener) }
-        return AutoCloseable { runCatching { ops.stopWatchingMode(listener) } }
+        bestEffort { ops.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, null, listener) }
+        return AutoCloseable { bestEffort { ops.stopWatchingMode(listener) } }
     }
 }
 

@@ -1,6 +1,7 @@
 package com.mdmesh.kiosk
 
 import android.content.Context
+import com.mdmesh.devicepolicy.commitChanges
 
 /**
  * SharedPreferences-backed [PinAttemptStore] ([ExitPinGate.PREFERENCE_NAME], `MODE_PRIVATE`). Commits synchronously
@@ -20,12 +21,12 @@ class SharedPrefsPinAttemptStore(context: Context) : PinAttemptStore {
     )
 
     override fun write(attempts: PinAttempts): Boolean =
-        prefs.edit()
-            .putInt(KEY_FAILURES, attempts.failures)
-            .putLong(KEY_LAST_FAILURE_AT, attempts.lastFailureAt)
-            .putString(KEY_PIN, attempts.pinKey)
-            .putInt(KEY_SCHEMA, attempts.schema)
-            .commit()
+        prefs.commitChanges {
+            putInt(KEY_FAILURES, attempts.failures)
+            putLong(KEY_LAST_FAILURE_AT, attempts.lastFailureAt)
+            putString(KEY_PIN, attempts.pinKey)
+            putInt(KEY_SCHEMA, attempts.schema)
+        }
 
     private companion object {
         const val KEY_FAILURES = "failures"

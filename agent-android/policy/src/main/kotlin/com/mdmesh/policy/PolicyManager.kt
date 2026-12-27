@@ -26,7 +26,6 @@ package com.mdmesh.policy
 
 import android.app.admin.DevicePolicyManager
 import android.app.admin.SystemUpdatePolicy
-import android.os.Build
 import com.mdmesh.policy.wifi.DpmHandle
 
 /**
@@ -38,8 +37,6 @@ import com.mdmesh.policy.wifi.DpmHandle
  * directly (a [TogglePolicy] is routed generically by key; these are called by
  * name). Every method is:
  *  - **Device-Owner guarded** — returns [PolicyOutcome.Unsupported] if not DO.
- *  - **SDK guarded** — returns [PolicyOutcome.Unsupported] when the API is too new
- *    for this device.
  *  - **Non-throwing** — any [DevicePolicyManager] exception becomes
  *    [PolicyOutcome.Failed]; nothing crosses the boundary as an exception.
  *
@@ -60,7 +57,6 @@ class PolicyManager(
      */
     fun setSystemUpdateAutomatic(): PolicyOutcome {
         if (!isDeviceOwner()) return PolicyOutcome.Unsupported
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return PolicyOutcome.Unsupported
         return runCatching {
             dpm.setSystemUpdatePolicy(
                 handle.admin,
@@ -76,7 +72,6 @@ class PolicyManager(
      */
     fun setStatusBarDisabled(disabled: Boolean): PolicyOutcome {
         if (!isDeviceOwner()) return PolicyOutcome.Unsupported
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return PolicyOutcome.Unsupported
         return runCatching {
             dpm.setStatusBarDisabled(handle.admin, disabled)
             PolicyOutcome.Applied
@@ -90,7 +85,6 @@ class PolicyManager(
      */
     fun setKeyguardDisabled(disabled: Boolean): PolicyOutcome {
         if (!isDeviceOwner()) return PolicyOutcome.Unsupported
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return PolicyOutcome.Unsupported
         return runCatching {
             dpm.setKeyguardDisabled(handle.admin, disabled)
             PolicyOutcome.Applied
@@ -108,7 +102,6 @@ class PolicyManager(
      */
     fun applyRestriction(key: String, enabled: Boolean): PolicyOutcome {
         if (!isDeviceOwner()) return PolicyOutcome.Unsupported
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return PolicyOutcome.Unsupported
         return runCatching {
             handle.writes.restriction(key, enabled)
             PolicyOutcome.Applied

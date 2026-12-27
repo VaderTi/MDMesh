@@ -4,7 +4,6 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.IntentFilter
-import android.os.Build
 import android.os.UserManager
 import com.mdmesh.devicepolicy.DpmWrites
 
@@ -14,10 +13,6 @@ import com.mdmesh.devicepolicy.DpmWrites
  * Writes through [DpmWrites] (no `DpmHandle`: `:kiosk` doesn't depend on `:policy`), which
  * skips a value already set. The agent's own package is kept on the allowlist so the kiosk
  * launcher can run, and scopes the persistent-HOME claim.
- *
- * SDK floors:
- * - lock-task allowlisting / persistent HOME: API 21 (module minSdk is 28, so always met).
- * - [DevicePolicyManager.setLockTaskFeatures]: API 28 (P), guarded in [DpmWrites].
  *
  * Every entry point checks [DevicePolicyManager.isDeviceOwnerApp] first and returns
  * [KioskResult.Unsupported] when the agent is not the Device Owner. Framework calls
@@ -80,12 +75,7 @@ class LockTaskKioskController(private val writes: DpmWrites) : KioskController {
 
     // Any failure, the Device Owner check's included, is unknown (null), never "nothing allowed".
     override fun allowedPackages(): List<String>? = runCatching {
-        when {
-            !dpm.isDeviceOwnerApp(admin.packageName) -> emptyList()
-            // getLockTaskPackages() was added in API 26 (O); on 24/25 the method doesn't exist.
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> emptyList()
-            else -> dpm.getLockTaskPackages(admin).toList()
-        }
+        if (dpm.isDeviceOwnerApp(admin.packageName)) dpm.getLockTaskPackages(admin).toList() else emptyList()
     }.getOrNull()
 
     /** Run [block]; convert success to [KioskResult.Ok] and any throwable to [KioskResult.Failed]. */

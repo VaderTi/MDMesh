@@ -1,6 +1,7 @@
 package com.mdmesh.kiosk
 
 import android.content.Context
+import androidx.core.content.edit
 
 /** SharedPreferences-backed [HoldStore], next to the crash counter; commits at once like [SharedPrefsFaultStore]. */
 class SharedPrefsHoldStore(context: Context) : HoldStore {
@@ -15,7 +16,10 @@ class SharedPrefsHoldStore(context: Context) : HoldStore {
         get() = prefs.getLong(KEY_HELD_ELAPSED, 0L)
 
     override fun writeHeld(boot: Long?, elapsed: Long) {
-        prefs.edit().putLong(KEY_HELD_BOOT, boot ?: NOT_HELD).putLong(KEY_HELD_ELAPSED, elapsed).commit()
+        prefs.edit(commit = true) {
+            putLong(KEY_HELD_BOOT, boot ?: NOT_HELD)
+            putLong(KEY_HELD_ELAPSED, elapsed)
+        }
     }
 
     private companion object {

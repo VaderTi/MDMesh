@@ -8,6 +8,7 @@ import android.content.pm.PermissionInfo
 import android.os.Build
 import android.os.UserManager
 import com.mdmesh.devicepolicy.DpmWrites
+import com.mdmesh.devicepolicy.InventoryQueries
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -139,13 +140,11 @@ class DpmKioskGuardControl(
     }.getOrNull()
 
     override fun installedPackages(): List<String>? = runCatching {
-        @Suppress("DEPRECATION") // as above
-        pm.getInstalledPackages(0).map { it.packageName }
+        InventoryQueries.packages(pm).map { it.packageName }
     }.getOrNull()
 
     override fun runtimePermissionsByApp(): Map<String, List<String>>? = runCatching {
-        @Suppress("DEPRECATION") // as above
-        pm.getInstalledPackages(PackageManager.GET_PERMISSIONS).associate { it.packageName to runtimeOf(it) }
+        InventoryQueries.packages(pm, PackageManager.GET_PERMISSIONS).associate { it.packageName to runtimeOf(it) }
     }.getOrNull()
 
     override fun firstInstallTime(pkg: String): Long? = runCatching {
@@ -180,12 +179,7 @@ class DpmKioskGuardControl(
         }
 
     private fun isRuntime(info: PermissionInfo): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.protection == PermissionInfo.PROTECTION_DANGEROUS
-        } else {
-            @Suppress("DEPRECATION")
-            info.protectionLevel and PermissionInfo.PROTECTION_MASK_BASE == PermissionInfo.PROTECTION_DANGEROUS
-        }
+        info.protection == PermissionInfo.PROTECTION_DANGEROUS
 
     /** [block] as the Device Owner; null when not the owner or when it threw. */
     private inline fun <T> owner(block: () -> T): T? =

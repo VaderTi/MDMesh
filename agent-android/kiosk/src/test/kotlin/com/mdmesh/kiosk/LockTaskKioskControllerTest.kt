@@ -29,14 +29,17 @@ class LockTaskKioskControllerTest {
         shadowOf(dpm).setDeviceOwner(admin)
     }
 
+    @Config(sdk = [28, 35])
     @Test fun `entry allowlists the kiosk and our package, and exit clears the allowlist and features`() {
         val features = DevicePolicyManager.LOCK_TASK_FEATURE_HOME
         assertEquals(KioskResult.Ok, controller.enter(home, listOf("com.kiosk"), features))
         assertEquals(setOf("com.kiosk", app.packageName), dpm.getLockTaskPackages(admin).toSet())
+        assertEquals(setOf("com.kiosk", app.packageName), controller.allowedPackages()?.toSet())
         assertEquals(features, dpm.getLockTaskFeatures(admin))
 
         assertEquals(KioskResult.Ok, controller.exit())
         assertEquals(emptyList<String>(), dpm.getLockTaskPackages(admin).toList())
+        assertEquals(emptyList<String>(), controller.allowedPackages())
         assertEquals(DevicePolicyManager.LOCK_TASK_FEATURE_NONE, dpm.getLockTaskFeatures(admin))
     }
 

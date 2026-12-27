@@ -5,7 +5,6 @@
 package com.mdmesh.policy
 
 import android.app.admin.DevicePolicyManager
-import android.os.Build
 import com.mdmesh.policy.wifi.DpmHandle
 
 /** Per-user Device Owner/Profile Owner control for suspending installed packages. */
@@ -26,9 +25,8 @@ interface PackageSuspension {
 }
 
 private class DpmPackageSuspension(private val handle: DpmHandle) : PackageSuspension {
-    override fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
-        (handle.dpm.isDeviceOwnerApp(handle.admin.packageName) ||
-            handle.dpm.isProfileOwnerApp(handle.admin.packageName))
+    override fun isSupported(): Boolean =
+        handle.dpm.isDeviceOwnerApp(handle.admin.packageName) || handle.dpm.isProfileOwnerApp(handle.admin.packageName)
 
     override fun setSuspended(packages: List<String>, suspended: Boolean): Set<String> {
         if (packages.isEmpty()) return emptySet()

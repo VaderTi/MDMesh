@@ -224,6 +224,7 @@ class DpmWritesTest {
         assertEquals(listOf("features"), Recording.writes)
     }
 
+    @Suppress("DEPRECATION") // Set a restriction on the user independently of the Device Owner.
     @Test fun `an allow is written while another source still blocks`() {
         shadowOf(users).setUserRestriction(Process.myUserHandle(), key, true)
         gate(setOf(SDK)).restriction(key, false)

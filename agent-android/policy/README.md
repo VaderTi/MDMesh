@@ -12,8 +12,8 @@ Other `DevicePolicyManager` calls, such as reboot and wipe, are direct.
 - Policies, one directory each: `wifi/` (`wifi`, and `wifiRadio`), `camera/`, `location/` (`locationServices`),
   `screenshots/`, `factoryreset/` (`factoryReset`), `safeboot/` (`safeBoot`); `bluetooth` and `usbStorage` are a
   `UserRestrictionToggle`. These are the keys `CapabilityRegistry` can advertise.
-- `PolicyStrategy` — base for SDK-gated implementations. `isSupported()` carries the
-  `Build.VERSION.SDK_INT` (+ Device-Owner) check, evaluated once at selection.
+- `PolicyStrategy` — base for policy implementations. At selection, `isSupported()` checks ownership
+  and the Android version for APIs introduced after the minimum supported version (API 28).
 - `TogglePolicy` — the sub-interface for every on/off policy (Wi-Fi, camera, Bluetooth,
   screenshots, USB storage, `factoryReset`, `safeBoot`, ...). `config.apply` and `policy.apply` route these
   generically by `capabilityKey`, so there is no per-policy `when` anywhere.
@@ -30,7 +30,7 @@ The policy with more than one strategy, showing the whole pattern:
 ```
 WifiPolicy (interface)
  ├─ ModernWifiPolicy   (API 30 or later: the same restriction; nothing calls setUserChangesBlocked)
- ├─ LegacyWifiPolicy   (API 24–29: user-restriction fallback)
+ ├─ LegacyWifiPolicy   (API 28–29: user-restriction fallback)
  └─ WifiPolicyFactory  (picks the first isSupported() strategy)
 ```
 

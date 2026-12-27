@@ -1,6 +1,5 @@
 package com.mdmesh.policy.safeboot
 
-import android.os.Build
 import com.mdmesh.policy.PolicyOutcome
 import com.mdmesh.policy.UserRestrictions
 import com.mdmesh.policy.wifi.DpmHandle
@@ -8,8 +7,7 @@ import com.mdmesh.policy.wifi.DpmHandle
 /**
  * Safe-Mode strategy via the `DISALLOW_SAFE_BOOT` user restriction.
  *
- * The restriction exists from API 23, so the module floor (API 28) is always sufficient; the guard
- * keeps SDK discipline uniform. It is a device-wide restriction only a Device Owner can set, which
+ * This is a device-wide restriction only a Device Owner can set, which
  * is why [isSupported] also requires Device Owner — otherwise the key would be advertised on a
  * device where the restriction is not honoured. The restriction key comes from the pure
  * [UserRestrictions] helper, so this file holds no policy knowledge itself.
@@ -28,9 +26,7 @@ internal class SafeBootRestrictionPolicy(
     private val restrictions: Set<String> =
         UserRestrictions.forKey(SafeBootPolicy.CAPABILITY_KEY).orEmpty()
 
-    override fun isSupported(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-            handle.dpm.isDeviceOwnerApp(handle.admin.packageName)
+    override fun isSupported(): Boolean = handle.dpm.isDeviceOwnerApp(handle.admin.packageName)
 
     override fun setEnabled(enabled: Boolean): PolicyOutcome = runCatching {
         // Feature ON (enabled=true) => Safe Mode allowed => restriction cleared; OFF => blocked => added.

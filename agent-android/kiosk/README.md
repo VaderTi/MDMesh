@@ -26,8 +26,8 @@ defined locally.
 
 ## What `LockTaskKioskController` does
 
-Constructed directly with `(dpm: DevicePolicyManager, admin: ComponentName)` — no
-`DpmHandle`. Guards `isDeviceOwnerApp` + `SDK_INT` on every call.
+The controller uses `DpmWrites` and checks Device Owner status before each policy change.
+All supported devices (API 28+) provide the lock-task APIs.
 
 - **`enter(homeComponent: ComponentName, allowedPackages: List<String>, features: Int)`** —
   `setLockTaskPackages` (allowlist + the agent's own package), `setLockTaskFeatures(features)`

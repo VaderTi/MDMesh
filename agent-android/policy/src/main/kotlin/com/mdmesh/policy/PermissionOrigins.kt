@@ -3,6 +3,8 @@ package com.mdmesh.policy
 
 import android.content.Context
 import android.content.pm.PackageInfo
+import androidx.core.content.edit
+import com.mdmesh.devicepolicy.commitChanges
 
 /** Provenance from confirmed writes. Preferences are private to the calling Android user. */
 class PermissionOrigins(context: Context) {
@@ -35,10 +37,10 @@ class PermissionOrigins(context: Context) {
         val key = "$packageName:$permission"
         val expected = "$firstInstallTime:$state:legacy"
         if (preferences.getString(key, null) != expected) return true
-        val saved = preferences.edit().remove(key).commit()
+        val saved = preferences.commitChanges { remove(key) }
         if (!saved) {
             // A failed commit updates SharedPreferences in memory. Keep the evidence available for retry.
-            preferences.edit().putString(key, expected).commit()
+            preferences.edit(commit = true) { putString(key, expected) }
         }
         return saved
     }
@@ -46,14 +48,15 @@ class PermissionOrigins(context: Context) {
     fun record(packageName: String, firstInstallTime: Long, permission: String, state: String, origin: String) {
         require(firstInstallTime > 0)
         val key = "$packageName:$permission"
-        val edit = preferences.edit()
-        if (state == AppRuntimePermissions.DEFAULT) {
-            edit.remove(key)
-        } else {
-            require(state == AppRuntimePermissions.GRANT || state == AppRuntimePermissions.DENY)
-            require(origin in setOf("configuration", "manual", "user", "legacy"))
-            edit.putString(key, "$firstInstallTime:$state:$origin")
+        val saved = preferences.commitChanges {
+            if (state == AppRuntimePermissions.DEFAULT) {
+                remove(key)
+            } else {
+                require(state == AppRuntimePermissions.GRANT || state == AppRuntimePermissions.DENY)
+                require(origin in setOf("configuration", "manual", "user", "legacy"))
+                putString(key, "$firstInstallTime:$state:$origin")
+            }
         }
-        check(edit.commit()) { "Could not save permission provenance" }
+        check(saved) { "Could not save permission provenance" }
     }
 }

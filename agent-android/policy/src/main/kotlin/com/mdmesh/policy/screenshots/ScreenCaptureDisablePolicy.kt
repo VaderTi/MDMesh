@@ -1,14 +1,11 @@
 package com.mdmesh.policy.screenshots
 
-import android.os.Build
 import com.mdmesh.policy.PolicyOutcome
 import com.mdmesh.policy.wifi.DpmHandle
 
 /**
  * Screenshot strategy for API 21+ (Device-Owner
- * [android.app.admin.DevicePolicyManager.setScreenCaptureDisabled]). With this
- * module's `minSdk` of 28 the API is always present; the guard keeps SDK
- * discipline uniform across strategies.
+ * [android.app.admin.DevicePolicyManager.setScreenCaptureDisabled]).
  */
 internal class ScreenCaptureDisablePolicy(
     private val handle: DpmHandle,
@@ -16,9 +13,7 @@ internal class ScreenCaptureDisablePolicy(
 
     override val capabilityKey: String = ScreenshotsPolicy.CAPABILITY_KEY
 
-    override fun isSupported(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&
-            handle.dpm.isDeviceOwnerApp(handle.admin.packageName)
+    override fun isSupported(): Boolean = handle.dpm.isDeviceOwnerApp(handle.admin.packageName)
 
     override fun setEnabled(enabled: Boolean): PolicyOutcome = runCatching {
         // DPM takes "disabled"; feature ON (enabled=true) => capture not disabled.

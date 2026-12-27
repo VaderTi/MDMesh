@@ -2,6 +2,7 @@ package com.mdmesh.policy.factoryreset
 
 import android.content.Context
 import android.util.Log
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.policy.PolicyOutcome
 
 /**
@@ -69,7 +70,7 @@ class FactoryResetWipeHold(
             elapsed < MAX_HOLD_MS -> Reading(MAX_HOLD_MS - elapsed, endedNow = false)
             else -> {
                 clear()
-                runCatching(onExpired)
+                bestEffort(onExpired)
                 Reading(null, endedNow = true)
             }
         }
@@ -89,7 +90,7 @@ class FactoryResetWipeHold(
         val at = nowMs()
         heldAtMs = at
         bootId().takeIf { it != 0L }?.let { store.saved = SavedWipeHold(it, at) }
-        runCatching(onHold)
+        bestEffort(onHold)
     }
 
     /** Called by `device.wipe` when the wipe call threw: the device is not resetting. */

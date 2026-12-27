@@ -137,6 +137,7 @@ class DpmKioskGuardControlTest {
         assertNull(control.holdsRestriction(UserManager.DISALLOW_APPS_CONTROL))
     }
 
+    @Suppress("DEPRECATION") // The test builds permission records with two different protection levels.
     private fun installKiosk() {
         val pm = shadowOf(app.packageManager)
         pm.addPermissionInfo(PermissionInfo().apply {

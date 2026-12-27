@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
+import androidx.core.content.edit
 import com.mdmesh.policy.PolicyOutcome
 import com.mdmesh.policy.ReleasablePolicy
 import com.mdmesh.policy.TogglePolicy
@@ -45,10 +46,10 @@ class SharedPrefsWifiRadioOffState(context: Context) : WifiRadioOffState {
     private val prefs = context.applicationContext.getSharedPreferences("mdm_wifi_radio", Context.MODE_PRIVATE)
     override var offSinceMs: Long?
         get() = prefs.getLong(KEY_SINCE, -1L).takeIf { it >= 0 }
-        set(v) { prefs.edit().putLong(KEY_SINCE, v ?: -1L).commit() }
+        set(v) { prefs.edit(commit = true) { putLong(KEY_SINCE, v ?: -1L) } }
     override var heldOn: Boolean
         get() = prefs.getBoolean(KEY_HELD, false)
-        set(v) { prefs.edit().putBoolean(KEY_HELD, v).commit() }
+        set(v) { prefs.edit(commit = true) { putBoolean(KEY_HELD, v) } }
     private companion object {
         const val KEY_SINCE = "offSince"
         const val KEY_HELD = "heldOn"
@@ -121,10 +122,7 @@ class WifiRadioPolicy(
      * @return true when Wi-Fi was turned back on (the caller then has the configuration re-sent, so the console
      *   shows the Off as deferred). False when the platform refused: the next heartbeat retries.
      */
-    fun selfHeal(lastCheckInOkMs: Long?): Boolean = runCatching { selfHealUnguarded(lastCheckInOkMs) }
-        .getOrDefault(false)
-
-    private fun selfHealUnguarded(lastCheckInOkMs: Long?): Boolean {
+    fun selfHeal(lastCheckInOkMs: Long?): Boolean = runCatching {
         val now = clock()
         val offSince = state.offSinceMs?.let { since ->
             when {
@@ -138,7 +136,7 @@ class WifiRadioPolicy(
         // A check-in "in the future" is from before the clock went back: ignore it.
         val reachedServer = lastCheckInOkMs?.takeIf { it <= now } ?: 0L
         val due = offSince != null && now - maxOf(offSince, reachedServer) >= HEAL_AFTER_MS
-        if (!due) return false
+        if (!due) return@runCatching false
         unlock()
         val on = radio.setEnabled(true) || radio.isEnabled()
         if (on) {
@@ -146,8 +144,8 @@ class WifiRadioPolicy(
             // Not cleared: the next heartbeat that sees Wi-Fi on clears it; if the radio never came up, this retries.
             state.offSinceMs = now
         }
-        return on
-    }
+        on
+    }.getOrDefault(false)
 
     private fun unlock() {
         if (sdkInt >= TOGGLE_LOCK_SDK) restrict(UserRestrictions.DISALLOW_CHANGE_WIFI_STATE, false)
