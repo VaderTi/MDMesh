@@ -21,6 +21,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.UserManager
+import com.mdmesh.devicepolicy.InventoryQueries
 import com.mdmesh.proto.AndroidUserApp
 import com.mdmesh.proto.AndroidUserApps
 import com.mdmesh.proto.ProtocolJson
@@ -38,12 +39,11 @@ object LocalUserApps {
     private const val SYSTEM = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
     private val packageName = Regex("[A-Za-z0-9_][A-Za-z0-9_.]*")
 
-    @Suppress("DEPRECATION") // The PackageInfoFlags overload requires API 33.
     fun scan(context: Context): AndroidUserApps? = runCatching {
         val users = context.getSystemService(UserManager::class.java)
         check(users.isUserUnlocked)
         val pm = context.packageManager
-        val packages = pm.getInstalledPackages(PackageManager.GET_SIGNING_CERTIFICATES)
+        val packages = InventoryQueries.packages(pm, PackageManager.GET_SIGNING_CERTIFICATES)
         // The agent must be visible to itself, even when it is a system app. An empty PM reply isn't a scan.
         check(packages.any { it.packageName == context.packageName })
         val result = collect(packages) { pm.getApplicationLabel(it).toString() }

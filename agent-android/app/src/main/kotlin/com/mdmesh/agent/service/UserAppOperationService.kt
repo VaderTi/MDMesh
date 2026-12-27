@@ -30,6 +30,7 @@ import com.mdmesh.agent.UserSetupState
 import com.mdmesh.core.command.CommandResults
 import com.mdmesh.core.users.UserAppCommands
 import com.mdmesh.core.users.UserAppCommands.Companion.UNAVAILABLE
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
 import com.mdmesh.proto.CommandStatus
@@ -84,7 +85,7 @@ class UserAppOperationService : Service() {
 
         private fun submit(command: CommandEnvelope, serial: Long, callback: IBinder, data: Parcel, count: Int) {
             val files = mutableListOf<ParcelFileDescriptor>()
-            runCatching {
+            runCatching<Unit> {
                 repeat(count) { files.add(ParcelFileDescriptor.CREATOR.createFromParcel(data)) }
                 require(data.dataAvail() == 0)
                 worker.launch {
@@ -117,7 +118,7 @@ class UserAppOperationService : Service() {
     }
 
     private fun IBinder.report(serial: Long, result: CommandResult) {
-        runCatching {
+        bestEffort {
             sendReply(DESCRIPTOR, serial) {
                 writeByteArray(ProtocolJson.json.encodeToString(result).encodeToByteArray())
             }
@@ -171,7 +172,7 @@ internal class UserAppRouter(context: Context, private val commands: UserAppComm
         }
 }
 
-private fun List<ParcelFileDescriptor>.closeParts() = forEach { runCatching { it.close() } }
+private fun List<ParcelFileDescriptor>.closeParts() = forEach { bestEffort { it.close() } }
 
 /** Bind payload, Android user and callback to one operation. Only APK installs carry descriptors. */
 internal object UserAppMessage {

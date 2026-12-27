@@ -20,6 +20,7 @@ import android.content.SharedPreferences
 import android.os.UserManager
 import com.mdmesh.core.command.CommandHandler
 import com.mdmesh.core.command.CommandResults
+import com.mdmesh.devicepolicy.commitChanges
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
 import com.mdmesh.proto.DeviceAction
@@ -85,7 +86,7 @@ class AndroidUserCommands(
 
     private fun persist(command: CommandEnvelope, result: CommandResult): Boolean {
         val receipt = Receipt(command.type, command.issuedAt, result)
-        return journal.edit().putString(result.commandId, ProtocolJson.json.encodeToString(receipt)).commit()
+        return journal.commitChanges { putString(result.commandId, ProtocolJson.json.encodeToString(receipt)) }
     }
 
     private fun perform(command: CommandEnvelope): CommandResult {

@@ -18,6 +18,7 @@ class EssentialPackagesTest : LauncherFixture() {
 
     private val last = "a launcher, and no other would be left"
 
+    @Suppress("DEPRECATION") // Older devices still expose the legacy provisioning and installer actions.
     @Test fun `each kind of setup-essential system app is found, with its reason`() {
         activity("com.google.android.setupwizard", home().apply { addCategory(SETUP_WIZARD) })
         app("com.android.inputmethod.latin")

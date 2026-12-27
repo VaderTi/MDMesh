@@ -31,7 +31,7 @@ class DeviceInfoCollector @Inject constructor(
             device = Build.DEVICE,
             osRelease = Build.VERSION.RELEASE ?: "",
             sdkInt = Build.VERSION.SDK_INT,
-            securityPatch = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Build.VERSION.SECURITY_PATCH else null,
+            securityPatch = Build.VERSION.SECURITY_PATCH,
             buildFingerprint = Build.FINGERPRINT,
             abis = Build.SUPPORTED_ABIS?.toList() ?: emptyList(),
             totalRamBytes = mem.totalMem,

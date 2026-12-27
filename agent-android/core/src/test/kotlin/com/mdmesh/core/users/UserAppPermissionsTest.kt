@@ -66,9 +66,9 @@ class UserAppPermissionsTest {
     private val set = scan.copy(commandId = "set", type = DeviceAction.USER_PERMISSIONS_SET)
 
     @Before fun setup() {
+        @Suppress("DEPRECATION") // Synthetic permission metadata for the package manager shadow.
         shadowOf(context.packageManager).addPermissionInfo(PermissionInfo().apply {
             name = CAMERA
-            @Suppress("DEPRECATION")
             protectionLevel = PermissionInfo.PROTECTION_DANGEROUS
         })
         install(target)

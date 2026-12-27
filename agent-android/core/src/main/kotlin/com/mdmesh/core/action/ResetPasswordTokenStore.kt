@@ -2,8 +2,8 @@ package com.mdmesh.core.action
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.os.Build
 import android.util.Base64
+import androidx.core.content.edit
 import com.mdmesh.policy.wifi.DpmHandle
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.security.SecureRandom
@@ -22,13 +22,12 @@ class ResetPasswordTokenStore @Inject constructor(
     private val prefs: SharedPreferences =
         context.getSharedPreferences("mdm_reset_token", Context.MODE_PRIVATE)
 
-    /** Generate + register the token once. No-op below API 26. Returns the token bytes (or empty). */
+    /** Generate and register the token once. Returns the token bytes or an empty array on failure. */
     fun ensureToken(): ByteArray {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return ByteArray(0)
         token()?.let { return it }
         val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val ok = runCatching { handle.dpm.setResetPasswordToken(handle.admin, bytes) }.getOrDefault(false)
-        if (ok) prefs.edit().putString(KEY, Base64.encodeToString(bytes, Base64.NO_WRAP)).apply()
+        if (ok) prefs.edit { putString(KEY, Base64.encodeToString(bytes, Base64.NO_WRAP)) }
         return if (ok) bytes else ByteArray(0)
     }
 

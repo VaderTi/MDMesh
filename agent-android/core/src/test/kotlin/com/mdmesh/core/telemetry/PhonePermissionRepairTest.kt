@@ -7,7 +7,7 @@ class PhonePermissionRepairTest {
     @Test fun `owner repairs missing permissions and checks the result`() {
         val granted = mutableSetOf<String>()
         val attempts = mutableListOf<String>()
-        val repair = PhonePermissionRepair(
+        val repair = OwnerPermissionRepair(
             isOwner = { true }, isGranted = { it in granted }, isPolicyDenied = { false },
             grant = { attempts.add(it); granted.add(it) },
         )
@@ -19,7 +19,7 @@ class PhonePermissionRepairTest {
 
     @Test fun `non owner cannot grant permissions`() {
         val attempts = mutableListOf<String>()
-        val repair = PhonePermissionRepair(
+        val repair = OwnerPermissionRepair(
             isOwner = { false }, isGranted = { false }, isPolicyDenied = { false },
             grant = { attempts.add(it) },
         )
@@ -29,7 +29,7 @@ class PhonePermissionRepairTest {
 
     @Test fun `explicit administrator denial is preserved`() {
         val granted = mutableSetOf<String>()
-        val repair = PhonePermissionRepair(
+        val repair = OwnerPermissionRepair(
             isOwner = { true }, isGranted = { it in granted }, isPolicyDenied = { it == "state" },
             grant = { granted.add(it) },
         )
@@ -39,7 +39,7 @@ class PhonePermissionRepairTest {
 
     @Test fun `policy lookup or grant failure leaves permission missing and continues`() {
         val granted = mutableSetOf<String>()
-        val repair = PhonePermissionRepair(
+        val repair = OwnerPermissionRepair(
             isOwner = { true }, isGranted = { it in granted },
             isPolicyDenied = { if (it == "unknown") error("unavailable") else false },
             grant = { if (it == "failed") error("refused") else granted.add(it) },
@@ -49,7 +49,7 @@ class PhonePermissionRepairTest {
     }
 
     @Test fun `unsuccessful grant is reported as missing`() {
-        val repair = PhonePermissionRepair(
+        val repair = OwnerPermissionRepair(
             isOwner = { true }, isGranted = { false }, isPolicyDenied = { false }, grant = { false },
         )
         assertEquals(listOf("state"), repair.ensure(listOf("state")))

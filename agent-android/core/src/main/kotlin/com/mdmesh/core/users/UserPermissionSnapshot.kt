@@ -1,8 +1,7 @@
 /* Copyright (C) 2026 the MDMesh contributors. Licensed under the Apache License, Version 2.0. */
 package com.mdmesh.core.users
 
-import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION as BACKGROUND
-
+import com.mdmesh.core.location.LocationPermissions.BACKGROUND
 import com.mdmesh.proto.ProtocolJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject

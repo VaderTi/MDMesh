@@ -1,15 +1,13 @@
 /* Copyright (C) 2026 the MDMesh contributors. Licensed under the Apache License, Version 2.0. */
 package com.mdmesh.core.command.handlers
 
-import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION as BACKGROUND
-import android.Manifest.permission.ACCESS_COARSE_LOCATION as COARSE
-import android.Manifest.permission.ACCESS_FINE_LOCATION as FINE
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
+import com.mdmesh.core.location.LocationPermissions
 import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.policy.PermissionAppOp
 import com.mdmesh.policy.PermissionOrigins
@@ -53,7 +51,7 @@ internal class AppPermissionReader(
         val blocked = when {
             !flag -> false
             context.permissionAppOp(info.applicationInfo, name)?.blocked == true -> true
-            name == BACKGROUND -> context.backgroundLocationRestricted(info)
+            name == LocationPermissions.BACKGROUND -> context.backgroundLocationRestricted(info)
             else -> false
         }
         return LocationState(policy(info.packageName, name), flag, blocked)
@@ -100,13 +98,11 @@ internal class AppPermissionReader(
     }
 
     private fun locationOff(name: String): Boolean =
-        name in LOCATION && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && runCatching {
+        name in LocationPermissions.NAMES && runCatching {
             context.getSystemService(LocationManager::class.java)?.isLocationEnabled == false
         }.getOrDefault(false)
 
     private companion object {
-        val LOCATION = setOf(COARSE, FINE, BACKGROUND)
-
         fun ambiguous(state: String, granted: Boolean?, op: PermissionAppOp?): Boolean =
             (state == "deny" && granted == true) || (state == "grant" && (granted == false || op?.blocked == true))
 

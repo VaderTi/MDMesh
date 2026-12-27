@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.policy.wifi.DpmHandle
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -64,7 +65,7 @@ internal class LocationPermissionRepair(
     fun ensure(permissions: List<String>): List<String> {
         val owner = isOwner()
         return permissions.filter { permission ->
-            if (!isGranted(permission) && owner) runCatching { grant(permission) }
+            if (!isGranted(permission) && owner) bestEffort { grant(permission) }
             !isGranted(permission)
         }
     }

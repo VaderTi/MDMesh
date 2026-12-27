@@ -87,6 +87,7 @@ class UserAppLocalTest {
         assertEquals("Downgrade blocked", rejection(DeviceAction.USER_INSTALL, target.copy(versionCode = 41)))
     }
 
+    @Suppress("DEPRECATION") // Simulate restrictions imposed outside this agent, without acting as an admin.
     @Test fun `both forms of install respect local configuration and user restrictions`() = runTest {
         store.delivered = ConfigApplyPayload(appUninstallPackages = listOf(target.packageName))
         assertTrue(rejection().contains("policy"))

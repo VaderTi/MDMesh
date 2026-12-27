@@ -31,7 +31,7 @@ class SecurityCollector @Inject constructor(
             devOptionsEnabled = dev,
             unknownSourcesAllowed = unknown,
             patchAgeDays = patchAgeDays(
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Build.VERSION.SECURITY_PATCH else null,
+                Build.VERSION.SECURITY_PATCH,
                 LocalDate.now().toEpochDay(),
             ),
             isDeviceOwner = handle.dpm.isDeviceOwnerApp(context.packageName),

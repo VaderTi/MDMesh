@@ -49,7 +49,7 @@ class LocationCollectorTest {
 
     @Test fun `indoors, GPS has no fix, so the network provider's fix is reported, not the old cached one`() {
         // An old outdoor GPS fix is all the device has cached (#335).
-        shadowLm.setLastKnownLocation(LocationManager.GPS_PROVIDER, fix(LocationManager.GPS_PROVIDER, 1.0, DAY_MS))
+        shadowLm.simulateLocation(fix(LocationManager.GPS_PROVIDER, 1.0, DAY_MS))
         val networkFix = fix(LocationManager.NETWORK_PROVIDER, 2.0)
         shadowLm.answers[LocationManager.NETWORK_PROVIDER] = networkFix
 

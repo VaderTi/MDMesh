@@ -27,6 +27,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.os.UserHandle
 import android.util.Log
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.policy.OwnerUser
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
@@ -71,7 +72,7 @@ internal suspend fun <T : Any> UserAppAccess.exchange(
         }
     } finally {
         // The dispatcher may exist even when Android refused to start a service in a stopped session.
-        runCatching { context.unbindService(connection) }
+        bestEffort { context.unbindService(connection) }
         connection.close()
         val end = SystemClock.elapsedRealtime()
         Log.i(

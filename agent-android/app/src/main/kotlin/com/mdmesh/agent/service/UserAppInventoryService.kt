@@ -24,6 +24,7 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import com.mdmesh.core.users.LocalUserApps
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.proto.AndroidUserApps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +53,7 @@ class UserAppInventoryService : Service() {
             require(data.dataAvail() == 0)
             if (busy.compareAndSet(false, true)) worker.launch {
                 try {
-                    runCatching { respond(serial, callback) }
+                    bestEffort { respond(serial, callback) }
                 } finally {
                     busy.set(false)
                 }

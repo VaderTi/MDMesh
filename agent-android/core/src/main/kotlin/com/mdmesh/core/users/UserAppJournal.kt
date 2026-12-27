@@ -2,6 +2,7 @@
 package com.mdmesh.core.users
 
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.mdmesh.core.command.CommandResults
 import com.mdmesh.proto.CommandEnvelope
 import com.mdmesh.proto.CommandResult
@@ -63,7 +64,9 @@ internal class UserAppJournal(private val prefs: SharedPreferences) {
         // A permission report is sensitive and can be large. PendingResults already persists it until
         // the server acknowledges it. Keep only the replay guard in the two operation journals.
         if (command.type !in UserAppCommands.PERMISSION_TYPES) {
-            prefs.edit().putString(key, ProtocolJson.json.encodeToString(reserved.copy(result = result))).commit()
+            prefs.edit(commit = true) {
+                putString(key, ProtocolJson.json.encodeToString(reserved.copy(result = result)))
+            }
         }
         result.also(save)
     }

@@ -9,6 +9,8 @@ import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.provider.Settings
+import androidx.core.net.toUri
+import com.mdmesh.devicepolicy.InventoryQueries
 
 /**
  * The system apps a device can't do without while it is set up, each with the reason, read from the device itself
@@ -36,7 +38,7 @@ class EssentialPackages(context: Context) {
         val launchers = activities(home()).filter { it in requested }
         if (wizards.isEmpty()) add("a launcher, and the setup wizard isn't known", launchers)
         if (noOtherLauncher(requested, wizards)) add("a launcher, and no other would be left", launchers)
-        add("a keyboard", system(pm.queryIntentServices(Intent(INPUT_METHOD), MATCH_ALL)))
+        add("a keyboard", system(InventoryQueries.services(pm, Intent(INPUT_METHOD), MATCH_ALL)))
         add("Settings", activities(Intent(Settings.ACTION_SETTINGS)))
         add("provisioning", PROVISIONING.flatMap { activities(Intent(it)) })
         // Query activities that handle APK installation, including the installer on Android 9.
@@ -45,8 +47,8 @@ class EssentialPackages(context: Context) {
         add("the package installer", activities(installer))
         add("the permission controller", activities(Intent(REQUEST_PERMISSIONS)))
         val verify = Intent(Intent.ACTION_PACKAGE_NEEDS_VERIFICATION).setType(APK_TYPE)
-        add("the package verifier", system(pm.queryBroadcastReceivers(verify, MATCH_ALL)))
-        val core = pm.getInstalledApplications(0).filter { it.flags and PERSISTENT_SYSTEM == PERSISTENT_SYSTEM }
+        add("the package verifier", system(InventoryQueries.receivers(pm, verify, MATCH_ALL)))
+        val core = InventoryQueries.applications(pm).filter { it.flags and PERSISTENT_SYSTEM == PERSISTENT_SYSTEM }
         add("a core system app", core.map { it.packageName })
         val dpm = context.getSystemService(DevicePolicyManager::class.java)
         add("a device admin", dpm?.activeAdmins.orEmpty().map { it.packageName })
@@ -71,11 +73,11 @@ class EssentialPackages(context: Context) {
      */
     private fun noOtherLauncher(requested: Collection<String>, wizards: List<String>): Boolean {
         val skip = wizards + requested + context.packageName
-        return systemOnly(pm.queryIntentActivities(home(), 0))
+        return systemOnly(InventoryQueries.activities(pm, home()))
             .none { it.priority >= 0 && it.activityInfo.packageName !in skip }
     }
 
-    private fun activities(intent: Intent) = system(pm.queryIntentActivities(intent, MATCH_ALL))
+    private fun activities(intent: Intent) = system(InventoryQueries.activities(pm, intent, MATCH_ALL))
 
     private fun system(found: List<ResolveInfo>): List<String> =
         systemOnly(found).mapNotNull { it.component()?.packageName }.distinct()
@@ -98,7 +100,7 @@ class EssentialPackages(context: Context) {
         const val REQUEST_PERMISSIONS = "android.content.pm.action.REQUEST_PERMISSIONS"
         const val INPUT_METHOD = "android.view.InputMethod"
         const val APK_TYPE = "application/vnd.android.package-archive"
-        val APK: Uri = Uri.parse("content://setup/app.apk")
+        val APK: Uri = "content://setup/app.apk".toUri()
         const val PERSISTENT_SYSTEM = ApplicationInfo.FLAG_PERSISTENT or ApplicationInfo.FLAG_SYSTEM
 
         /** QR and NFC provisioning, and the Android 13+ role holder that may run it instead. */

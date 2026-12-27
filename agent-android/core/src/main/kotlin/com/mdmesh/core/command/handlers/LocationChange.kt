@@ -1,8 +1,10 @@
 package com.mdmesh.core.command.handlers
 
-import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION as BACKGROUND
 import android.Manifest.permission.ACCESS_COARSE_LOCATION as COARSE
 import android.Manifest.permission.ACCESS_FINE_LOCATION as FINE
+import com.mdmesh.core.location.LocationPermissions
+import com.mdmesh.core.location.LocationPermissions.BACKGROUND
+import com.mdmesh.devicepolicy.bestEffort
 import kotlinx.serialization.Serializable
 
 private const val BACKGROUND_PRIORITY = 2
@@ -22,7 +24,7 @@ internal data class LocationChange(
     val permissions: List<String>,
 ) {
     fun plan(requested: Set<String>, managed: Set<Pair<String, String>>): Map<String, String> {
-        val names = setOf(COARSE, FINE, BACKGROUND).intersect(requested)
+        val names = LocationPermissions.NAMES.intersect(requested)
         require(pkg.isNotBlank()) { "Missing package name" }
         require(names.isNotEmpty() && names.size == permissions.size && names == permissions.toSet()) {
             "Location permissions changed. Scan again."
@@ -70,12 +72,12 @@ internal fun applyLocation(
     } catch (failure: Exception) {
         before.entries.sortedBy { permissionOrder(it.key, if (it.value.accessible) "grant" else "deny") }
             .forEach { (name, old) ->
-                runCatching {
+                bestEffort {
                     if (old.policy == "default" && read(name).accessible != old.accessible) {
                         write(name, if (old.accessible) "grant" else "deny")
                     }
                 }
-                runCatching { if (read(name).policy != old.policy) write(name, old.policy) }
+                bestEffort { if (read(name).policy != old.policy) write(name, old.policy) }
             }
         if (!runCatching { before.all { (name, old) -> read(name) == old } }.getOrDefault(false)) {
             error("Could not fully restore location access. Scan again.")

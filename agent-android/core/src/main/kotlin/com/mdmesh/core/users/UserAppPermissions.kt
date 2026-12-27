@@ -11,6 +11,7 @@ import com.mdmesh.core.command.handlers.AppPermissionReader
 import com.mdmesh.core.command.handlers.applyLocation
 import com.mdmesh.core.kiosk.KioskApplier
 import com.mdmesh.core.store.ConfigStateStore
+import com.mdmesh.devicepolicy.InventoryQueries
 import com.mdmesh.policy.AppPermissionOutcome
 import com.mdmesh.policy.AppRuntimePermissions
 import com.mdmesh.policy.PermissionGrantLock
@@ -78,17 +79,13 @@ class UserAppPermissions @Inject constructor(
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun inventory(serial: Long, ready: () -> Unit): String {
         ready()
         val users = context.getSystemService(android.os.UserManager::class.java)
         check(users.isUserUnlocked)
-        val packages = pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)
+        val packages = InventoryQueries.packages(pm, PackageManager.GET_PERMISSIONS)
         check(packages.any { it.packageName == context.packageName })
-        val eligible = packages.filter {
-            val flags = checkNotNull(it.applicationInfo).flags
-            flags and ApplicationInfo.FLAG_INSTALLED != 0 && flags and SYSTEM == 0
-        }.sortedBy { it.packageName }
+        val eligible = packages.filter { it.isInstalledUserApp() }.sortedBy { it.packageName }
         val collectedAt = System.currentTimeMillis()
         val apps = mutableListOf<kotlinx.serialization.json.JsonObject>()
         fun detail(complete: Boolean = apps.size == eligible.size) = buildJsonObject {
@@ -109,11 +106,11 @@ class UserAppPermissions @Inject constructor(
             val app = buildJsonObject {
                 put("pkg", info.packageName)
                 put("label", runCatching { pm.getApplicationLabel(checkNotNull(info.applicationInfo)).toString() }
-                    .getOrDefault(info.packageName).take(160))
+                    .getOrDefault(info.packageName).take(MAX_LABEL_LENGTH))
                 put("permissions", kotlinx.serialization.json.JsonArray(rows))
             }
             val bytes = app.toString().encodeToByteArray().size + if (apps.isEmpty()) 0 else 1
-            if (usedBytes + bytes <= 48 * 1024) {
+            if (usedBytes + bytes <= MAX_INVENTORY_BYTES) {
                 apps.add(app)
                 usedBytes += bytes
             }
@@ -161,16 +158,8 @@ class UserAppPermissions @Inject constructor(
         return snapshot(target).resultDetail(edits, verified)
     }
 
-    @Suppress("DEPRECATION")
-    private fun installed(pkg: String): PackageInfo = pm.getPackageInfo(
-        pkg, PackageManager.GET_PERMISSIONS or PackageManager.GET_SIGNING_CERTIFICATES,
-    ).also {
-        val flags = checkNotNull(it.applicationInfo).flags
-        check(flags and ApplicationInfo.FLAG_INSTALLED != 0 && flags and SYSTEM == 0)
-    }
-
     private fun current(target: UserAppRequest): PackageInfo {
-        val info = installed(target.packageName)
+        val info = pm.installedUserApp(target.packageName)
         if (!info.matches(target) || info.firstInstallTime != target.firstInstallTime) {
             throw PackageManager.NameNotFoundException()
         }
@@ -275,7 +264,7 @@ class UserAppPermissions @Inject constructor(
 
     private fun reconcilePackage(serial: Long, name: String, ready: () -> Unit): Boolean {
         val info = try {
-            installed(name)
+            pm.installedUserApp(name)
         } catch (_: PackageManager.NameNotFoundException) {
             rules.forget(name)
             return true
@@ -300,10 +289,22 @@ class UserAppPermissions @Inject constructor(
     }
 
     private companion object {
-        const val SYSTEM = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+        const val MAX_LABEL_LENGTH = 160
+        const val MAX_INVENTORY_BYTES = 48 * 1024
         const val MAX_PERMISSIONS = 256
     }
 }
+
+private fun PackageInfo.isInstalledUserApp(): Boolean {
+    val flags = checkNotNull(applicationInfo).flags
+    val system = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+    return flags and ApplicationInfo.FLAG_INSTALLED != 0 && flags and system == 0
+}
+
+@Suppress("DEPRECATION")
+private fun PackageManager.installedUserApp(pkg: String): PackageInfo =
+    getPackageInfo(pkg, PackageManager.GET_PERMISSIONS or PackageManager.GET_SIGNING_CERTIFICATES)
+        .also { check(it.isInstalledUserApp()) }
 
 private fun PermissionOrigins.record(info: PackageInfo, serial: Long, edit: PermissionEdit) {
     val origin = if (serial == 0L) "manual" else "user"

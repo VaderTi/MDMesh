@@ -10,6 +10,7 @@ import com.mdmesh.core.kiosk.KioskApplier
 import com.mdmesh.core.store.ConfigStateStore
 import com.mdmesh.core.users.PermissionEdit
 import com.mdmesh.core.users.sensors
+import com.mdmesh.devicepolicy.InventoryQueries
 import com.mdmesh.policy.AppPermissionOutcome
 import com.mdmesh.policy.AppRuntimePermissions
 import com.mdmesh.policy.PermissionGrantLock
@@ -125,7 +126,7 @@ class AppPermissionsHandler(
         put("locationModes", true)
         if (admins != null && handle.dpm.isDeviceOwnerApp(context.packageName)) put("releaseVersion", 1)
         put("apps", buildJsonArray {
-            for (info in pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)) {
+            for (info in InventoryQueries.packages(pm, PackageManager.GET_PERMISSIONS)) {
                 val app = info.applicationInfo
                 val flags = app?.flags ?: 0
                 add(buildJsonObject {

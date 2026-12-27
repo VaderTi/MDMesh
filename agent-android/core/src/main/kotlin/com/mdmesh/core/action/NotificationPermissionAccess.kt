@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.mdmesh.devicepolicy.bestEffort
 import com.mdmesh.policy.wifi.DpmHandle
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -24,17 +25,11 @@ class NotificationPermissionAccess @Inject constructor(
     private val handle: DpmHandle,
 ) {
     private val repair = NotificationPermissionRepair(
-        sdkInt = Build.VERSION.SDK_INT,
+        permission = notificationPermission(),
         isOwner = { handle.dpm.isDeviceOwnerApp(context.packageName) },
-        isGranted = {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-        },
+        isGranted = { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED },
         grant = {
-            handle.writes.grantState(
-                context.packageName, Manifest.permission.POST_NOTIFICATIONS,
-                DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED,
-            )
+            handle.writes.grantState(context.packageName, it, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
         },
     )
     @Volatile private var lastGranted = true
@@ -55,16 +50,20 @@ class NotificationPermissionAccess @Inject constructor(
     }
 }
 
+internal fun notificationPermission(): String? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.POST_NOTIFICATIONS else null
+
 /** Grant only when missing and only as Device Owner; verify the actual grant instead of assuming DPM succeeded. */
 internal class NotificationPermissionRepair(
-    private val sdkInt: Int,
+    private val permission: String?,
     private val isOwner: () -> Boolean,
-    private val isGranted: () -> Boolean,
-    private val grant: () -> Boolean,
+    private val isGranted: (String) -> Boolean,
+    private val grant: (String) -> Boolean,
 ) {
     fun ensure(): Boolean {
-        if (sdkInt < Build.VERSION_CODES.TIRAMISU || isGranted()) return true
-        if (isOwner()) runCatching { grant() }
-        return isGranted()
+        val required = permission
+        if (required == null || isGranted(required)) return true
+        if (isOwner()) bestEffort { grant(required) }
+        return isGranted(required)
     }
 }

@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -35,9 +34,7 @@ class RingController @Inject constructor(@ApplicationContext private val context
         ringtone = RingtoneManager.getRingtone(context, uri).apply {
             @Suppress("DEPRECATION")
             streamType = AudioManager.STREAM_ALARM
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                isLooping = true
-            }
+            isLooping = true
             play()
         }
         main.postDelayed(autoStop, durationMs)

@@ -95,7 +95,8 @@ class UserAppCommands @Inject constructor(
             return@withContext CommandResults.failed(command, "Protected package")
         }
         val count = if (command.type == DeviceAction.USER_INSTALL) request.install().apkParts.size else 0
-        require(files.size == count && (command.type == DeviceAction.USER_PERMISSION_INVENTORY || request.signerSha256 != null))
+        require(files.size == count)
+        require(command.type == DeviceAction.USER_PERMISSION_INVENTORY || request.signerSha256 != null)
         execution.once(command) {
             local.perform(command, request, files, authorized)
         }
@@ -103,7 +104,11 @@ class UserAppCommands @Inject constructor(
 
     companion object {
         const val UNAVAILABLE = "Managed user is unavailable, start and unlock the session"
-        val PERMISSION_TYPES = setOf(DeviceAction.USER_PERMISSION_INVENTORY, DeviceAction.USER_PERMISSIONS_SCAN, DeviceAction.USER_PERMISSIONS_SET)
+        val PERMISSION_TYPES = setOf(
+            DeviceAction.USER_PERMISSION_INVENTORY,
+            DeviceAction.USER_PERMISSIONS_SCAN,
+            DeviceAction.USER_PERMISSIONS_SET,
+        )
         val TYPES = setOf(DeviceAction.USER_INSTALL_EXISTING, DeviceAction.USER_INSTALL, DeviceAction.USER_UNINSTALL) +
             PERMISSION_TYPES
     }

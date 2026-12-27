@@ -1,12 +1,10 @@
 /* Copyright (C) 2026 the MDMesh contributors. Licensed under the Apache License, Version 2.0. */
 package com.mdmesh.core.command.handlers
 
-import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
-import android.Manifest.permission.ACCESS_COARSE_LOCATION
-import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import com.mdmesh.core.location.LocationPermissions.NAMES as LOCATION_NAMES
 import com.mdmesh.policy.AppPermissionOutcome
 import com.mdmesh.policy.AppRuntimePermissions
 import com.mdmesh.policy.isRuntimePermission
@@ -19,7 +17,6 @@ import kotlinx.serialization.json.long
 private const val MAX_RELEASES = 100
 private const val MAX_INSTALL_TIME = 9_007_199_254_740_991L
 private val fields = setOf("pkg", "firstInstallTime", "permission", "origin")
-private val location = setOf(ACCESS_BACKGROUND_LOCATION, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
 private val identifier = Regex("[A-Za-z0-9_.]{1,255}")
 
 internal data class ReleaseEntry(
@@ -29,7 +26,7 @@ internal data class ReleaseEntry(
     val origin: String,
 ) {
     fun reserved(managed: Set<Pair<String, String>>) = (pkg to permission) in managed ||
-        (permission in location && location.any { (pkg to it) in managed })
+        (permission in LOCATION_NAMES && LOCATION_NAMES.any { (pkg to it) in managed })
 
     companion object {
         fun parse(payload: JsonObject): List<ReleaseEntry> {

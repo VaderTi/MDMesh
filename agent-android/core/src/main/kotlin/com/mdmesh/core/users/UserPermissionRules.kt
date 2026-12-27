@@ -1,12 +1,11 @@
 /* Copyright (C) 2026 the MDMesh contributors. Licensed under the Apache License, Version 2.0. */
 package com.mdmesh.core.users
 
-import android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
-import android.Manifest.permission.ACCESS_COARSE_LOCATION
-import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.content.SharedPreferences
 import com.mdmesh.core.command.handlers.LocationChange
 import com.mdmesh.core.command.handlers.PermissionChange
+import com.mdmesh.core.location.LocationPermissions
+import com.mdmesh.devicepolicy.commitChanges
 import com.mdmesh.proto.ProtocolJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -23,7 +22,7 @@ internal data class PermissionEdit(val key: String, val values: Map<String, Stri
 
     companion object {
         const val LOCATION = "location"
-        val LOCATION_NAMES = setOf(ACCESS_BACKGROUND_LOCATION, ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)
+        val LOCATION_NAMES = LocationPermissions.NAMES
         private val SENSOR_PERMISSIONS = LOCATION_NAMES + setOf(
             "android.permission.CAMERA", "android.permission.RECORD_AUDIO", "android.permission.BODY_SENSORS",
             "android.permission.BODY_SENSORS_BACKGROUND", "android.permission.ACTIVITY_RECOGNITION",
@@ -75,11 +74,11 @@ internal class UserPermissionRules(private val prefs: SharedPreferences) {
         require(states.values.all { it == "grant" || it == "deny" })
         val data = Saved(target.serialNumber, checkNotNull(target.firstInstallTime),
             checkNotNull(target.signerSha256), states)
-        check(prefs.edit().putString(target.packageName, ProtocolJson.json.encodeToString(data)).commit())
+        check(prefs.commitChanges { putString(target.packageName, ProtocolJson.json.encodeToString(data)) })
     }
 
     fun forget(pkg: String) {
-        check(prefs.edit().remove(pkg).commit())
+        check(prefs.commitChanges { remove(pkg) })
     }
 
     fun suspendGrants(target: UserAppRequest, edit: PermissionEdit) {

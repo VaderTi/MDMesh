@@ -105,9 +105,12 @@ internal data class UserAppRequest(
         fun parse(command: CommandEnvelope, local: Boolean = false): UserAppRequest {
             require(command.commandId.isNotBlank())
             val permissions = command.type in UserAppCommands.PERMISSION_TYPES
-            val key = if (command.type == DeviceAction.USER_PERMISSION_INVENTORY) DeviceAction.ANDROID_USER_PERMISSION_INVENTORY_KEY
-            else if (permissions) DeviceAction.ANDROID_USER_APP_PERMISSIONS_KEY
-            else DeviceAction.ANDROID_USER_APPS_KEY
+            val key = when {
+                command.type == DeviceAction.USER_PERMISSION_INVENTORY ->
+                    DeviceAction.ANDROID_USER_PERMISSION_INVENTORY_KEY
+                permissions -> DeviceAction.ANDROID_USER_APP_PERMISSIONS_KEY
+                else -> DeviceAction.ANDROID_USER_APPS_KEY
+            }
             require(command.requiresCapability == "device.$key")
             val body = requireNotNull(command.payload)
             require("localPath" !in body && "runAfterInstall" !in body)

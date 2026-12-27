@@ -1,6 +1,5 @@
 package com.mdmesh.core.command.handlers
 
-import android.os.Build
 import com.mdmesh.core.action.ResetPasswordTokenStore
 import com.mdmesh.core.command.CommandHandler
 import com.mdmesh.core.command.CommandResults
@@ -23,9 +22,6 @@ class DevicePasscodeResetHandler(
     private data class Payload(val newPassword: String? = null)
 
     override suspend fun handle(command: CommandEnvelope): CommandResult = runCatching {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            return CommandResults.unsupported(command, "passcode reset needs API 26+")
-        }
         val token = tokenStore.token()
             ?: return CommandResults.failed(command, "no reset-password token provisioned")
         val pwd = command.payload
