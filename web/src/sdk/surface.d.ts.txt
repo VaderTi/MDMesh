@@ -100,9 +100,17 @@ export declare class ApiError extends Error {
     readonly data?: unknown;
     constructor(message: string, status: ResponseStatus, httpStatus: number, data?: unknown);
 }
+interface RequestOptions {
+    method?: string;
+    keepalive?: boolean;
+    body?: unknown;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    text?: boolean;
+}
 export declare const apiClient: {
     get: <T>(path: string, signal?: AbortSignal) => Promise<T>;
-    post: <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>;
+    post: <T>(path: string, body?: unknown, signal?: AbortSignal, options?: Pick<RequestOptions, 'keepalive'>) => Promise<T>;
     postText: <T>(path: string, body: string, signal?: AbortSignal) => Promise<T>;
     put: <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>;
     del: <T>(path: string, signal?: AbortSignal) => Promise<T>;
@@ -124,6 +132,7 @@ export interface DeviceState {
     lastBootAt: number;
     updatedAt: number;
     telemetryAt?: number | null;
+    wakeConnected?: boolean;
     agentVersion?: string | null;
     powerMode?: string | null;
     appliedConfigRevision?: string | null;
