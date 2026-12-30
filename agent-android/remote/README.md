@@ -21,6 +21,12 @@ turns:relay.example.org:5349?transport=tcp) and MDM_SUPPORT_TURN_SECRET to the r
 Keep that secret exclusively on the servers. The peers receive only temporary credentials.
 Check that the relay's peer ACLs protect internal addresses and that firewalls allow relay traffic.
 
+With TURN configured, each peer waits up to eight seconds after setting its local description
+for a relay candidate. An early host candidate does not end this wait. If the relay is slow or
+unavailable, the peer can send its available direct candidates when the wait expires. Neither
+side sends a description without a candidate. A connection still requires a reachable route.
+Check the selected video route in the console, especially when testing across mobile networks.
+
 ### Dedicated TURN host for a mobile pilot
 
 The optional [generator](../../scripts/prepare-turn.py) targets a separate Linux host with one
@@ -70,8 +76,13 @@ for listener, relay and peer restrictions. Test staging with `python3 -m unittes
 * Keep the browser tab visible. Missing video acknowledgements for five seconds, screen lock,
   loss of connectivity, rotation, local stop or the end of the invitation terminates the session.
 * Chat and document exchange use one ordered data channel during the call. Messages are limited
-  to 2,000 characters, documents to 5 MiB. Save the pending file before sending another one.
-  The user chooses each document and save location. No server archive or offline delivery.
+  to 2,000 characters, documents to 5 MiB. The user chooses each document and save location.
+  The phone holds one unsaved document and rejects another until the first is saved.
+  No server archive or offline delivery.
+* A receipt means the receiving app accepted the document. The user must still save it.
+  The sender waits up to 15 seconds per completed transfer for a receipt. A missing receipt
+  leaves delivery unconfirmed, including with older clients. Check with the recipient before
+  retrying. Each side can await up to 16 receipts at once.
 * Debug builds and opt-in release pilots allow experimental taps and drags in ordinary third-party apps.
   During a call the phone user must first enable the service in Accessibility settings, return
   to support and approve the named operator's request within 60 seconds. A new approval issues
@@ -91,6 +102,8 @@ Release builds default to viewing, chat and files. To build the controlled pilot
 `./gradlew -PsupportControlPilot=true :app:assembleRelease` from agent-android with the usual
 release signing and version settings. The accessibility component starts disabled. Never
 enable it by policy. For rollback, end the session and install a higher version without the flag.
+Each agent startup clears an explicit enablement left by an interrupted session, including
+after an upgrade to a non-pilot release. An explicitly disabled component stays disabled.
 The switch does not configure TURN or change device enrollment.
 
 For a mobile test, disconnect Wi-Fi and USB forwarding, use a reachable TURN service, and verify

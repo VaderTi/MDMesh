@@ -164,6 +164,9 @@ function SupportDialog({ id, number, close }: { id: number; number: string; clos
               {entry.file ? <Button onClick={() => download(entry)}>
                 <FormattedMessage id="device.support.download" defaultMessage="Save {name}" values={{ name: entry.text }} />
               </Button> : <span dir="auto">{entry.text}</span>}
+              {entry.receipt === 'received' && <small> · <FormattedMessage id="device.support.fileReceived" defaultMessage="Received on the phone" /></small>}
+              {entry.receipt === 'rejected' && <small> · <FormattedMessage id="device.support.fileRejected" defaultMessage="Declined by the phone" /></small>}
+              {entry.receipt === 'unconfirmed' && <small> · <FormattedMessage id="device.support.fileUnconfirmed" defaultMessage="Receipt unconfirmed" /></small>}
             </div>)}
           </div>
           <form onSubmit={event => {

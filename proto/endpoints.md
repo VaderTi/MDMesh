@@ -13,7 +13,7 @@ on the server.
 `POST /rest/public/agent/v1/support` requires HTTPS and the enrolled device bearer. The phone polls
 only while its support screen or session is active. The body contains `deviceId` and `action`.
 Use `poll` without `sessionId` to discover a pending invitation, then send the same `sessionId`
-on subsequent `poll`, `accept` and `stop` actions. Only `accept` sends `answer` (complete WebRTC SDP).
+on subsequent `poll`, `accept` and `stop` actions. Only `accept` sends `answer` (WebRTC SDP).
 The console posts `ice`, `start` with `offer`, then `poll` or `stop` with the returned ID to
 `/rest/private/agent/v1/devices/{deviceId}/support`. Neither peer sends trickle candidates.
 
@@ -23,10 +23,29 @@ Only the initiating operator sees the answer. Discovery and console ICE setup ma
 `iceServers` entries with `urls`, `username` and `credential`. Never log these bodies.
 The existing queued `remote.*` commands remain unsupported. No check-in fields change.
 
+With TURN configured, each peer waits up to eight seconds from setting its own local description
+for a relay candidate. An initial gathering completion with only host candidates does not end the
+wait. After this deadline, available direct candidates can be used. An offer or answer requires
+at least one [recognized ICE candidate](vectors/support-ice.json). The selected route may be direct.
+
 The browser opens an ordered WebRTC data channel called `support`. UTF-8 JSON messages use
 `type` as discriminator. Chat carries `text`. Each document is a `file` header with `name` and
 `size` in bytes, then `chunk` packets with Base64 `data` (up to 12 KiB decoded) and one `done`.
 See [file acceptance cases](vectors/support-file.json). Only one transfer per direction is active.
+
+The optional `file.id` is an opaque string of 1–64 UTF-16 code units, unique per sender in the session.
+After assembling the exact byte count at `done`, a receiver supporting receipts responds to a valid
+ID with `{"type":"fileAck","id":"1","accepted":true}`, echoing the original ID. The boolean
+`accepted` indicates acceptance into the receiving app. Saving to storage is a separate action.
+An occupied phone inbox returns `false` and preserves the earlier document. An absent or invalid
+ID requests no receipt. Peers that do not implement receipts can still exchange files.
+
+Each sender can track up to 16 outstanding receipts and starts a separate 15-second timer after
+sending each `done`. At capacity, a new send fails locally and can be retried after a slot frees up.
+Match receipts by ID, even when received
+out of order. Ignore malformed, duplicate, expired and unknown receipts. A timeout means delivery
+is unconfirmed. Clear outstanding receipts on session close.
+
 `frame` indicates advancing browser playback. A `control` request has a positive increasing
 `request`. A `decision` echoes it and carries a new `grant` or the empty string for refusal or
 revocation. A `gesture` echoes both with an increasing `sequence`, normalized `x`, `y`, `toX`,

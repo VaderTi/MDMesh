@@ -8,6 +8,7 @@ import kotlinx.serialization.json.put
 import org.json.JSONObject
 import org.webrtc.DataChannel
 import java.nio.ByteBuffer
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
 internal const val MAX_FILE = 5 * 1024 * 1024
@@ -28,7 +29,35 @@ internal fun chunkPacket(base64: String): String = buildJsonObject {
     put("data", base64)
 }.toString()
 
-internal class IncomingDocument(val name: String, size: Int) {
+private const val RECEIPT_TIMEOUT = 15_000L
+private const val ID_LIMIT = 64
+
+internal fun receiptId(id: Any?) = (id as? String)?.takeIf { it.length in 1..ID_LIMIT }
+
+internal class FileReceipt(private val report: (String, Boolean?) -> Unit) {
+    private val waiting = mutableMapOf<String, String>()
+
+    fun full() = waiting.size >= MAX_RECEIPTS
+
+    fun expect(id: String, name: String) {
+        check(!full())
+        waiting[id] = name
+    }
+
+    fun accept(id: Any?, accepted: Any?) {
+        if (id is String && accepted is Boolean) waiting.remove(id)?.let { report(it, accepted) }
+    }
+
+    fun expire(id: String) {
+        waiting.remove(id)?.let { report(it, null) }
+    }
+
+    private companion object {
+        const val MAX_RECEIPTS = 16
+    }
+}
+
+internal class IncomingDocument(val name: String, size: Int, val id: String? = null) {
     init {
         require(size in 1..MAX_FILE)
         require(name.isNotBlank() && name.length <= MAX_FILENAME && !forbiddenName.containsMatchIn(name))
@@ -59,6 +88,9 @@ internal class SupportChannel(
 ) : DataChannel.Observer {
     private val main = Handler(Looper.getMainLooper())
     private var incoming: IncomingDocument? = null
+    private val receipt = FileReceipt(listener::onReceipt)
+    private var outgoingId = ""
+    private var outgoingName = ""
     private var pending: ByteArray? = null
     private var offset = 0
     private val queued = AtomicInteger()
@@ -105,14 +137,17 @@ internal class SupportChannel(
             "chat" -> listener.onChat(message.getString("text").also { require(it.length in 1..MAX_CHAT) })
             "file" -> {
                 require(incoming == null)
-                incoming = IncomingDocument(message.getString("name"), message.getInt("size"))
+                val id = receiptId(message.opt("id"))
+                incoming = IncomingDocument(message.getString("name"), message.getInt("size"), id)
             }
             "chunk" -> checkNotNull(incoming).append(Base64.decode(message.getString("data"), Base64.NO_WRAP))
             "done" -> {
                 val file = checkNotNull(incoming)
                 incoming = null
-                listener.onFile(file.name, file.finish())
+                val accepted = listener.onFile(file.name, file.finish())
+                file.id?.let { send(JSONObject().put("type", "fileAck").put("id", it).put("accepted", accepted)) }
             }
+            "fileAck" -> receipt.accept(message.opt("id"), message.opt("accepted"))
             "stop" -> end()
             else -> control(message)
         }
@@ -129,8 +164,11 @@ internal class SupportChannel(
     fun chat(text: String) = text.length in 1..MAX_CHAT && send(JSONObject().put("type", "chat").put("text", text))
 
     fun file(name: String, bytes: ByteArray): Boolean {
-        if (pending != null || bytes.size !in 1..MAX_FILE) return false
-        val sent = send(JSONObject().put("type", "file").put("name", name).put("size", bytes.size))
+        if (pending != null || receipt.full() || bytes.size !in 1..MAX_FILE) return false
+        outgoingId = UUID.randomUUID().toString()
+        outgoingName = name
+        val header = JSONObject().put("type", "file").put("name", name).put("size", bytes.size)
+        val sent = send(header.put("id", outgoingId))
         if (sent) {
             pending = bytes
             offset = 0
@@ -151,12 +189,17 @@ internal class SupportChannel(
         }
         if (offset == bytes.size) {
             pending = null
-            send(JSONObject().put("type", "done"))
+            if (send(JSONObject().put("type", "done"))) {
+                val id = outgoingId
+                receipt.expect(id, outgoingName)
+                main.postDelayed({ receipt.expire(id) }, RECEIPT_TIMEOUT)
+            }
         }
     }
 
     fun close() {
         closed = true
+        main.removeCallbacksAndMessages(null)
         channel.unregisterObserver()
         channel.dispose()
         pending = null

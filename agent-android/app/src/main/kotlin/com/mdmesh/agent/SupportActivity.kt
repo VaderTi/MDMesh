@@ -224,8 +224,15 @@ class SupportActivity : ComponentActivity(), SupportListener {
         history.text = listOf(line, history.text).joinToString("\n").take(MAX_HISTORY)
     }
 
-    override fun onFile(name: String, data: ByteArray) {
-        if (!ended) files.receive(name, data)
+    override fun onFile(name: String, data: ByteArray) = !ended && files.receive(name, data)
+
+    override fun onReceipt(name: String, accepted: Boolean?) {
+        val label = when (accepted) {
+            true -> R.string.support_received
+            false -> R.string.support_rejected
+            null -> R.string.support_unconfirmed
+        }
+        if (!ended) addLine(getString(label, name))
     }
 
     override fun onEnded() = endSession()

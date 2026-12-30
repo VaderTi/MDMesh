@@ -23,4 +23,7 @@
     <string name="support_sent">Файл поставлен в очередь на отправку</string>
     <string name="support_file_size">Выберите непустой файл размером до 5 МиБ.</string>
     <string name="support_pending_file">Следующий файл не принят. Сохраните предыдущий и попросите отправителя повторить передачу.</string>
+    <string name="support_received">Панель получила файл %1$s</string>
+    <string name="support_rejected">Панель отклонила файл %1$s</string>
+    <string name="support_unconfirmed">Получение файла %1$s не подтверждено</string>
 </resources>

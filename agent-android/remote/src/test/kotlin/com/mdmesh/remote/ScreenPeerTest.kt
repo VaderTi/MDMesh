@@ -1,10 +1,27 @@
 package com.mdmesh.remote
 
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenPeerTest {
+    @Test fun onlyRelayIsReadyBeforeTheTurnDeadlineAndFallbackStillRequiresACandidate() {
+        val vectors = File("../../proto/vectors/support-ice.json")
+        for (row in Json.parseToJsonElement(vectors.readText()).jsonArray) {
+            val sdp = row.jsonObject.getValue("sdp").jsonPrimitive.content
+            val name = row.jsonObject.getValue("name").jsonPrimitive.content
+            assertEquals(name, row.jsonObject.getValue("relay").jsonPrimitive.boolean, hasIceCandidate(sdp, true))
+            assertEquals(name, row.jsonObject.getValue("candidate").jsonPrimitive.boolean, hasIceCandidate(sdp))
+        }
+    }
+
     @Test fun onlyAnAnswerWithACandidateCanBePublished() {
         val initial = "v=0\r\na=ice-options:trickle\r\na=end-of-candidates\r\n"
         assertFalse(hasIceCandidate(initial))

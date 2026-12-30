@@ -1,6 +1,9 @@
 [
   {"name":"данные.pdf","size":5242880,"allowed":true},
   {"name":"a","size":1,"allowed":true},
+  {"name":"ack","size":1,"allowed":true,"id":"transfer-1","ack":true},
+  {"name":"empty-id","size":1,"allowed":true,"id":"","ack":false},
+  {"name":"long-id","size":1,"allowed":true,"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ack":false},
   {"name":"../report","size":1,"allowed":false},
   {"name":"dir\\report","size":1,"allowed":false},
   {"name":"doc\u202epdf","size":1,"allowed":false},

@@ -33,7 +33,8 @@ interface SupportListener {
     fun onAnswer(sdp: String)
     fun onConnected()
     fun onChat(text: String)
-    fun onFile(name: String, data: ByteArray)
+    fun onFile(name: String, data: ByteArray): Boolean
+    fun onReceipt(name: String, accepted: Boolean?)
     fun onControl(request: Long)
     fun onEnded()
 }
@@ -224,7 +225,13 @@ class SupportService : Service() {
             changeInput(context, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
         }
 
-        fun disableInput(context: Context) = changeInput(context, PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+        fun disableInput(context: Context) {
+            val component = ComponentName(context, InputInjectionService::class.java)
+            val state = context.packageManager.getComponentEnabledSetting(component)
+            if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                changeInput(context, PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+            }
+        }
 
         private fun changeInput(context: Context, mode: Int) {
             context.packageManager.setComponentEnabledSetting(

@@ -61,6 +61,8 @@ readers disagree, a reader's test fails.
 | `vectors/telemetry-interval.json` | server `AgentCheckInConfigResyncTest`, agent `ConfigCommandTest` |
 | `vectors/apk-download-retry.json` | server `DownloadFilesServletThrottleTest`, agent `InstallManagerDownloadTest` |
 | `vectors/wake-signal.json` | server `AgentWakeHubTest`, agent `WakeSignalTest` |
+| `vectors/support-file.json` | agent `IncomingDocumentTest`, console `DeviceSupport.test.tsx` |
+| `vectors/support-ice.json` | agent `ScreenPeerTest`, console `DeviceSupport.test.tsx` |
 
 The console's `configFields.test.ts` also reads `payloads/config-apply.schema.json`. The rules behind
 `kiosk-scrim.json` are in [docs/kiosk-background-scrim.md](../docs/kiosk-background-scrim.md).

@@ -13,6 +13,7 @@ android {
     }
 
     testOptions.unitTests.all { it.inputs.file(rootProject.file("../proto/vectors/support-file.json")) }
+    testOptions.unitTests.all { it.inputs.file(rootProject.file("../proto/vectors/support-ice.json")) }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

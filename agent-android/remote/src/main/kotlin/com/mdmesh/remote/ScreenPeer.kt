@@ -23,9 +23,14 @@ import org.webrtc.VideoSink
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 
-internal fun hasIceCandidate(sdp: String): Boolean = sdp.lineSequence().any { line ->
-    line.startsWith("a=candidate:") && line.substringAfter(':').isNotBlank()
-}
+private val iceCandidate =
+    Regex("""^a=candidate:\S+(?:[ \t]+\S+){5}[ \t]+typ[ \t]+(host|srflx|prflx|relay)(?:[ \t]|$)""")
+
+internal fun hasIceCandidate(sdp: String, requireRelay: Boolean = false): Boolean =
+    sdp.lineSequence().any { line ->
+        val type = iceCandidate.find(line)?.groupValues?.last()
+        type != null && (!requireRelay || type == "relay")
+    }
 
 /** One locally approved projection. Marshal native callbacks onto main before touching session state. */
 @Suppress("TooManyFunctions") // PeerConnection.Observer requires all signalling callbacks.
@@ -45,6 +50,7 @@ internal class ScreenPeer(
     private var connection: PeerConnection? = null
     private var closed = false
     private var answered = false
+    private var waitingForRelay = false
     private class CaptureSize(val width: Int, val height: Int) {
         @Volatile var lastFrameMs = 0L
     }
@@ -84,6 +90,7 @@ internal class ScreenPeer(
     }
 
     fun open(offer: String, consent: Intent, width: Int, height: Int, ice: List<TurnServer>) {
+        waitingForRelay = ice.any { it.urls.startsWith("turn:") || it.urls.startsWith("turns:") }
         val options = PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions()
         PeerConnectionFactory.initialize(options)
         val gl = EglBase.create().also { egl = it }
@@ -124,21 +131,33 @@ internal class ScreenPeer(
         peer.createAnswer(object : Sdp() {
             override fun onCreateSuccess(description: SessionDescription) = post {
                 peer.setLocalDescription(object : Sdp() {
-                    override fun onSetSuccess() = post { publish() }
+                    override fun onSetSuccess() = post {
+                        if (waitingForRelay && !answered) main.postDelayed(relayDeadline, RELAY_WAIT_MS)
+                        publish()
+                    }
                 }, description)
             }
         }, MediaConstraints())
     }
 
-    // NetworkMonitor can report the first usable interface after the initial gathering pass.
-    // Signalling sends one answer, so collect the candidate burst before publishing it.
-    private val publishCandidates = Runnable { if (!closed) publish(settled = true) }
+    // One SDP answer, no trickle ICE. A burst of host candidates must not shorten
+    // or extend the TURN budget. NetworkMonitor may report an interface after COMPLETE.
+    private val publishCandidates = Runnable { post { publish(settled = true) } }
+    private val relayDeadline = Runnable {
+        post {
+            waitingForRelay = false
+            publish(settled = true)
+        }
+    }
 
     private fun publish(settled: Boolean = false) {
         val peer = connection ?: return
-        if (!answered && (settled || peer.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE)) {
-            val answer = peer.localDescription?.description?.takeIf(::hasIceCandidate) ?: return
+        val ready = waitingForRelay || settled || peer.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE
+        if (!answered && ready) {
+            val answer = peer.localDescription?.description?.takeIf { hasIceCandidate(it, waitingForRelay) } ?: return
             answered = true
+            main.removeCallbacks(relayDeadline)
+            main.removeCallbacks(publishCandidates)
             onAnswer(answer)
         }
     }
@@ -147,6 +166,7 @@ internal class ScreenPeer(
         if (closed) return
         closed = true
         main.removeCallbacks(publishCandidates)
+        main.removeCallbacks(relayDeadline)
         cleanup { capture?.stopCapture() }
         cleanup { track?.removeSink(frameSink) }
         cleanup { capture?.dispose() }
@@ -177,7 +197,9 @@ internal class ScreenPeer(
     override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
     override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
     override fun onIceCandidate(candidate: IceCandidate) = post {
-        if (!answered) {
+        if (waitingForRelay) {
+            publish()
+        } else if (!answered) {
             main.removeCallbacks(publishCandidates)
             main.postDelayed(publishCandidates, GATHER_SETTLE_MS)
         }
@@ -191,5 +213,6 @@ internal class ScreenPeer(
         const val FRAME_TIMEOUT_MS = 2_000L
         const val FPS = 30
         const val GATHER_SETTLE_MS = 2_000L
+        const val RELAY_WAIT_MS = 8_000L
     }
 }

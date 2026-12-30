@@ -8,12 +8,18 @@ import { supportSignal } from '../api/support';
 import { DeviceSupport } from './DeviceSupport';
 import { FILE_LIMIT, screenPoint, SupportSession, type Entry, type Phase } from './supportSession';
 
+const ice = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../proto/vectors/support-ice.json'), 'utf8')) as
+  Array<{ name: string; sdp: string; candidate: boolean; relay: boolean }>;
+const host = ice.find(row => row.name === 'host')!.sdp;
+const relay = ice.find(row => row.name === 'relay')!.sdp;
+
 class Peer {
   static latest: Peer;
   localDescription?: RTCSessionDescriptionInit;
   remoteDescription?: RTCSessionDescriptionInit;
   iceGatheringState = 'gathering';
   onicegatheringstatechange?: () => void;
+  onicecandidate?: () => void;
   data = {
     readyState: 'open', bufferedAmount: 0, send: vi.fn(), close: vi.fn(),
     onmessage: (_e: { data: string }) => {},
@@ -29,8 +35,8 @@ class Peer {
   close = vi.fn();
   receive(message: object) { this.data.onmessage({ data: JSON.stringify(message) }); }
   packets() { return this.data.send.mock.calls.map(([raw]) => JSON.parse(raw)); }
-  complete() {
-    this.localDescription!.sdp = 'complete';
+  complete(sdp = host) {
+    this.localDescription!.sdp = sdp;
     this.iceGatheringState = 'complete';
     this.onicegatheringstatechange?.();
   }
@@ -67,11 +73,16 @@ afterEach(() => {
 
 describe('operator support', () => {
   const documents = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../proto/vectors/support-file.json'), 'utf8')) as
-    Array<{ name: string; size: number; allowed: boolean }>;
-  it.each(documents)('checks shared document metadata for $name ($size bytes)', async ({ name, size, allowed }) => {
+    Array<{ name: string; size: number; allowed: boolean; id?: string; ack?: boolean }>;
+  it.each(documents)('checks shared document metadata for $name ($size bytes)', async ({ name, size, allowed, id, ack }) => {
     const { peer, session } = await setup();
-    peer.receive({ type: 'file', name, size });
+    peer.receive({ type: 'file', name, size, id });
     expect(peer.close.mock.calls.length === 0).toBe(allowed);
+    if (allowed && size === 1) {
+      peer.receive({ type: 'chunk', data: btoa('x') });
+      peer.receive({ type: 'done' });
+      expect(peer.packets()).toEqual(ack ? [{ type: 'fileAck', id, accepted: true }] : []);
+    }
     session.stop();
   });
   it('shows live video size, inbound fps and selected pair RTT and stops sampling on close', async () => {
@@ -146,7 +157,7 @@ describe('operator support', () => {
     await vi.advanceTimersByTimeAsync(2100);
     expect(api.mock.calls[0][0]).toBe('/private/agent/v1/devices/42/support');
     expect(api.mock.calls.map(([,body]) => body)).toEqual([
-      { action: 'ice' }, { action: 'start', offer: 'complete' }, { action: 'poll', sessionId: 'session' },
+      { action: 'ice' }, { action: 'start', offer: host }, { action: 'poll', sessionId: 'session' },
     ]);
     expect(peer.remoteDescription).toEqual({ type: 'answer', sdp: 'remote' });
     peer.receive({ type: 'stop' });
@@ -163,6 +174,50 @@ describe('operator support', () => {
     session.stop();
   });
 
+  it.each(ice)('respects the TURN budget for $name and never sends empty SDP', async row => {
+    const { session, peer, api, states } = await setup([{ urls: 'turns:relay.example.test' }]);
+    peer.complete(row.sdp);
+    expect(api.mock.calls.length).toBe(row.relay ? 2 : 1);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(api.mock.calls[1]?.[1]).toEqual(row.candidate ? { action: 'start', offer: row.sdp } : undefined);
+    expect(states.includes('failed')).toBe(!row.candidate);
+    session.stop();
+  });
+
+  it('includes a late relay after the initial gathering pass and posts only once', async () => {
+    const { session, peer, api } = await setup([{ urls: ['turn:relay.example.test'] }]);
+    peer.complete();
+    await vi.advanceTimersByTimeAsync(7900);
+    expect(api).toHaveBeenCalledOnce();
+    peer.localDescription!.sdp = relay;
+    peer.onicecandidate?.();
+    expect(api.mock.calls[1][1]).toEqual({ action: 'start', offer: relay });
+    peer.complete();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(api).toHaveBeenCalledTimes(2);
+    session.stop();
+  });
+
+  it('does not extend the deadline on host candidates while gathering is still in progress', async () => {
+    const { session, peer, api } = await setup([{ urls: 'turn:relay.example.test' }]);
+    await vi.advanceTimersByTimeAsync(7999);
+    peer.localDescription!.sdp = host;
+    peer.onicecandidate?.();
+    expect(api).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(api.mock.calls[1][1]).toEqual({ action: 'start', offer: host });
+    session.stop();
+  });
+
+  it('cancels the TURN deadline when closing before an invitation', async () => {
+    const { session, peer, api } = await setup([{ urls: 'turn:relay.example.test' }]);
+    peer.complete();
+    session.stop();
+    peer.complete(relay);
+    await vi.advanceTimersByTimeAsync(16000);
+    expect(api).toHaveBeenCalledOnce();
+  });
+
   it('lets the browser finish a session-bound stop on navigation', async () => {
     const fetch = stubApi(() => ({ state: 'ended' }));
     await supportSignal(42, { action: 'stop', sessionId: 'session' });
@@ -177,7 +232,7 @@ describe('operator support', () => {
     window.dispatchEvent(new Event('pagehide'));
     await vi.advanceTimersByTimeAsync(5000);
     expect(api.mock.calls.map(([,body]) => body)).toEqual([
-      { action: 'ice' }, { action: 'start', offer: 'complete' }, { action: 'stop', sessionId: 'session' },
+      { action: 'ice' }, { action: 'start', offer: host }, { action: 'stop', sessionId: 'session' },
     ]);
   });
 
@@ -270,7 +325,7 @@ describe('operator support', () => {
     session.stop();
     await vi.advanceTimersByTimeAsync(5000);
     expect(api.mock.calls.map(([,body]) => body)).toEqual([
-      { action: 'ice' }, { action: 'start', offer: 'complete' }, { action: 'stop', sessionId: 'session' },
+      { action: 'ice' }, { action: 'start', offer: host }, { action: 'stop', sessionId: 'session' },
     ]);
   });
 
@@ -303,6 +358,40 @@ describe('operator support', () => {
     session.stop();
   });
 
+  it('matches reordered file receipts, ignores duplicates and expires legacy transfers', async () => {
+    const { session, peer, video, entries } = await setup();
+    peer.complete();
+    video.currentTime = 1;
+    await vi.advanceTimersByTimeAsync(1000);
+    for (const name of ['first', 'second', 'legacy'])
+      expect(await session.sendFile(new File(['ok'], name), vi.fn())).toBe(true);
+    const [a, b, c] = peer.packets().filter(packet => packet.type === 'file');
+    const ack = (id: string, accepted: unknown) => peer.receive({ type: 'fileAck', id, accepted });
+    ack('unknown', true);
+    ack(a.id, 'true');
+    ack(b.id, false);
+    ack(b.id, true);
+    ack(a.id, true);
+    expect(entries.map(e => [e.text, e.receipt])).toEqual([['second', 'rejected'], ['first', 'received']]);
+    for (let i = 0; i < 15; i++) {
+      video.currentTime++;
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    ack(c.id, true);
+    expect(entries.map(e => e.receipt)).toEqual(['rejected', 'received', 'unconfirmed']);
+    session.stop();
+  });
+
+  it('acknowledges only complete identified documents even before live video', async () => {
+    const { session, peer } = await setup();
+    peer.receive({ type: 'file', name: 'ok', size: 2, id: 'rx' });
+    peer.receive({ type: 'chunk', data: btoa('ok') });
+    expect(peer.packets()).toEqual([]);
+    peer.receive({ type: 'done' });
+    expect(peer.packets()).toEqual([{ type: 'fileAck', id: 'rx', accepted: true }]);
+    session.stop();
+  });
+
   it('bounds chat and files and only exposes a file after exact assembly', async () => {
     const { session, peer, video, entries } = await setup();
     peer.complete();
@@ -322,7 +411,7 @@ describe('operator support', () => {
     expect(await session.sendFile(file, onProgress)).toBe(true);
     expect(onProgress).toHaveBeenCalledWith(2);
     expect(peer.packets().slice(-3)).toEqual([
-      { type: 'file', name: 'test.txt', size: 2 }, { type: 'chunk', data: btoa('ok') }, { type: 'done' },
+      { type: 'file', name: 'test.txt', size: 2, id: expect.any(String) }, { type: 'chunk', data: btoa('ok') }, { type: 'done' },
     ]);
     peer.receive({ type: 'file', name: 'big.bin', size: FILE_LIMIT + 1 });
     expect(peer.close).toHaveBeenCalledOnce();

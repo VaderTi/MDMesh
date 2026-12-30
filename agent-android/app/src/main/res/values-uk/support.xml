@@ -23,4 +23,7 @@
     <string name="support_sent">Файл додано до черги на надсилання</string>
     <string name="support_file_size">Виберіть непорожній файл розміром до 5 МіБ.</string>
     <string name="support_pending_file">Наступний файл не прийнято. Збережіть попередній і попросіть відправника повторити передачу.</string>
+    <string name="support_received">Панель отримала файл %1$s</string>
+    <string name="support_rejected">Панель відхилила файл %1$s</string>
+    <string name="support_unconfirmed">Отримання файлу %1$s не підтверджено</string>
 </resources>

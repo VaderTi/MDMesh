@@ -1272,7 +1272,7 @@
     "defaultMessage": "Bluetooth"
   },
   "device.protection.bluetoothHint": {
-    "defaultMessage": "After the adapter turns on or the last device disconnects. Requires Nearby devices permission. The agent resumes a saved timer after checking connections. Without a saved timer it waits for a Bluetooth event."
+    "defaultMessage": "After the adapter turns on or the last device disconnects. Requires Nearby devices permission. The agent checks connections before resuming a saved timer and again before switching Bluetooth off. Without a saved timer it waits for a Bluetooth event."
   },
   "device.protection.change": {
     "defaultMessage": "Choose a change"
@@ -1290,7 +1290,7 @@
     "defaultMessage": "Timer inactive"
   },
   "device.protection.intro": {
-    "defaultMessage": "Agent policies only. GrapheneOS timers and port restrictions remain in force. Timers include sleep and time while the agent is stopped. Actions can run late. A phone reboot starts a new countdown after first unlock."
+    "defaultMessage": "Agent policies only. GrapheneOS timers and port restrictions remain in force. Timers include sleep. Wi-Fi, Bluetooth and NFC timers can resume after an agent restart on the same boot. Actions can run late. A phone reboot starts a new countdown after first unlock."
   },
   "device.protection.last": {
     "defaultMessage": "Last agent report"
@@ -1317,7 +1317,7 @@
     "defaultMessage": "Auto reboot"
   },
   "device.protection.rebootHint": {
-    "defaultMessage": "After continuous observed lock following the first unlock. A reboot interrupts work and may require a PIN."
+    "defaultMessage": "After continuous observed lock following the first unlock. Restarting the agent restarts the full lock countdown. A reboot interrupts work and may require a PIN."
   },
   "device.protection.release": {
     "defaultMessage": "Stop managing"
@@ -1463,6 +1463,15 @@
   },
   "device.support.fileError": {
     "defaultMessage": "Unable to send this file. Check its size and the connection."
+  },
+  "device.support.fileReceived": {
+    "defaultMessage": "Received on the phone"
+  },
+  "device.support.fileRejected": {
+    "defaultMessage": "Declined by the phone"
+  },
+  "device.support.fileUnconfirmed": {
+    "defaultMessage": "Receipt unconfirmed"
   },
   "device.support.fps": {
     "defaultMessage": "{fps} fps"

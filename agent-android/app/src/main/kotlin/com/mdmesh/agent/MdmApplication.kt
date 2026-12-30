@@ -49,7 +49,9 @@ class MdmApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        if (BuildConfig.DEBUG) com.mdmesh.remote.SupportService.disableInput(this)
+        // A killed pilot session can leave a persistent component override across upgrades.
+        runCatching { com.mdmesh.remote.SupportService.disableInput(this) }
+            .onFailure { Log.w("MdmApplication", "Could not reset support input", it) }
         // Also runs when an older secondary installation first starts after upgrading.
         scope.launch(Dispatchers.IO) { UserAppAccess(this@MdmApplication).prepare() }
         if (!(getSystemService(USER_SERVICE) as android.os.UserManager).isSystemUser) return

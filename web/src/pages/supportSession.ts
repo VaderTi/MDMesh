@@ -1,5 +1,8 @@
 import { supportSignal } from '../api/support';
 
+const RELAY_WAIT_MS = 8000;
+const ICE_CANDIDATE = /^a=candidate:\S+(?:[ \t]+\S+){5}[ \t]+typ[ \t]+(host|srflx|prflx|relay)(?:[ \t]|$)/;
+
 export const FILE_LIMIT = 5 * 1024 * 1024;
 const CHUNK = 12 * 1024;
 const BUFFER_LIMIT = 64 * 1024;
@@ -7,7 +10,7 @@ const BUFFER_LIMIT = 64 * 1024;
 const FILE_WATERMARK = BUFFER_LIMIT - 20 * 1024;
 export type Point = { x: number; y: number };
 export type Phase = 'connecting' | 'waiting' | 'stalled' | 'view' | 'requested' | 'control' | 'declined' | 'ended' | 'failed';
-export type Entry = { fromPhone: boolean; text: string; file?: Blob };
+export type Entry = { fromPhone: boolean; text: string; file?: Blob; receipt?: 'received' | 'rejected' | 'unconfirmed' };
 type Route = 'direct' | 'operatorRelay' | 'phoneRelay' | 'bothRelay';
 export type LiveStats = { width: number; height: number; fps?: number; rttMs?: number; route?: Route };
 
@@ -36,7 +39,7 @@ function validDocument(name: string, size: number) {
 class IncomingFile {
   private chunks: Uint8Array<ArrayBuffer>[] = [];
   private received = 0;
-  constructor(readonly name: string, private size: number) {
+  constructor(readonly name: string, private size: number, readonly id?: string) {
     if (!validDocument(name, size)) throw new Error();
   }
 
@@ -63,6 +66,7 @@ export class SupportSession {
   private pollTimer?: number;
   private tickTimer?: number;
   private deadline?: number;
+  private relayTimer?: number;
   private controlTimeout?: number;
   private lastFrame = 0;
   private lastPresented = 0;
@@ -71,6 +75,8 @@ export class SupportSession {
   private sequence = 0;
   private mode: 'view' | 'requested' | 'control' | 'declined' = 'view';
   private incoming?: IncomingFile;
+  private receipts = new Map<string, { name: string; timer: number }>();
+  private fileSequence = 0;
   private sending = false;
   private readingStats = false;
 
@@ -106,16 +112,36 @@ export class SupportSession {
       if (iceServers?.length) this.peer.setConfiguration({ iceServers });
       await this.peer.setLocalDescription(await this.peer.createOffer());
       if (this.closed) return;
+      // Signalling carries a single offer. Give late TURN allocations a fixed
+      // budget, even if an initial gathering pass completed with only hosts.
+      if (iceServers?.some(server => [server.urls].flat().some(url => /^turns?:/.test(url)))) {
+        window.clearTimeout(this.deadline);
+        this.relayTimer = window.setTimeout(() => this.offerWhenReady(true), RELAY_WAIT_MS);
+      }
       this.peer.onicegatheringstatechange = () => this.offerWhenReady();
+      this.peer.onicecandidate = () => this.offerWhenReady();
       this.offerWhenReady();
     } catch (error) { this.stop('failed', error); }
   }
 
-  private offerWhenReady() {
-    if (this.closed || this.peer.iceGatheringState !== 'complete' || !this.peer.onicegatheringstatechange) return;
-    this.peer.onicegatheringstatechange = null;
+  private offerWhenReady(fallback = false) {
+    if (this.closed || !this.peer.onicegatheringstatechange) return;
+    const turn = this.relayTimer !== undefined;
+    if (!turn && this.peer.iceGatheringState !== 'complete') return;
     const offer = this.peer.localDescription?.sdp;
-    if (!offer) return this.stop('failed');
+    const ready = offer?.split(/\r?\n/).some(line => {
+      const type = ICE_CANDIDATE.exec(line)?.[1];
+      return type && (!turn || fallback || type === 'relay');
+    });
+    if (!offer || !ready) {
+      if (fallback) this.stop('failed');
+      return;
+    }
+    this.peer.onicegatheringstatechange = null;
+    this.peer.onicecandidate = null;
+    window.clearTimeout(this.relayTimer);
+    window.clearTimeout(this.deadline);
+    this.deadline = window.setTimeout(() => this.stop('failed'), 10000);
     void this.signal({ action: 'start', offer });
   }
 
@@ -224,10 +250,11 @@ export class SupportSession {
   }
 
   async sendFile(file: File, progress: (sent: number) => void) {
-    if (this.sending || !validDocument(file.name, file.size) || !this.live) return false;
+    if (this.receipts.size >= 16 || this.sending || !validDocument(file.name, file.size) || !this.live) return false;
     this.sending = true;
     try {
-      if (!this.send({ type: 'file', name: file.name, size: file.size })) return false;
+      const id = String(++this.fileSequence);
+      if (!this.send({ type: 'file', name: file.name, size: file.size, id })) return false;
       for (let offset = 0; offset < file.size; offset += CHUNK) {
         const bytes = new Uint8Array(await file.slice(offset, offset + CHUNK).arrayBuffer());
         while (this.live && this.channel.bufferedAmount > FILE_WATERMARK) {
@@ -237,10 +264,19 @@ export class SupportSession {
         progress(offset + bytes.length);
       }
       if (!this.send({ type: 'done' })) throw new Error();
-      this.append({ text: file.name, fromPhone: false });
+      const timer = window.setTimeout(() => this.finishReceipt(id, 'unconfirmed'), 15000);
+      this.receipts.set(id, { name: file.name, timer });
       return true;
     } catch { this.stop('failed'); return false; }
     finally { this.sending = false; }
+  }
+
+  private finishReceipt(id: string, receipt: NonNullable<Entry['receipt']>) {
+    const pending = this.receipts.get(id);
+    if (!pending) return;
+    this.receipts.delete(id);
+    window.clearTimeout(pending.timer);
+    this.append({ text: pending.name, fromPhone: false, receipt });
   }
 
   private receive(raw: unknown) {
@@ -262,7 +298,8 @@ export class SupportSession {
         return;
       case 'file':
         if (this.incoming) throw new Error();
-        this.incoming = new IncomingFile(msg.name, msg.size);
+        this.incoming = new IncomingFile(msg.name, msg.size,
+          typeof msg.id === 'string' && msg.id.length <= 64 ? msg.id : undefined);
         return;
       case 'chunk':
         if (!this.incoming) throw new Error();
@@ -270,7 +307,13 @@ export class SupportSession {
       case 'done':
         if (!this.incoming) throw new Error();
         this.append(this.incoming.finish());
+        if (this.incoming.id && this.channel.readyState === 'open')
+          this.channel.send(JSON.stringify({ type: 'fileAck', id: this.incoming.id, accepted: true }));
         this.incoming = undefined;
+        return;
+      case 'fileAck':
+        if (typeof msg.id === 'string' && typeof msg.accepted === 'boolean')
+          this.finishReceipt(msg.id, msg.accepted ? 'received' : 'rejected');
     }
   }
 
@@ -285,12 +328,17 @@ export class SupportSession {
     if (this.closed) return;
     this.closed = true;
     window.removeEventListener('pagehide', this.stopOnLeave);
+    window.clearTimeout(this.relayTimer);
+    this.peer.onicegatheringstatechange = null;
+    this.peer.onicecandidate = null;
     window.clearTimeout(this.deadline);
     window.clearTimeout(this.pollTimer);
     window.clearTimeout(this.controlTimeout);
     window.clearInterval(this.tickTimer);
     this.grant = '';
     this.incoming = undefined;
+    this.receipts.forEach(item => window.clearTimeout(item.timer));
+    this.receipts.clear();
     this.cancelInvitation();
     if (this.channel.readyState === 'open') {
       try { this.channel.send(JSON.stringify({ type: 'stop' })); } catch { /* Already closing. */ }

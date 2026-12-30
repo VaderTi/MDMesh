@@ -1,0 +1,8 @@
+[
+  {"name":"empty", "sdp":"v=0\r\na=candidate:  \r\na=end-of-candidates\r\n", "candidate":false, "relay":false},
+  {"name":"unrelated", "sdp":"a=other:candidate:1 1 UDP 123 192.0.2.1 5000 typ relay", "candidate":false, "relay":false},
+  {"name":"host", "sdp":"v=0\r\na=candidate:1 1 UDP 123 example.local 5000 typ host generation 0\r\n", "candidate":true, "relay":false},
+  {"name":"srflx", "sdp":"v=0\na=candidate:2 1 UDP 123 192.0.2.2 5000 typ srflx raddr 0.0.0.0 rport 0", "candidate":true, "relay":false},
+  {"name":"relay", "sdp":"a=candidate:1 1 udp 123 192.0.2.1 5000 typ host\r\na=candidate:2 1 udp 100 192.0.2.2 49170 typ relay raddr 0.0.0.0 rport 0\r\n", "candidate":true, "relay":true},
+  {"name":"relayOnly", "sdp":"v=0\na=candidate:3 1 udp 123 2001:db8::1 49001 typ relay", "candidate":true, "relay":true}
+]

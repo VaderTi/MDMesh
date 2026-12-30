@@ -32,6 +32,8 @@ async function answerOffer(offer) {
         send({ type: 'decision', request: msg.request, grant: '' });
       }
       if (['file', 'chunk', 'done'].includes(msg.type)) send(msg);
+      if (msg.type === 'file') state.fileId = msg.id;
+      if (msg.type === 'done') send({ type: 'fileAck', id: state.fileId, accepted: true });
     };
     channel.onclose = () => {
       state.ended = true;
@@ -102,6 +104,9 @@ try {
   const payload = Buffer.alloc(25000, 67);
   await page.locator('input[type=file]').setInputFiles({ name: 'sample.bin', mimeType: 'application/octet-stream', buffer: payload });
   await button('Save sample.bin').waitFor();
+  await page.getByText(/Received on the phone/).waitFor();
+  await page.waitForFunction(() => window.testPhone.packets.some(m =>
+    m.type === 'fileAck' && m.id === window.testPhone.fileId && m.accepted === true));
   const received = await page.evaluate(() => window.testPhone.packets.filter(m => m.type === 'chunk').map(m => m.data));
   assert.deepEqual(Buffer.concat(received.map(b64 => Buffer.from(b64, 'base64'))), payload);
   assert.equal(await page.evaluate(() => window.testPhone.packets.some(m => m.type === 'gesture')), false);

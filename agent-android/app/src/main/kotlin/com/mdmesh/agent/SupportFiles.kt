@@ -63,16 +63,18 @@ internal class SupportFiles(
         runCatching(block).onFailure { notifyUser(R.string.support_failure) }
     }
 
-    fun receive(name: String, data: ByteArray) {
-        if (closed || data.size !in 1..SUPPORT_MAX_BYTES) return
-        if (incoming != null) {
+    fun receive(name: String, data: ByteArray): Boolean {
+        if (closed || data.size !in 1..SUPPORT_MAX_BYTES) return false
+        val available = incoming == null
+        if (available) {
+            incoming = data
+            filename = safeSupportName(name)
+            save.text = host.getString(R.string.support_save, filename)
+            save.isVisible = true
+        } else {
             notifyUser(R.string.support_pending_file)
-            return
         }
-        incoming = data
-        filename = safeSupportName(name)
-        save.text = host.getString(R.string.support_save, filename)
-        save.isVisible = true
+        return available
     }
 
     fun close() {

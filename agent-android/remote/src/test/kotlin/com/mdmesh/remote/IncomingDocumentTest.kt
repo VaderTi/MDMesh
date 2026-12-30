@@ -15,6 +15,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IncomingDocumentTest {
+    @Test fun onlyMatchingBooleanReceiptCompletesOnce() {
+        val events = mutableListOf<Pair<String, Boolean?>>()
+        val receipt = FileReceipt { name, accepted -> events.add(name to accepted) }
+        receipt.expect("1", "first")
+        receipt.accept("2", true)
+        receipt.accept("1", "true")
+        assertTrue(events.isEmpty())
+        receipt.accept("1", false)
+        receipt.accept("1", true)
+        receipt.expect("2", "legacy")
+        receipt.expect("3", "last")
+        receipt.accept("3", true)
+        receipt.expire("2")
+        receipt.accept("2", true)
+        receipt.expire("3")
+        assertEquals(listOf("first" to false, "last" to true, "legacy" to null), events)
+    }
+
     @Test fun maximumFileFitsWireLimitEvenForSlashHeavyBase64() {
         val bytes = ByteArray(MAX_FILE) { 0xff.toByte() }
         val file = IncomingDocument("проверка.bin", bytes.size)
@@ -35,6 +53,9 @@ class IncomingDocumentTest {
             val name = row.jsonObject.getValue("name").jsonPrimitive.content
             val size = row.jsonObject.getValue("size").jsonPrimitive.int
             val allowed = row.jsonObject.getValue("allowed").jsonPrimitive.boolean
+            val id = row.jsonObject["id"]?.jsonPrimitive?.content
+            val ack = row.jsonObject["ack"]?.jsonPrimitive?.boolean ?: false
+            assertEquals(name, ack, receiptId(id) != null)
             assertEquals(name, allowed, runCatching { IncomingDocument(name, size) }.isSuccess)
         }
     }

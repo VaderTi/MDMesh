@@ -7,6 +7,13 @@ import java.io.File
 
 /** Source guards for the status screen and the kiosk launcher. */
 class ScreenSourceTest {
+    @Test fun `cold start resets pilot input before the user check in every build`() {
+        val startup = File(main, "MdmApplication.kt").readText().substringAfter("override fun onCreate()")
+            .substringBefore(".isSystemUser")
+        assertTrue(startup.contains("SupportService.disableInput(this)"))
+        assertTrue(!startup.contains("BuildConfig.DEBUG"))
+    }
+
 
     @Test fun `release retains both native WebRTC entry points`() {
         val app = generateSequence(main) { it.parentFile }.first { it.name == "app" }
