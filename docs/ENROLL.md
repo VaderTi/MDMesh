@@ -2,7 +2,7 @@
 
 <sub>[← README](../README.md) · [What is MDMesh](WHAT_IS_MDMESH.md) · [Install](INSTALL.md) · [How phones reach it](HOSTING.md) · [First sign-in](FIRST_SIGN_IN.md) · **Enroll a device**</sub>
 
-You enroll a device by scanning a QR code during its setup. You need an Android device (Android 9 or later) that you
+You enroll a device by scanning a QR code during its setup. You need an Android device (Android 15 or later) that you
 can factory-reset, and the console open at the address your phones will use.
 
 > [!WARNING]

@@ -18,8 +18,10 @@ contains four cooperating planes plus shared protocol and docs.
 │   ├── app/src/main/kotlin/com/mdmesh/agent/vpn/           # WireGuard VPN, protected storage and management check-in
 │   ├── app/src/debug/kotlin/com/mdmesh/agent/              # Debug-only Hilt access for collector profiling
 │   ├── app/src/androidTest/kotlin/com/mdmesh/agent/TelemetryProfileTest.kt  # On-device telemetry benchmark
+│   ├── projection-probe/                             # Optional debug APK for local codec and projection-dialog checks
+│   ├── remote/src/test/                              # Local control consent, expiration and replay tests
 │   ├── core/src/test/kotlin/com/mdmesh/core/sync/QueueStorageLoadTest.kt    # Queue storage load and recovery checks
-│   └── (remote-control transport lives in :remote)    # PLANE 4 — Remote control (planned: WebRTC + coturn, signaling over WebSocket)
+│   └── remote/                                        # PLANE 4 — User-approved WebRTC support, optional TURN
 ├── proto/                                             # Shared protocol: capability matrix + command model (source of truth)
 ├── supervisor/                                        # Updater + recovery page (Node): polls releases, verifies, applies/rolls back
 ├── install/                                           # Native installer/uninstaller, shared shell libs (lib/), seed SQL, email templates,
@@ -30,6 +32,9 @@ contains four cooperating planes plus shared protocol and docs.
 │                                                      #   towncrier (pyproject.toml, uv.lock) renders them into CHANGELOG.md
 ├── scripts/                                           # Dev + CI helpers: Agent v1 e2e, dev seed, edge check, supervisor smoke, release manifest check, shots/, readme/;
 │                                                      #   and, for operators, pg-upgrade-18.sh (a Docker install's one-time PostgreSQL 14 → 18 move)
+│   ├── prepare-turn.py                                # Stage coturn, nftables and MDMesh settings for a dedicated relay
+│   └── shots/support-loopback.mjs                     # Playwright: built console against a simulated phone using a canvas and local WebRTC
+├── tests/turn/                                        # TURN staging and Compose configuration tests
 ├── tests/native/                                      # T2 rig: native install/upgrade in throwaway systemd containers
 ├── tests/installer-answers/                           # T0: install/options.json against the installers (dry runs only)
 ├── tests/lib/                                         # Helpers the suites share: command stubs, Ubuntu mirrors, at-once.sh (runs suites at the same time)
@@ -50,7 +55,7 @@ the Android VPN package. See [Managed WireGuard](docs/WIREGUARD.md) for the oper
 | 1. Control plane | `server/` + `common/ jwt/ notification/ plugins/` | JDK 17, Jersey/JAX-RS, Guice, MyBatis, PostgreSQL, Liquibase | Forked from upstream + extended; REST-only (legacy AngularJS UI removed) |
 | 2. Admin frontend | `web/` | React 19, Vite, TypeScript | New, from scratch — the console |
 | 3. Device agent | `agent-android/` | Kotlin, coroutines, Hilt, WorkManager, kotlinx.serialization | New, with parts ported from the upstream agent (see [NOTICE](NOTICE)) |
-| 4. Remote control | `agent-android/remote/` + server signaling | MediaProjection + AccessibilityService, WebRTC, coturn | Stubbed |
+| 4. Remote control | `agent-android/remote/` + server signaling | MediaProjection, WebRTC, optional coturn | Debug and opt-in release pilot for gestures |
 
 ## <a id="two-load-bearing-architecture-patterns"></a>Architecture patterns
 

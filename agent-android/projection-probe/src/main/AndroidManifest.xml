@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:icon="@android:drawable/ic_menu_info_details" android:label="MDMesh • Projection test"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".ProbeActivity" android:exported="true"
+            android:permission="android.permission.DUMP" android:excludeFromRecents="true" />
+    </application>
+</manifest>

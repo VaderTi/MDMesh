@@ -68,5 +68,5 @@ version; one cut from `main` would take the open row with it, and the next featu
 | 1.33 | next | Optional `vpn.wireguard` capability, `vpn.wg.*` commands, `telemetry.wireGuard` snapshots and authenticated `POST /vpn-checkin` for connectivity verification during activation. |
 | 1.34 | next | Optional `wantedUp` in WireGuard status items reports the device's saved activation intent. Older agents omit it and older servers ignore it. |
 | 1.35 | next | Optional `telemetry.performance` reports numeric check-in timings and rolling counters. See [the shared vector](vectors/agent-performance.json). |
-| 1.36 | next | Optional device.telemetryInterval, lightweight reports, fullSync wake, negotiated WebSocket delivery and download retry. See [lightweight exchanges](endpoints.md#lightweight-exchanges). |
+| 1.36 | next | Optional device.telemetryInterval, lightweight reports, fullSync wake, negotiated WebSocket delivery and download retry. See [lightweight exchanges](endpoints.md#lightweight-exchanges). Optional [support invitations](endpoints.md#support-invitations). |
 | 1.37 | next | Optional device.exploitProtection command and capability for local timers and USB data control. |

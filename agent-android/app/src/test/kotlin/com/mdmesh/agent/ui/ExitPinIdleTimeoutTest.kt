@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
  * accessibility settings (API 29+), never sooner.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 30, 35], application = Application::class)
+@Config(sdk = [35], application = Application::class)
 class ExitPinIdleTimeoutTest {
 
     private fun open(): android.app.Dialog {
@@ -37,8 +37,7 @@ class ExitPinIdleTimeoutTest {
         assertFalse(dialog.isShowing)
     }
 
-    @Test @Config(sdk = [30, 35])
-    fun `a longer accessibility timeout is honoured`() {
+    @Test fun `a longer accessibility timeout is honoured`() {
         val a11y = DialogHost.activity().getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
         shadowOf(a11y).setInteractiveUiTimeout(120_000)
         val dialog = open()

@@ -33,14 +33,14 @@ kotlinxCoroutines = "1.11.0"
 junit = "4.13.2"
 androidxJunit = "1.3.0"
 androidxTestRunner = "1.7.0"
-# Robolectric: dialog behaviour on the real framework code, API 24-35, on the JVM (no screenshots).
-# API 24-27 cases retain regression coverage for pure framework compatibility paths; app installs require API 28+.
+# Robolectric: the app tests run on API 35. Library tests also exercise older platform paths.
 robolectric = "4.18.1"
 androidxTestCore = "1.7.0"
 # Google's Accessibility Test Framework: the ATF checks on every screen, under Robolectric (test only)
 accessibilityTestFramework = "4.1.1"
 
 [libraries]
+webrtc-android = { module = "io.github.webrtc-sdk:android", version = "150.7871.10" }
 wireguard-tunnel = { module = "com.wireguard.android:tunnel", version = "1.0.20260102" }
 zxing-embedded = { module = "com.journeyapps:zxing-android-embedded", version = "4.3.0" }
 material = { module = "com.google.android.material:material", version = "1.14.0" }

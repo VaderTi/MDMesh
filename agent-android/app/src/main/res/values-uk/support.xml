@@ -1,0 +1,26 @@
+<resources>
+    <string name="support_title">Віддалена підтримка</string>
+    <string name="support_waiting">Очікування запрошення від адміністратора…</string>
+    <string name="support_invite">%1$s запитує показ екрана. Закрийте особисті застосунки й приховайте сповіщення. Керування потребує окремого дозволу.</string>
+    <string name="support_share">Показати екран</string>
+    <string name="support_connecting">Підключення…</string>
+    <string name="support_active">Екран бачить %1$s. Відкрийте потрібний застосунок. Для чату та запитів керування поверніться сюди.</string>
+    <string name="support_ended">Сеанс завершено</string>
+    <string name="support_stop">Зупинити й закрити</string>
+    <string name="support_settings">Налаштувати керування в спеціальних можливостях</string>
+    <string name="support_request">Дозволити %1$s дотики й гортання на термін до 15 хвилин? Довіряйте керування лише перевіреному оператору. Відкрийте потрібний застосунок. У разі зміни вікна керування може вимкнутися.</string>
+    <string name="support_allow">Дозволити керування</string>
+    <string name="support_deny">Відхилити</string>
+    <string name="support_revoke">Відкликати керування</string>
+    <string name="support_message">Повідомлення</string>
+    <string name="support_send">Надіслати повідомлення</string>
+    <string name="support_mine">Ви · %1$s</string>
+    <string name="support_theirs">Оператор · %1$s</string>
+    <string name="support_file">Надіслати файл (до 5 МіБ)</string>
+    <string name="support_save">Зберегти отриманий файл · %1$s</string>
+    <string name="support_failure">Не вдалося виконати дію</string>
+    <string name="support_saved">Файл збережено</string>
+    <string name="support_sent">Файл додано до черги на надсилання</string>
+    <string name="support_file_size">Виберіть непорожній файл розміром до 5 МіБ.</string>
+    <string name="support_pending_file">Наступний файл не прийнято. Збережіть попередній і попросіть відправника повторити передачу.</string>
+</resources>

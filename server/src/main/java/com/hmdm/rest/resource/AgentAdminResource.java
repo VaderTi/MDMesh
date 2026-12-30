@@ -37,6 +37,7 @@ import com.hmdm.rest.json.Response;
 import com.hmdm.rest.json.agent.CommandHistoryView;
 import com.hmdm.rest.json.agent.ConfigStatusView;
 import com.hmdm.rest.resource.support.AdminCommandPolicy;
+import com.hmdm.rest.resource.support.SupportSessions;
 import com.hmdm.rest.resource.support.InstallHashes;
 import com.hmdm.rest.resource.support.KioskCommandImages;
 import com.hmdm.rest.json.agent.DesiredConfig;
@@ -109,6 +110,9 @@ public class AgentAdminResource {
     @Inject private DeviceLocationPolicyDAO locationPolicyDAO;
     @Inject private ApplicationDAO applicationDAO;
     @Inject private com.hmdm.rest.resource.support.AgentDiagnosticsStore diagnosticsStore;
+    @Inject private SupportSessions supportSessions;
+    @Inject private com.hmdm.rest.resource.support.WireGuardTransport supportTransport;
+    @javax.ws.rs.core.Context private javax.servlet.ServletContext servletContext;
 
     /**
      * <p>A constructor required by Swagger.</p>
@@ -167,6 +171,26 @@ public class AgentAdminResource {
     }
 
     // =================================================================================================================
+    @POST
+    @Path("/devices/{deviceId}/support")
+    @com.hmdm.rest.filter.AgentBodyLimit
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response support(@PathParam("deviceId") int deviceId, SupportSessions.Request request,
+                            @javax.ws.rs.core.Context javax.servlet.http.HttpServletRequest httpRequest) {
+        SecurityContext context = SecurityContext.get();
+        if (context == null || !canEditDevices("remote support") || Actor.current().getAs() != null)
+            return Response.ERROR(SupportSessions.FORBIDDEN);
+        com.hmdm.persistence.domain.User user = context.getCurrentUser().orElse(null);
+        Device device = unsecureDAO.getDeviceById(deviceId);
+        if (user == null || user.getId() == null || !deviceDAO.isAccessibleToUser(device, user))
+            return Response.ERROR(SupportSessions.FORBIDDEN);
+        if (AdminCommandPolicy.refusalFor(device) != null) return Response.ERROR(AdminCommandPolicy.WIPED);
+        if (!supportTransport.secure(httpRequest, servletContext)) return Response.ERROR(SupportSessions.HTTPS);
+        return supportSessions.operator(device, commandDAO.getDeviceSecretHash(device.getNumber()),
+                user, request, System.currentTimeMillis());
+    }
+
     @POST
     @Path("/devices/{deviceId}/diagnostics/approve")
     @Consumes(MediaType.APPLICATION_JSON)

@@ -3,7 +3,6 @@ package com.mdmesh.agent.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.text.LineBreaker
-import android.os.Build
 import android.text.Layout
 import android.widget.TextView
 
@@ -186,12 +185,7 @@ class LabelView(context: Context, private val maxLabelLines: Int) : TextView(con
     init {
         maxLines = maxLabelLines
         hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            breakStrategy = LineBreaker.BREAK_STRATEGY_SIMPLE
-        } else {
-            @Suppress("WrongConstant")
-            breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
-        }
+        breakStrategy = LineBreaker.BREAK_STRATEGY_SIMPLE
     }
 
     private data class Key(

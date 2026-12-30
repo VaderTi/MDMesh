@@ -8,25 +8,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import java.io.File
-
-/**
- * Shared label and direction vectors with the Unicode data of Android 9, 11 and 15.
- * The spec's conditions on top of UAX #29 make the cuts the same on all of them.
- */
-@RunWith(RobolectricTestRunner::class)
-abstract class LabelLineVectorsTest {
-
-    @Test fun everyLabelLineVector() = checkLabelLineVectors()
-
-    @Test fun everyDirectionVector() = checkDirectionVectors()
-
-    @Test fun everyIconLetterVector() = checkIconLetterVectors()
-}
 
 /** Every `iconLetter` vector against [iconLetter] with the platform's own grapheme data. */
 fun checkIconLetterVectors() {
@@ -77,14 +59,3 @@ fun checkLabelLineVectors() {
         }
     }
 }
-
-/** Android 9: API 28 grapheme data. */
-@Config(sdk = [28])
-class LabelLineVectors28Test : LabelLineVectorsTest()
-
-/** Android 11: Unicode 13. */
-@Config(sdk = [30])
-class LabelLineVectors30Test : LabelLineVectorsTest()
-
-// Android 15 (Unicode 15) runs the same check in KioskLabelLayoutPortraitTest: an SDK 35 class of its own here fails
-// to start under Robolectric 4.14 (FileSystemAlreadyExistsException copying the native runtime's fonts).

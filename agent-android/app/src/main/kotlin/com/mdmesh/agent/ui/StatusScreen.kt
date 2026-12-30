@@ -49,7 +49,6 @@ class StatusScreen(
         // own colour before Android 15.
         val background = color(R.color.mdm_app)
         activity.window.setBackgroundDrawable(background.toDrawable())
-        activity.colorSystemBars(background)
         SystemBars.fit(activity, activity.findViewById(R.id.status_scroll), background)
         // On a tablet or in landscape the column stops at a readable width, centred.
         val column = activity.findViewById<View>(R.id.status_column)

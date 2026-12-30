@@ -485,6 +485,18 @@ public class AgentDeviceAccessTest {
         SecurityContext.release();
     }
 
+    @Test public void remoteSupportRejectsOutOfScopeReadOnlyAndWipedDevices() {
+        String forbidden = "error.agent.support.forbidden";
+        assertEquals(forbidden, resource.support(HIDDEN_ID, null, null).getMessage());
+        assertEquals(forbidden, resource.support(9999, null, null).getMessage());
+        devices.get(VISIBLE).setWipedAt(1L);
+        assertEquals("error.agent.command.wiped", resource.support(VISIBLE_ID, null, null).getMessage());
+        login(Fakes.user(9, CUSTOMER, "devices"));
+        assertEquals(forbidden, resource.support(VISIBLE_ID, null, null).getMessage());
+        login(Fakes.user(9, CUSTOMER + 1, "edit_devices"));
+        assertEquals(forbidden, resource.support(VISIBLE_ID, null, null).getMessage());
+    }
+
     private Map<String, Supplier<Response>> perDeviceRoutes(String number) {
         deviceCapabilities = "{\"device\":[\"androidUsers\"]}";
         androidState = new DeviceState();

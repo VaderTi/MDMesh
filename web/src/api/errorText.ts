@@ -6,6 +6,21 @@ import { SOURCE_LOCALE, type Catalog } from '../i18n/locales';
 import { REFUSED, UNREACHABLE, UNREADABLE } from './client';
 
 const common = defineMessages({
+  'error.agent.support.busy': {
+    id: 'api.error.supportBusy', defaultMessage: 'A session is already pending or support is at capacity. Try again shortly.',
+  },
+  'error.agent.support.invalid': {
+    id: 'api.error.supportInvalid', defaultMessage: 'The support request was invalid. Start a new session.',
+  },
+  'error.agent.support.unavailable': {
+    id: 'api.error.supportUnavailable', defaultMessage: 'Remote support is unavailable. Check device enrollment and the server’s relay settings.',
+  },
+  'error.agent.support.httpsRequired': {
+    id: 'api.error.supportHttps', defaultMessage: 'Remote support requires HTTPS. Open the console over a secure connection.',
+  },
+  'error.agent.support.forbidden': {
+    id: 'api.error.supportForbidden', defaultMessage: 'Your account cannot start support for this device.',
+  },
   'error.internal.server': {
     id: 'api.error.internalServer',
     defaultMessage: 'The server couldn’t do this. Try again. If it keeps failing, the server log has the cause.',

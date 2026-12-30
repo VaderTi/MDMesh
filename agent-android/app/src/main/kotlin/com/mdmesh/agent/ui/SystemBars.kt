@@ -2,18 +2,12 @@ package com.mdmesh.agent.ui
 
 import android.app.Activity
 import android.graphics.Color
-import android.os.Build
 import android.view.View
 import androidx.annotation.ColorInt
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
-/**
- * Keeps a screen clear of the status bar, navigation bar and display cutout. The agent targets API 35, so on
- * Android 15+ every activity is drawn edge to edge, under transparent system bars; earlier versions lay the content
- * out between opaque bars and pass no bar insets down, so the same code is a no-op there.
- */
+/** Keeps edge-to-edge content clear of system bars and the display cutout. */
 object SystemBars {
 
     /**
@@ -39,14 +33,7 @@ object SystemBars {
             insets
         }
         ViewCompat.requestApplyInsets(root)
-        // Before 15 the bars are opaque and coloured by the theme; their icon colour follows that, not [background].
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            val light = isLight(background)
-            WindowCompat.getInsetsController(activity.window, root).apply {
-                isAppearanceLightStatusBars = light
-                isAppearanceLightNavigationBars = light
-            }
-        }
+        activity.updateSystemBarIcons(background)
     }
 
     /** Whether dark bar icons read better on [background] than light ones. */

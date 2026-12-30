@@ -27,7 +27,7 @@ class AgentLocalizationTest {
     }
 
     @Test
-    @Config(sdk = [28, 35])
+    @Config(sdk = [35])
     fun diagnosticsUseTheDeviceLanguageAndFormatArguments() {
         val english = resources("en")
         for (language in listOf("ru", "uk")) {
@@ -43,7 +43,7 @@ class AgentLocalizationTest {
     }
 
     @Test
-    @Config(sdk = [28, 35])
+    @Config(sdk = [35])
     fun diagnosticsUseTheCorrectTimeUnit() {
         val endings = mapOf(
             "en" to listOf("second", "seconds", "seconds"),

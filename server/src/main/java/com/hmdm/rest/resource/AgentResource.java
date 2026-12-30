@@ -5,6 +5,7 @@
 package com.hmdm.rest.resource;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.hmdm.rest.resource.support.SupportSessions;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmdm.persistence.AgentCommandDAO;
@@ -201,6 +202,7 @@ public class AgentResource {
     private com.hmdm.rest.resource.support.KioskLockoutAlert kioskLockoutAlert;
     private AgentEnrollmentDAO enrollments;
     @Inject private com.hmdm.rest.resource.support.AgentDiagnosticsStore diagnosticsStore;
+    @Inject private SupportSessions supportSessions;
     @Inject private com.hmdm.persistence.UserDAO userDAO;
     @Inject private com.hmdm.persistence.DeviceDAO deviceDAO;
     @Inject private WireGuardService wireGuard;
@@ -236,6 +238,25 @@ public class AgentResource {
     }
 
     // =================================================================================================================
+    @POST
+    @Path("/support")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response support(@HeaderParam("Authorization") String authorization, SupportSessions.Request request,
+                            @javax.ws.rs.core.Context javax.servlet.http.HttpServletRequest httpRequest) {
+        String number = request == null ? null : request.deviceId;
+        String binding = number == null ? null : commandDAO.getDeviceSecretHash(number);
+        if (!authenticatedBinding(authorization, binding)) return Response.ERROR("error.agent.unauthorized");
+        Device device = unsecureDAO.getDeviceByNumber(number);
+        if (device == null) return Response.ERROR("error.agent.unauthorized");
+        if (com.hmdm.rest.resource.support.AdminCommandPolicy.refusalFor(device) != null)
+            return Response.ERROR(com.hmdm.rest.resource.support.AdminCommandPolicy.WIPED);
+        if (!wireGuardTransport.secure(httpRequest, servletContext)) return Response.ERROR(SupportSessions.HTTPS);
+        Integer id = supportSessions.operatorId(device, binding, System.currentTimeMillis());
+        boolean allowed = id != null && authorizedOperator(id, device, "edit_devices") != null;
+        return supportSessions.agent(device, binding, request, id, allowed, System.currentTimeMillis());
+    }
+
     @POST
     @Path("/diagnostics/start")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -283,11 +304,15 @@ public class AgentResource {
 
     private com.hmdm.persistence.domain.User diagnosticsApprover(String requestId, Device device) {
         Integer id = diagnosticsStore.approver(requestId, System.currentTimeMillis());
+        return authorizedOperator(id, device, "agent_diagnostics");
+    }
+
+    private com.hmdm.persistence.domain.User authorizedOperator(Integer id, Device device, String permission) {
         if (id == null) return null;
         com.hmdm.persistence.domain.User user = userDAO.findForAuthorizationRecheck(id);
         if (user == null || user.getUserRole() == null || (!user.getUserRole().isSuperAdmin()
                 && (user.getUserRole().getPermissions() == null || user.getUserRole().getPermissions().stream()
-                .noneMatch(p -> "agent_diagnostics".equals(p.getName()))))) return null;
+                .noneMatch(p -> permission.equals(p.getName()))))) return null;
         if (com.hmdm.rest.resource.support.AdminCommandPolicy.refusalFor(device) != null) return null;
         return deviceDAO.isAccessibleToUser(device, user) ? user : null;
     }

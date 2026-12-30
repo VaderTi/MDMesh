@@ -258,7 +258,7 @@ never publishes the database and server ports.
 Behind your own proxy, the hop from it to MDMesh's edge is plain HTTP unless `MDMESH_ORIGIN_TLS=1`
 ([Put MDMesh behind your own proxy](PROXY.md#put-mdmesh-behind-your-own-proxy)).
 
-This fork's agent requires Android 9 or later and an `https://` server address.
+This fork's agent requires Android 15 or later and an `https://` server address.
 
 ### First sign-in
 

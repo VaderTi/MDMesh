@@ -15,7 +15,7 @@ up by scanning a QR code, and from then on you control its settings, apps and ki
 MDMesh fits kiosks, scanners, field devices and other Android devices that:
 
 - belong to your organization;
-- run Android 9 or later;
+- run Android 15 or later;
 - can be factory-reset, because that is how a device enrolls.
 
 MDMesh is open source under Apache-2.0, with no paid edition. You need a Linux server and an address your devices can

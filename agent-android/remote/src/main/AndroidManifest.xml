@@ -7,18 +7,20 @@
     accessibility surface at all.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <application>
+        <service android:name=".SupportService" android:exported="false"
+            android:foregroundServiceType="mediaProjection" android:stopWithTask="true" />
 
         <!--
             Input-injection service for remote-control "control" tier. Disabled by
-            default (android:enabled="false") and only enabled at runtime once a
-            remote-control session of mode=control is authorised.
+            default. Only the local support screen exposes the settings opt-in.
         -->
         <service
             android:name="com.mdmesh.remote.InputInjectionService"
             android:enabled="false"
-            android:exported="false"
+            android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

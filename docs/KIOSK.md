@@ -11,9 +11,8 @@ the configuration gets the same kiosk.
 - The device must be enrolled as **Device Owner** (the QR enrollment does this: see
   [enrolling devices](ENROLL.md)). Without Device Owner the device reports kiosk
   as not supported.
-- Any Android version MDMesh supports (7.0 or later) can run a kiosk. The [Buttons and system
-  screens](KIOSK_SETTINGS.md#buttons-and-system-screens) settings are applied on Android 9 and later only, except
-  **Lock volume buttons (kiosk)**, which works on every version.
+- The current agent requires Android 15 or later. All supported versions can apply the
+  [Buttons and system screens](KIOSK_SETTINGS.md#buttons-and-system-screens) settings.
 - Some settings need a newer agent. The console names the version next to each one. Roll out a new agent from
   **Settings → Agent rollout** ([Update the agent](UPDATE_AGENT.md#agent-compatibility)).
 

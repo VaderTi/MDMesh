@@ -3,10 +3,8 @@ package com.mdmesh.agent.provisioning
 import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
-import androidx.annotation.RequiresApi
 import com.mdmesh.agent.admin.AdminReceiver
 import com.mdmesh.core.config.ServerConfigStore
 
@@ -25,13 +23,12 @@ import com.mdmesh.core.config.ServerConfigStore
  * here — the earliest possible point — as a belt-and-braces for
  * [AdminPolicyComplianceActivity].
  */
-@RequiresApi(Build.VERSION_CODES.Q)
 class GetProvisioningModeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val extras = adminExtras()
+        val extras = intent.adminExtras()
         ServerConfigStore(applicationContext)
             .save(extras?.getString(AdminReceiver.EXTRA_SERVER_URL))
 
@@ -47,8 +44,7 @@ class GetProvisioningModeActivity : Activity() {
         setResult(RESULT_OK, result)
         finish()
     }
-
-    @Suppress("DEPRECATION") // typed getParcelableExtra is API 33+; we support minSdk 28
-    private fun adminExtras(): PersistableBundle? =
-        intent.getParcelableExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE)
 }
+
+internal fun Intent.adminExtras(): PersistableBundle? =
+    getParcelableExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE, PersistableBundle::class.java)

@@ -13,7 +13,7 @@ stay stored, and only devices that still run the legacy launcher read them, on a
 configurations that no MDMesh agent device or enrollment code uses
 ([the v0.5.1 notes](UPGRADING_OLDER.md#v051)).
 
-Before resetting a device, check that it runs Android 9 or later. For GrapheneOS, follow the
+Before resetting a device, check that it runs Android 15 or later. For GrapheneOS, follow the
 [manual enrollment steps](../agent-android/README.md#grapheneos-manual-enrollment-without-qr).
 To move a device to the MDMesh agent, factory reset it. Then enroll it with the QR code on the **Enroll** page
 ([Enroll your first device](ENROLL.md)).

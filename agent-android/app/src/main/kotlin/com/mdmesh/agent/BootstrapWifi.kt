@@ -12,7 +12,6 @@ import android.net.NetworkCapabilities
 import android.net.wifi.SupplicantState
 import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
-import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -109,7 +108,6 @@ private object WifiConnection {
     private const val WIFI_ENABLE_POLL_MILLIS = 250L
     private const val CONNECTION_TIMEOUT_MILLIS = 25_000L
     private const val CONNECTION_POLL_MILLIS = 500L
-    private const val ANDROID_S = 31
     private const val RAW_PSK_LENGTH = 64
     private const val UNKNOWN_SSID = "<unknown ssid>"
 
@@ -218,13 +216,9 @@ private object WifiConnection {
             hiddenSSID = network.hidden
             allowedKeyManagement.set(WifiConfiguration.KeyMgmt.WPA_PSK)
         }
-        val created = if (Build.VERSION.SDK_INT >= ANDROID_S) {
-            val result = wifi.addNetworkPrivileged(config)
-            if (result.statusCode == WifiManager.AddNetworkResult.STATUS_SUCCESS) result.networkId else -1
-        } else {
-            wifi.addNetwork(config)
-        }
-        return created.takeIf { it >= 0 }?.also(onCreated)
+        val result = wifi.addNetworkPrivileged(config)
+        if (result.statusCode != WifiManager.AddNetworkResult.STATUS_SUCCESS) return null
+        return result.networkId.takeIf { it >= 0 }?.also(onCreated)
     }
 
     private suspend fun awaitConnection(

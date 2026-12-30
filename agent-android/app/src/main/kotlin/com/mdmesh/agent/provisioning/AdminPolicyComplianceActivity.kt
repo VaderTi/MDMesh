@@ -3,10 +3,8 @@ package com.mdmesh.agent.provisioning
 import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.Context
-import android.os.Build
 import android.os.Bundle
 import android.util.Log
-import android.os.PersistableBundle
 import android.os.UserManager
 import com.mdmesh.agent.MdmApplication
 import com.mdmesh.agent.admin.AdminReceiver
@@ -90,10 +88,6 @@ class AdminPolicyComplianceActivity : Activity() {
     private fun hideEnrollmentApps(ctx: Context) {
         val packages = EnrollmentHiddenApps.parse(extrasString(EnrollmentHiddenApps.EXTRA), ctx.packageName)
         if (packages.isEmpty()) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            Log.w(TAG, "${EnrollmentHiddenApps.EXTRA} ignored: below Android 12")
-            return
-        }
         val app = application as MdmApplication
         // Never in enrollment's way: whatever goes wrong here hides nothing, and setup goes on.
         runCatching {
@@ -122,28 +116,18 @@ class AdminPolicyComplianceActivity : Activity() {
                 add(android.Manifest.permission.READ_PHONE_STATE)
                 add(android.Manifest.permission.READ_PHONE_NUMBERS)
                 addAll(LocationPermissions.forThisDevice())
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                    add(android.Manifest.permission.POST_NOTIFICATIONS)
-                }
+                add(android.Manifest.permission.POST_NOTIFICATIONS)
             }.forEach { perm ->
                 bestEffort {
                     handle.writes.grantState(ctx.packageName, perm, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
                 }
             }
             // Enable location services (DO) so Wi-Fi SSID telemetry is readable on Android 10+.
-            bestEffort {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                    dpm.setLocationEnabled(handle.admin, true)
-                }
-            }
+            bestEffort { dpm.setLocationEnabled(handle.admin, true) }
         }
     }
 
-    @Suppress("DEPRECATION") // typed getParcelableExtra is API 33+; we support minSdk 28
-    private fun extrasString(key: String): String? =
-        intent.getParcelableExtra<PersistableBundle>(
-            DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE,
-        )?.getString(key)
+    private fun extrasString(key: String): String? = intent.adminExtras()?.getString(key)
 
     private companion object {
         const val TAG = "AdminPolicyCompliance"

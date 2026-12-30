@@ -55,7 +55,7 @@ class SemanticsTest {
     }
 
     @Test
-    @Config(sdk = [28, 35])
+    @Config(sdk = [35])
     fun `the diagnostics long press includes the top inset without moving the wordmark`() {
         val root = s.status(null, s.statusState()).window.decorView
         val target = root.findViewById<View>(R.id.status_wordmark)
@@ -80,7 +80,7 @@ class SemanticsTest {
     }
 
     @Test
-    @Config(sdk = [28, 35])
+    @Config(sdk = [35])
     fun `only the copied button announces feedback`() {
         val state = s.statusState(configured = true, copied = StatusCopy.Target.DEVICE_ID)
         val root = s.status(s.kiosk, state).window.decorView

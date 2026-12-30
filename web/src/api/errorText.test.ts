@@ -44,6 +44,12 @@ describe('asSentence', () => {
 describe('apiErrorText', () => {
   afterEach(() => setErrorTextLocale('en'));
 
+  it.each(['invalid', 'forbidden', 'busy', 'httpsRequired', 'unavailable'])('explains support refusal %s', key => {
+    const message = apiErrorText(refused(`error.agent.support.${key}`));
+    expect(message).not.toBe(apiErrorText(refused('error.unknown')));
+    expect(message).not.toContain('error.agent');
+  });
+
   it('says what the common server keys mean, in words', () => {
     expect(apiErrorText(refused('error.internal.server'))).toBe(
       'The server couldn’t do this. Try again. If it keeps failing, the server log has the cause.',

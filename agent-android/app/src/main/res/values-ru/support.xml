@@ -1,0 +1,26 @@
+<resources>
+    <string name="support_title">Удалённая поддержка</string>
+    <string name="support_waiting">Ожидание приглашения от администратора…</string>
+    <string name="support_invite">%1$s запрашивает показ экрана. Закройте личные приложения и скройте уведомления. Управление потребует отдельного разрешения.</string>
+    <string name="support_share">Показать экран</string>
+    <string name="support_connecting">Подключение…</string>
+    <string name="support_active">Экран видит %1$s. Откройте нужное приложение. Для чата и запросов управления вернитесь сюда.</string>
+    <string name="support_ended">Сеанс завершён</string>
+    <string name="support_stop">Остановить и закрыть</string>
+    <string name="support_settings">Настроить управление в спецвозможностях</string>
+    <string name="support_request">Разрешить %1$s касания и прокрутку на срок до 15 минут? Доверяйте управление только проверенному оператору. Откройте нужное приложение. При смене окна управление может отключиться.</string>
+    <string name="support_allow">Разрешить управление</string>
+    <string name="support_deny">Отклонить</string>
+    <string name="support_revoke">Отозвать управление</string>
+    <string name="support_message">Сообщение</string>
+    <string name="support_send">Отправить сообщение</string>
+    <string name="support_mine">Вы · %1$s</string>
+    <string name="support_theirs">Оператор · %1$s</string>
+    <string name="support_file">Отправить файл (до 5 МиБ)</string>
+    <string name="support_save">Сохранить полученный файл · %1$s</string>
+    <string name="support_failure">Не удалось выполнить действие</string>
+    <string name="support_saved">Файл сохранён</string>
+    <string name="support_sent">Файл поставлен в очередь на отправку</string>
+    <string name="support_file_size">Выберите непустой файл размером до 5 МиБ.</string>
+    <string name="support_pending_file">Следующий файл не принят. Сохраните предыдущий и попросите отправителя повторить передачу.</string>
+</resources>

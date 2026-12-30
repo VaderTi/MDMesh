@@ -10,6 +10,23 @@ For the release you update to, read the page at [its tag](https://github.com/MDM
 
 ## Version notes
 
+### Android 15 required for the new agent
+
+Check Android versions before [rolling out the agent](UPDATE_AGENT.md) or resetting a device for enrollment.
+The new APK requires Android 15 (API 35) or later. Upgrade older devices to Android 15 or later before
+installing it. Until then, keep their existing agents installed and avoid promoting the rollout to the whole
+fleet. Updating the server alone leaves installed agents in place.
+
+### Optional remote support pilot
+
+Update the server and console together, then pilot the matching agent over HTTPS. Keep both sides
+of a session on the same server instance. Direct connections require a working route between peers.
+For relayed calls, set both `MDM_SUPPORT_TURN_URL` and `MDM_SUPPORT_TURN_SECRET` on the server
+as described in [Remote support](../agent-android/remote/README.md). Leave both unset for direct ICE.
+Screen sharing requires local approval. Release builds exclude gesture control by default.
+For a dedicated pilot, add `-PsupportControlPilot=true` to the release build. Users must enable
+the accessibility service locally and approve each control session separately.
+
 ### Optional telemetry interval and socket delivery
 
 Deploy the server and console together first. The automatic migrations add optional intervals to

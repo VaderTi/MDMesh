@@ -37,14 +37,16 @@ internal class SocketExchange(private val stalled: (WebSocket) -> Unit) {
         progress: Boolean,
     ): ResponseEnvelope<AgentCheckInResponse>? {
         val reply = CompletableDeferred<ResponseEnvelope<AgentCheckInResponse>?>()
-        synchronized(this) {
-            if (!eligible(socket, request, progress)) return null
+        val sent = synchronized(this) {
+            if (!eligible(socket, request, progress)) return@synchronized false
             val frame = ProtocolJson.json.encodeToString(Pull(++sequence, request, progress))
-            if (frame.toByteArray().size > MAX_REQUEST_BYTES) return null
+            if (frame.toByteArray().size > MAX_REQUEST_BYTES) return@synchronized false
             if (!progress) delivered = null
             waiting = reply
             if (!socket.send(frame)) reply.complete(null)
+            true
         }
+        if (!sent) return null
         var response: ResponseEnvelope<AgentCheckInResponse>? = null
         try {
             val timeout = if (progress) PROGRESS_TIMEOUT_MS else EXCHANGE_TIMEOUT_MS
@@ -65,11 +67,12 @@ internal class SocketExchange(private val stalled: (WebSocket) -> Unit) {
         if (waiting !== reply) return false // disconnected or superseded
         waiting = null
         // A slow progress report cannot claim commands. Keep the original batch for its final results.
-        if (progress) return false
-        delivered = response?.data
-        deliverySequence = sequence
-        if (response == null) active = null
-        return response == null
+        if (!progress) {
+            delivered = response?.data
+            deliverySequence = sequence
+            if (response == null) active = null
+        }
+        return !progress && response == null
     }
 
     private fun eligible(socket: WebSocket, request: AgentCheckInRequest, progress: Boolean): Boolean {
@@ -85,7 +88,8 @@ internal class SocketExchange(private val stalled: (WebSocket) -> Unit) {
             if (socket.request().url.isHttps) active = socket
         } else if (text.startsWith("""{"sync":""")) {
             val result = runCatching { ProtocolJson.json.decodeFromString<Reply>(text) }.getOrNull()
-            if (active === socket && result != null && result.sync == sequence && waiting?.isCompleted == false) {
+            val pending = active === socket && waiting?.isCompleted == false
+            if (pending && result != null && result.sync == sequence) {
                 waiting?.complete(result.response)
             }
         } else {

@@ -7,13 +7,11 @@
     starts.
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:importantForAutofill="noExcludeDescendants"
     android:importantForContentCapture="noExcludeDescendants"
     android:orientation="vertical"
-    tools:targetApi="r"
     android:paddingTop="@dimen/mdm_dialog_title_gap">
 
     <FrameLayout

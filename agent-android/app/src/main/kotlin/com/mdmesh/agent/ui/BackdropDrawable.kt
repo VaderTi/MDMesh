@@ -84,7 +84,6 @@ internal fun Activity.paintKioskBackground(
     placement: Placement,
 ): Boolean {
     val palette = screen.palette
-    colorSystemBars(palette.background)
     // An image decoded over another colour is still drawn (no flash of the plain colour on a recolour); the plates
     // treat it conservatively until its new decode ([TextPlates.update]).
     val usable = info?.takeIf { screen != KioskScreen.Idle }

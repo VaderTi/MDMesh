@@ -186,8 +186,8 @@ internal class ApkDownloader(
         } catch (e: ProtocolException) {
             // OkHttp reports a premature EOF on a fixed-length response as a protocol error.
             // Keep handshake, redirect and malformed header failures outside the retry path.
-            if (body.contentLength() <= dest.length()) throw e
-            throw EOFException("incomplete APK response").apply { initCause(e) }
+            throw if (body.contentLength() <= dest.length()) e
+            else EOFException("incomplete APK response").apply { initCause(e) }
         }
     }
 

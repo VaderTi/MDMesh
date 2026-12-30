@@ -22,7 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35], application = Application::class)
+@Config(sdk = [35], application = Application::class)
 class DiagnosticsPanelTest {
     @Test fun `performance is transient and available only after approval`() = withPanel { activity, panel ->
         val card = activity.findViewById<View>(R.id.diagnostics_performance_card)

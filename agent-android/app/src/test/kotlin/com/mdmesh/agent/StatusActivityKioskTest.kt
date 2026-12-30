@@ -19,7 +19,7 @@ import org.robolectric.util.ReflectionHelpers
 
 /** The status screen never stays open inside a kiosk. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class StatusActivityKioskTest {
     private val app: Application get() = ApplicationProvider.getApplicationContext()
 

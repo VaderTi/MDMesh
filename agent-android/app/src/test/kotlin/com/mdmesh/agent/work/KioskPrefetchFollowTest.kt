@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
  * prefetch of the old one, which would otherwise retry an unreachable image for up to 6 h at a time.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class KioskPrefetchFollowTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val image = KioskBackgroundImageDto("https://127.0.0.1:1/kiosk.png", "a".repeat(64))

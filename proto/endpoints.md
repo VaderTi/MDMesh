@@ -8,6 +8,31 @@ The server stores/forwards ordinary command types and payloads and gates them on
 tokens (below). Managed workflows such as WireGuard also validate their commands and reports
 on the server.
 
+## Support invitations
+
+`POST /rest/public/agent/v1/support` requires HTTPS and the enrolled device bearer. The phone polls
+only while its support screen or session is active. The body contains `deviceId` and `action`.
+Use `poll` without `sessionId` to discover a pending invitation, then send the same `sessionId`
+on subsequent `poll`, `accept` and `stop` actions. Only `accept` sends `answer` (complete WebRTC SDP).
+The console posts `ice`, `start` with `offer`, then `poll` or `stop` with the returned ID to
+`/rest/private/agent/v1/devices/{deviceId}/support`. Neither peer sends trickle candidates.
+
+The envelope data contains `state` (idle, pending, active or ended). Live invitations include
+`sessionId`, `operator` and `expiresAt` in epoch milliseconds. Only the phone sees the offer.
+Only the initiating operator sees the answer. Discovery and console ICE setup may return
+`iceServers` entries with `urls`, `username` and `credential`. Never log these bodies.
+The existing queued `remote.*` commands remain unsupported. No check-in fields change.
+
+The browser opens an ordered WebRTC data channel called `support`. UTF-8 JSON messages use
+`type` as discriminator. Chat carries `text`. Each document is a `file` header with `name` and
+`size` in bytes, then `chunk` packets with Base64 `data` (up to 12 KiB decoded) and one `done`.
+See [file acceptance cases](vectors/support-file.json). Only one transfer per direction is active.
+`frame` indicates advancing browser playback. A `control` request has a positive increasing
+`request`. A `decision` echoes it and carries a new `grant` or the empty string for refusal or
+revocation. A `gesture` echoes both with an increasing `sequence`, normalized `x`, `y`, `toX`,
+`toY` and a `duration` of 50–800 ms. The agent checks local approval and video freshness.
+`stop` ends the call. Discard grants and queued input on disconnect.
+
 ## Capability tokens (the gating key space)
 
 Both sides flatten a `CapabilityMatrix.capabilities` object into a flat `Set<String>` of tokens:

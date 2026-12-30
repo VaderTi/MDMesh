@@ -12,6 +12,8 @@ import com.hmdm.persistence.ApplicationDAO;
 import com.hmdm.persistence.ConfigurationDAO;
 import com.hmdm.persistence.ConfigurationFileDAO;
 import com.hmdm.persistence.CustomerDAO;
+import com.hmdm.persistence.DeviceDAO;
+import com.hmdm.persistence.DeviceLocationPolicyDAO;
 import com.hmdm.persistence.IconDAO;
 import com.hmdm.persistence.UnsecureDAO;
 import com.hmdm.persistence.UploadedFileDAO;
@@ -22,6 +24,10 @@ import com.hmdm.rest.resource.support.ConfigReconciler;
 import com.hmdm.rest.resource.support.ExtensionPoints;
 import com.hmdm.rest.resource.support.InstallHashes;
 import com.hmdm.rest.resource.support.KioskLockoutAlert;
+import com.hmdm.rest.resource.support.KioskCommandImages;
+import com.hmdm.rest.resource.support.SupportSessions;
+import com.hmdm.rest.resource.support.WireGuardService;
+import com.hmdm.rest.resource.support.WireGuardTransport;
 import com.hmdm.rest.resource.support.RolloutRequeuer;
 import com.hmdm.rest.resource.support.KioskBackgroundImageAssets;
 import com.hmdm.service.MailchimpService;
@@ -57,7 +63,11 @@ public class ResourceInjectionTest {
     private static Injector lastInjector;
 
     private static Object build(Class<?> resource) {
-        ApplicationHandler app = new ApplicationHandler(new ResourceConfig(resource).register(MultiPartFeature.class));
+        return buildLocator(resource).getService(resource);
+    }
+
+    private static ServiceLocator buildLocator(Class<?>... resources) {
+        ApplicationHandler app = new ApplicationHandler(new ResourceConfig(resources).register(MultiPartFeature.class));
         ServiceLocator locator = app.getServiceLocator();
         Injector injector = Guice.createInjector(new AbstractModule() {
             @Override
@@ -90,23 +100,33 @@ public class ResourceInjectionTest {
                 bind(InstallHashes.class).toInstance(new InstallHashes(null, null));
                 bind(KioskLockoutAlert.class).toInstance(new KioskLockoutAlert(null, null, "https://mdm.example"));
                 bind(AgentEnrollmentDAO.class).toInstance(ENROLLMENTS);
+                bind(DeviceDAO.class).toInstance(new DeviceDAO(null, null, Guice.createInjector(), null, 3));
+                bind(WireGuardService.class).toInstance(new WireGuardService(null, null, null, null, null));
+                bind(WireGuardTransport.class).toInstance(new WireGuardTransport("", false));
+                bind(DeviceLocationPolicyDAO.class).toInstance(new DeviceLocationPolicyDAO(null));
+                bind(KioskCommandImages.class).toInstance(new KioskCommandImages(null, null));
+                bindConstant().annotatedWith(Names.named("device.allowed.address")).to("");
             }
         });
         // As HMDMApplication does on container startup.
         GuiceBridge.getGuiceBridge().initializeGuiceBridge(locator);
         locator.getService(GuiceIntoHK2Bridge.class).bridgeGuiceInjector(injector);
         lastInjector = injector;
-        // The instance Jersey serves requests with: the @Singleton resource its ApplicationHandler bound, built on
-        // first use (after startup, as in production).
-        Object instance = locator.getService(resource);
-        if (instance == null) throw new AssertionError(resource.getSimpleName() + " is not bound by Jersey");
-        return instance;
+        return locator;
     }
 
     private static Object field(Object o, String name) throws Exception {
         Field f = o.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f.get(o);
+    }
+
+    @Test
+    public void supportSharesOneStoreAcrossAgentAndOperator() throws Exception {
+        ServiceLocator locator = buildLocator(AgentResource.class, AgentAdminResource.class);
+        SupportSessions expected = lastInjector.getInstance(SupportSessions.class);
+        assertSame(expected, field(locator.getService(AgentResource.class), "supportSessions"));
+        assertSame(expected, field(locator.getService(AgentAdminResource.class), "supportSessions"));
     }
 
     @Test

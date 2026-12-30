@@ -105,6 +105,14 @@
                 android:text="@string/diagnostics_request" />
         </LinearLayout>
 
+        <Button
+            android:id="@+id/open_support"
+            style="@style/Widget.MdmAgent.Button"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/mdm_space_16"
+            android:text="@string/support_title" />
+
         <LinearLayout
             android:id="@+id/diagnostics_results"
             android:layout_width="match_parent"

@@ -3,7 +3,6 @@ package com.mdmesh.agent.provisioning
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
 import android.util.Log
 import com.mdmesh.agent.admin.AdminReceiver
 import com.mdmesh.core.apps.EssentialPackages
@@ -68,9 +67,8 @@ class EnrollmentHideDevice(private val ctx: Context, private val quiet: SetupQui
             )
         }
 
-        /** At process start: a hide sequence a process death cut short goes on (Android 12+ only ever starts one). */
+        /** Resume a hide sequence interrupted by process death. */
         fun resume(ctx: Context, quiet: SetupQuiet, scope: CoroutineScope) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
             EnrollmentHiddenApps.resume(EnrollmentHideDevice(ctx, quiet), progress(ctx), scope)
         }
     }

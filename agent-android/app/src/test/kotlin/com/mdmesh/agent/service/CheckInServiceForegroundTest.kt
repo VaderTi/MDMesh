@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 
 /** When Android refuses the foreground, the service stops itself and isn't restarted; the agent's process goes on. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class CheckInServiceForegroundTest {
     private val intent = Intent(ApplicationProvider.getApplicationContext(), CheckInService::class.java)
     private val service = Robolectric.buildService(CheckInService::class.java, intent).create().get()

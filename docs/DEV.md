@@ -127,7 +127,7 @@ adb install app/build/outputs/apk/debug/app-debug.apk && adb shell dpm set-devic
 The full ADB enrollment steps are in "ADB Device-Owner dev enrollment loop" in `agent-android/README.md`. Without a
 QR code, the agent uses the `MDM_BASE_URL` baked into its build type (`agent-android/app/build.gradle.kts`).
 
-A real device running this fork's agent needs Android 9 or later and a server it can reach over HTTPS
+A real device running this fork's agent needs Android 15 or later and a server it can reach over HTTPS
 (see [Install MDMesh](INSTALL.md)). The loopback dev stack is enough for the scripted loop below.
 
 ## End-to-end agent loop (Agent v1)

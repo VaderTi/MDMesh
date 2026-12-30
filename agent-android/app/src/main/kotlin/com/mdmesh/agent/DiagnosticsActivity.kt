@@ -1,6 +1,8 @@
 package com.mdmesh.agent
 
+import android.content.Intent
 import android.os.Bundle
+import android.widget.Button
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
@@ -41,6 +43,9 @@ class DiagnosticsActivity : ComponentActivity() {
     private fun bindViews() {
         setContentView(R.layout.activity_diagnostics)
         panel = DiagnosticsPanel(this, presenter, ::requestApproval)
+        findViewById<Button>(R.id.open_support).setOnClickListener {
+            startActivity(Intent(this, SupportActivity::class.java))
+        }
     }
 
     override fun onPause() {

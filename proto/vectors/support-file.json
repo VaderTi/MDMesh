@@ -1,0 +1,9 @@
+[
+  {"name":"данные.pdf","size":5242880,"allowed":true},
+  {"name":"a","size":1,"allowed":true},
+  {"name":"../report","size":1,"allowed":false},
+  {"name":"dir\\report","size":1,"allowed":false},
+  {"name":"doc\u202epdf","size":1,"allowed":false},
+  {"name":"file","size":0,"allowed":false},
+  {"name":"file","size":5242881,"allowed":false}
+]

@@ -9,8 +9,10 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        minSdk = 28
+        minSdk = 35
     }
+
+    testOptions.unitTests.all { it.inputs.file(rootProject.file("../proto/vectors/support-file.json")) }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -21,6 +23,7 @@ android {
 
 dependencies {
     api(project(":proto"))
+    implementation(libs.webrtc.android)
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
 

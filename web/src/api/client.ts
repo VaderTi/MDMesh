@@ -75,6 +75,7 @@ export const UPLOAD_TIMEOUT_MS = 30 * 60_000;
 
 interface RequestOptions {
   method?: string;
+  keepalive?: boolean;
   body?: unknown;
   /** Optional cancellation, forwarded to fetch. A cancelled request rejects with the signal's reason, not an ApiError. */
   signal?: AbortSignal;
@@ -99,6 +100,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     },
   };
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? REQUEST_TIMEOUT_MS);
+  if (opts.keepalive) init.keepalive = true;
   const joined = opts.signal ? either(opts.signal, timeout) : { signal: timeout, release: () => undefined };
   init.signal = joined.signal;
 
@@ -262,8 +264,8 @@ export function postFormWithProgress<T>(
 
 export const apiClient = {
   get: <T>(path: string, signal?: AbortSignal) => request<T>(path, { signal }),
-  post: <T>(path: string, body?: unknown, signal?: AbortSignal) =>
-    request<T>(path, { method: 'POST', body, signal }),
+  post: <T>(path: string, body?: unknown, signal?: AbortSignal, options?: Pick<RequestOptions, 'keepalive'>) =>
+    request<T>(path, { method: 'POST', body, signal, keepalive: options?.keepalive }),
   postText: <T>(path: string, body: string, signal?: AbortSignal) =>
     request<T>(path, { method: 'POST', body, text: true, signal }),
   put: <T>(path: string, body?: unknown, signal?: AbortSignal) =>

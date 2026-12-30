@@ -11,7 +11,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.core.graphics.drawable.toDrawable
 import com.mdmesh.agent.ui.SystemBars
 import com.mdmesh.agent.ui.VpnProfilesView
-import com.mdmesh.agent.ui.colorSystemBars
 import com.mdmesh.agent.vpn.LocalWireGuardViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -27,7 +26,6 @@ class VpnActivity : ComponentActivity() {
         val root = findViewById<View>(R.id.vpn_scroll)
         val background = getColor(R.color.mdm_app)
         window.setBackgroundDrawable(background.toDrawable())
-        colorSystemBars(background)
         SystemBars.fit(this, root, background)
         val column = findViewById<View>(R.id.vpn_column)
         val maxWidth = resources.getDimensionPixelSize(R.dimen.mdm_content_max_width)

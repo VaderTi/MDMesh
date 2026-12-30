@@ -65,6 +65,9 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       BASE_URL: ${BASE_URL:?set BASE_URL in .env}
       MDMESH_WIREGUARD_KEY: ${MDMESH_WIREGUARD_KEY:-}
+      # Pass through only when set. Direct ICE requires both variables to be absent.
+      MDM_SUPPORT_TURN_URL:
+      MDM_SUPPORT_TURN_SECRET:
       HASH_SECRET: ${HASH_SECRET:?set HASH_SECRET in .env}
       # Optional; unset = the key the server keeps in its volume. Prefixed .env key for the reason given at JAVA_OPTS.
       JWT_SECRET: ${SERVER_JWT_SECRET:-}

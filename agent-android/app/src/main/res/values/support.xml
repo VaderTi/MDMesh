@@ -1,0 +1,26 @@
+<resources>
+    <string name="support_title">Remote support</string>
+    <string name="support_waiting">Waiting for an invitation from your administrator…</string>
+    <string name="support_invite">%1$s wants to see your screen. Close private apps and hide notifications. Control requires separate approval.</string>
+    <string name="support_share">Share screen</string>
+    <string name="support_connecting">Connecting…</string>
+    <string name="support_active">Sharing with %1$s. Open the app you need help with. Return here for chat and control requests.</string>
+    <string name="support_ended">Session closed</string>
+    <string name="support_stop">Stop and close</string>
+    <string name="support_settings">Set up control in Accessibility</string>
+    <string name="support_request">Allow %1$s to tap and swipe for up to 15 minutes? Only approve a trusted operator. Open the app you want to share. Switching windows can revoke control.</string>
+    <string name="support_allow">Allow control</string>
+    <string name="support_deny">Decline</string>
+    <string name="support_revoke">Revoke control</string>
+    <string name="support_message">Message</string>
+    <string name="support_send">Send message</string>
+    <string name="support_mine">You · %1$s</string>
+    <string name="support_theirs">Operator · %1$s</string>
+    <string name="support_file">Send a file (up to 5 MiB)</string>
+    <string name="support_save">Save received file · %1$s</string>
+    <string name="support_failure">Could not complete the action</string>
+    <string name="support_saved">File saved</string>
+    <string name="support_sent">File queued for transfer</string>
+    <string name="support_file_size">Choose a non-empty file up to 5 MiB.</string>
+    <string name="support_pending_file">Another file was not accepted. Save the pending file and ask the sender to retry.</string>
+</resources>

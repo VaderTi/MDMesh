@@ -4,7 +4,6 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
 import java.util.concurrent.TimeUnit
@@ -43,10 +42,7 @@ object WakeKeepAlive {
     private fun pendingIntent(context: Context): PendingIntent {
         val intent = Intent(context, KeepAliveReceiver::class.java)
         // Alarm broadcast carries no result extras, so IMMUTABLE is correct here.
-        var flags = PendingIntent.FLAG_UPDATE_CURRENT
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            flags = flags or PendingIntent.FLAG_IMMUTABLE
-        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         return PendingIntent.getBroadcast(context, REQUEST_CODE, intent, flags)
     }
 }

@@ -19,7 +19,6 @@ import com.mdmesh.agent.ui.Callout
 import com.mdmesh.agent.ui.CalloutTone
 import com.mdmesh.agent.ui.SystemBars
 import com.mdmesh.agent.ui.Wordmark
-import com.mdmesh.agent.ui.colorSystemBars
 import com.mdmesh.agent.ui.keepingPadding
 import com.mdmesh.core.store.DiagnosticsSnapshot
 import com.mdmesh.core.store.PerformanceSnapshot
@@ -57,7 +56,6 @@ internal class DiagnosticsPanel(
     private fun bindChrome() {
         val background = ContextCompat.getColor(activity, R.color.mdm_app)
         activity.window.setBackgroundDrawable(background.toDrawable())
-        activity.colorSystemBars(background)
         SystemBars.fit(activity, activity.findViewById(R.id.diagnostics_scroll), background)
         val column = activity.findViewById<View>(R.id.diagnostics_column)
         val maxWidth = activity.resources.getDimensionPixelSize(R.dimen.mdm_content_max_width)

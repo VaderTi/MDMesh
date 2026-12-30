@@ -5,11 +5,10 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import android.os.PersistableBundle
 import android.os.UserHandle
 import android.os.UserManager
 import com.mdmesh.agent.StatusActivity
+import com.mdmesh.agent.provisioning.adminExtras
 import com.mdmesh.agent.service.CheckInService
 import com.mdmesh.agent.service.runAsync
 import com.mdmesh.agent.service.secondaryUser
@@ -149,9 +148,7 @@ class AdminReceiver : DeviceAdminReceiver() {
             LocationPermissions.forThisDevice().forEach { perm ->
                 bestEffort { writes.grantState(pkg, perm, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED) }
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                bestEffort { dpm.setLocationEnabled(admin, true) }
-            }
+            bestEffort { dpm.setLocationEnabled(admin, true) }
         }
     }
 
@@ -162,7 +159,6 @@ class AdminReceiver : DeviceAdminReceiver() {
      * management permanently until someone taps the app. API 30+; idempotent.
      */
     private fun protectAgentProcess(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         bestEffort {
             val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
                 ?: return
@@ -173,13 +169,7 @@ class AdminReceiver : DeviceAdminReceiver() {
 
     private fun extrasToken(intent: Intent): String? = extrasString(intent, EXTRA_ENROLL_TOKEN)
 
-    @Suppress("DEPRECATION") // typed getParcelableExtra is API 33+; we support minSdk 28
-    private fun extrasString(intent: Intent, key: String): String? {
-        val bundle = intent.getParcelableExtra<PersistableBundle>(
-            DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE,
-        )
-        return bundle?.getString(key)
-    }
+    private fun extrasString(intent: Intent, key: String): String? = intent.adminExtras()?.getString(key)
 
     companion object {
         /** Key in the QR `PROVISIONING_ADMIN_EXTRAS_BUNDLE` carrying the enroll token. */
@@ -202,7 +192,6 @@ class AdminReceiver : DeviceAdminReceiver() {
          * repeat call throws and is swallowed. API 31+.
          */
         fun setStableOrganizationId(context: Context) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
             bestEffort {
                 val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
                 if (dpm != null && dpm.isDeviceOwnerApp(context.packageName)) dpm.setOrganizationId(ORGANIZATION_ID)

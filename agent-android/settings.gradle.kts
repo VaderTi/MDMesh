@@ -30,3 +30,5 @@ include(":devicepolicy")
 include(":remote")
 include(":oem")
 include(":proto")
+
+if (providers.gradleProperty("projectionProbe").isPresent) include(":projection-probe")

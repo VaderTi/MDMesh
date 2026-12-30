@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -101,7 +100,7 @@ class KioskLauncherActivity : ComponentActivity() {
         val access = OverlayAccess(this)
         OverlayHide(access, { onChange -> access.watch { pkg -> runOnUiThread { onChange(pkg) } } }) { hide ->
             // Never a reason to stop the kiosk HOME: the guard's restriction still holds if this is refused.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) bestEffort { window.setHideOverlayWindows(hide) }
+            bestEffort { window.setHideOverlayWindows(hide) }
         }
     }
 
@@ -259,14 +258,7 @@ class KioskLauncherActivity : ComponentActivity() {
             addAction(Intent.ACTION_PACKAGE_CHANGED)
             addDataScheme("package")
         }
-        // Package broadcasts are protected (only the system sends them). Not exported on 33+, where a flag is
-        // required; before 33 a plain registration, rather than ContextCompat's permission-guarded one.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(packageChanges, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(packageChanges, filter)
-        }
+        registerReceiver(packageChanges, filter, Context.RECEIVER_NOT_EXPORTED)
     }
 
     /**

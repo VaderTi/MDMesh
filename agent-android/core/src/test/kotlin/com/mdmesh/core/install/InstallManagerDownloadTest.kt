@@ -424,7 +424,8 @@ class InstallManagerDownloadTest {
 
     @Test
     fun `disconnects are bounded and certificate errors fail immediately`() = runBlocking {
-        for (error in listOf(java.net.SocketTimeoutException(), javax.net.ssl.SSLHandshakeException("bad certificate"))) {
+        val errors = listOf(java.net.SocketTimeoutException(), javax.net.ssl.SSLHandshakeException("bad certificate"))
+        for (error in errors) {
             var calls = 0
             val client = OkHttpClient.Builder().addInterceptor { calls++; throw error }.build()
             val downloader = ApkDownloader(context, client) {}

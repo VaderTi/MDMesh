@@ -21,7 +21,6 @@
     <!-- Keeps a heartbeat check-in that outlasts its alarm broadcast (an install) running while idle. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Keep the wake channel reachable while parked (request battery-optimization exemption). -->
@@ -91,6 +90,13 @@
         <activity
             android:name=".VpnActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".SupportActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Sensitive, short lived local diagnostics. Never launchable by another app. -->
         <activity
@@ -214,14 +220,11 @@
             </intent-filter>
         </receiver>
 
-        <!-- Foreground service that owns the check-in lifecycle. Typed specialUse on API 34+
-             (dataSync kept for older platforms): Android 15 bans dataSync FGS starts from
-             BOOT_COMPLETED, which silently killed boot reachability — a Device Owner management
-             channel is the canonical specialUse case and IS allowed from boot. -->
+        <!-- Android 15 permits the Device Owner management channel to start from boot as specialUse. -->
         <service
             android:name=".service.CheckInService"
             android:exported="false"
-            android:foregroundServiceType="specialUse|dataSync">
+            android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Device Owner MDM agent: maintains the management command channel (check-in + push socket) so the organization can administer this dedicated device." />

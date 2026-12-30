@@ -14,7 +14,7 @@ A server, a web console, and a Device Owner agent for company-owned phones, tabl
 <p>
   <a href="https://github.com/MDMesh-app/MDMesh/releases"><img src="https://img.shields.io/github/v/release/MDMesh-app/MDMesh?sort=semver&style=flat-square&label=release&labelColor=161922&color=1aa766" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-39404e?style=flat-square&labelColor=161922" alt="Apache-2.0 License"></a>
-  <a href="docs/INSTALL.md"><img src="https://img.shields.io/badge/Android-9%2B-39404e?style=flat-square&labelColor=161922" alt="Android 9+"></a>
+  <a href="docs/INSTALL.md"><img src="https://img.shields.io/badge/Android-15%2B-39404e?style=flat-square&labelColor=161922" alt="Android 15+"></a>
 </p>
 
 <p>
@@ -70,7 +70,7 @@ Change a configuration in the console and select **Save and apply**. Assigned de
 
 ## Fit and limits
 
-MDMesh fits fleets of organization-owned Android phones, tablets, kiosks, and scanners running **Android 9 or later** that can be factory-reset to enroll.
+MDMesh fits fleets of organization-owned Android phones, tablets, kiosks, and scanners running **Android 15 or later** that can be factory-reset to enroll.
 
 It does not manage personal phones (BYOD), Android work profiles, or Google Play. You supply apps as APKs through uploads, external links, or F-Droid.
 

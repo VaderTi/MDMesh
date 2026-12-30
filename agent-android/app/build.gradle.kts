@@ -26,7 +26,7 @@ android {
 
     defaultConfig {
         applicationId = "com.mdmesh.agent"
-        minSdk = 28
+        minSdk = 35
         targetSdk = 37
         // Release CI overrides these from the git tag (see release/version.sh); the defaults are the
         // dev/debug values. versionCode must stay monotonic across the scheme switch (115 > 16).
@@ -67,12 +67,15 @@ android {
 
     buildTypes {
         getByName("debug") {
+            buildConfigField("boolean", "SUPPORT_CONTROL", "true")
             applicationIdSuffix = ".debug"
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("String", "MDM_BASE_URL", "\"https://mdm.local/\"")
         }
         getByName("release") {
+            val pilot = providers.gradleProperty("supportControlPilot").orNull == "true"
+            buildConfigField("boolean", "SUPPORT_CONTROL", pilot.toString())
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -93,7 +96,7 @@ android {
     }
 
     compileOptions {
-        isCoreLibraryDesugaringEnabled = true   // java.time on minSdk 28 (final dexing)
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -108,13 +111,13 @@ android {
     testOptions {
         // Robolectric dialog tests inflate the app's real layouts, styles and drawables.
         unitTests.isIncludeAndroidResources = true
-        // Robolectric keeps a sandbox per SDK and graphics mode for the whole run; with the accessibility tests'
-        // (API 26 and 35, native graphics) that outgrows Gradle's 512 MB default.
+        // The native graphics and accessibility tests outgrow Gradle's 512 MB default.
         unitTests.all { it.maxHeapSize = "2g" }
         // The shared legibility vectors live outside the module: a change to them must rerun the tests.
         unitTests.all { it.inputs.file(rootProject.file("../proto/vectors/kiosk-scrim.json")) }
         unitTests.all { it.inputs.file(rootProject.file("../proto/vectors/exploit-protection.json")) }
         unitTests.all { it.inputs.file(rootProject.file("../proto/vectors/wireguard.json")) }
+        unitTests.all { it.inputs.file(layout.projectDirectory.file("proguard-rules.pro")) }
         // RobolectricSdksTest reads this file directly, outside the test classpath.
         val sdkList = layout.projectDirectory.file("src/test/robolectric-sdks.txt").asFile
         unitTests.all { test ->
@@ -131,6 +134,9 @@ android {
 // and NOTICE.txt from the repository root. desugar_jdk_libs (coreLibraryDesugaring) isn't on the runtime classpath
 // Licensee reads: NOTICE lists it.
 licensee {
+    allowDependency("io.github.webrtc-sdk", "android", "150.7871.10") {
+        because("BSD-3-Clause per the POM, https://opensource.org/license/bsd-3-clause/ is not recognised by Licensee")
+    }
     // The library publishes its Apache-2.0 licence as a GitHub URL Licensee cannot identify.
     allowDependency("com.journeyapps", "zxing-android-embedded", "4.3.0") {
         because("Apache-2.0; the published licence URL points to the project's COPYING file")

@@ -22,10 +22,10 @@ import org.robolectric.util.ReflectionHelpers
 
 /**
  * Show PIN reveals the exit PIN to read, nothing more: no copy, cut, share or translate, no selection toolbar, no
- * autofill or keyboard learning, on API 28-35. The clipboard never sees it.
+ * autofill or keyboard learning, on API 35. The clipboard never sees it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 30, 33, 34, 35], application = Application::class)
+@Config(sdk = [35], application = Application::class)
 class ExitPinPrivacyTest {
 
     private lateinit var field: android.widget.EditText

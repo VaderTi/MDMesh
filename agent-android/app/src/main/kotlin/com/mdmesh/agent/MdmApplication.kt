@@ -49,6 +49,7 @@ class MdmApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        if (BuildConfig.DEBUG) com.mdmesh.remote.SupportService.disableInput(this)
         // Also runs when an older secondary installation first starts after upgrading.
         scope.launch(Dispatchers.IO) { UserAppAccess(this@MdmApplication).prepare() }
         if (!(getSystemService(USER_SERVICE) as android.os.UserManager).isSystemUser) return

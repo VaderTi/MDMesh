@@ -11,7 +11,6 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.BatteryManager
-import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -280,17 +279,10 @@ class CheckInService : LifecycleService() {
             .setOngoing(true)
             .build()
 
-        // specialUse on 34+ (allowed from BOOT_COMPLETED, unlike dataSync on Android 15);
-        // dataSync on 29..33 where specialUse doesn't exist and boot starts are unrestricted.
+        // Android 15 allows specialUse from BOOT_COMPLETED but rejects dataSync.
         return foregroundAllowed(
             start = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
-                }
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             },
             onRefused = { Log.w(TAG, "not allowed to run in the foreground; stopping", it) },
         )

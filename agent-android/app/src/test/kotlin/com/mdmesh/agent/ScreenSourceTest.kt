@@ -8,6 +8,15 @@ import java.io.File
 /** Source guards for the status screen and the kiosk launcher. */
 class ScreenSourceTest {
 
+    @Test fun `release retains both native WebRTC entry points`() {
+        val app = generateSequence(main) { it.parentFile }.first { it.name == "app" }
+        val rules = File(app, "proguard-rules.pro").readLines().map(String::trim)
+        // Native loading aborts the process before Kotlin can handle a missing JNI bridge.
+        assertTrue("-keep class org.webrtc.** { *; }" in rules)
+        assertTrue("-keep class org.jni_zero.JniZero { private static <methods>; }" in rules)
+        assertTrue("-keep class org.jni_zero.CommonApis { *; }" in rules)
+    }
+
     private val main: File by lazy {
         val root = generateSequence(File("").absoluteFile) { it.parentFile }
             .first { File(it, "settings.gradle.kts").isFile }

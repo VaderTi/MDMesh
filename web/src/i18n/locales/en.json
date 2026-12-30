@@ -29,6 +29,21 @@
   "api.error.refused": {
     "defaultMessage": "The server turned the request down."
   },
+  "api.error.supportBusy": {
+    "defaultMessage": "A session is already pending or support is at capacity. Try again shortly."
+  },
+  "api.error.supportForbidden": {
+    "defaultMessage": "Your account cannot start support for this device."
+  },
+  "api.error.supportHttps": {
+    "defaultMessage": "Remote support requires HTTPS. Open the console over a secure connection."
+  },
+  "api.error.supportInvalid": {
+    "defaultMessage": "The support request was invalid. Start a new session."
+  },
+  "api.error.supportUnavailable": {
+    "defaultMessage": "Remote support is unavailable. Check device enrollment and the server’s relay settings."
+  },
   "api.error.telemetryIntervalInvalid": {
     "defaultMessage": "Enter a whole number from 1 to 1440 minutes."
   },
@@ -1244,58 +1259,6 @@
   "device.presence.syncUnchecked": {
     "defaultMessage": "configuration sync could not be checked"
   },
-  "device.rail.lastFix": {
-    "defaultMessage": "Last fix"
-  },
-  "device.refresh.failed": {
-    "defaultMessage": "Could not load this section. Retrying automatically."
-  },
-  "device.refresh.retry": {
-    "defaultMessage": "Retry"
-  },
-  "device.refresh.stale": {
-    "defaultMessage": "Data may be out of date. Last loaded {time} ({age})."
-  },
-  "device.reporting.preview": {
-    "defaultMessage": "Full telemetry after applying · {interval}"
-  },
-  "device.reporting.saved": {
-    "defaultMessage": "Reporting settings saved"
-  },
-  "device.reporting.telemetrySummary": {
-    "defaultMessage": "Full telemetry · Configuration: {profile} · Effective: {effective}"
-  },
-  "device.reporting.title": {
-    "defaultMessage": "Location and telemetry"
-  },
-  "device.reporting.unsupported": {
-    "defaultMessage": "Update the agent to apply the full telemetry interval."
-  },
-  "device.retryApply.appAccessUnsupported": {
-    "defaultMessage": "The device agent cannot suspend apps outside the allowlist. Sending the configuration again changes nothing; update the agent."
-  },
-  "device.retryApply.appPermissionsUnsupported": {
-    "defaultMessage": "The device applied all but the app permission rules, which its agent can’t apply. Sending it again changes nothing."
-  },
-  "device.retryApply.appUninstallUnsupported": {
-    "defaultMessage": "The device agent cannot enforce app uninstall rules. Update the agent before applying this configuration."
-  },
-  "device.retryApply.buildFailed": {
-    "defaultMessage": "The configuration can’t be built. See the server log.",
-    "description": "Retry apply: the server could not build the configuration, a server plugin failing on it for example"
-  },
-  "device.retryApply.notSent": {
-    "defaultMessage": "Not sent"
-  },
-  "device.socket.connected": {
-    "defaultMessage": "Connected"
-  },
-  "device.socket.disconnected": {
-    "defaultMessage": "Disconnected"
-  },
-  "device.socket.label": {
-    "defaultMessage": "WebSocket"
-  },
   "device.protection.allowed": {
     "defaultMessage": "Data allowed by Android policy"
   },
@@ -1314,11 +1277,11 @@
   "device.protection.change": {
     "defaultMessage": "Choose a change"
   },
-  "device.protection.connected": {
-    "defaultMessage": "Wi-Fi on, waiting for confirmed disconnection"
-  },
   "device.protection.confirm": {
     "defaultMessage": "I understand the limitations and the risk of losing connectivity or interrupting work."
+  },
+  "device.protection.connected": {
+    "defaultMessage": "Wi-Fi on, waiting for confirmed disconnection"
   },
   "device.protection.error": {
     "defaultMessage": "Check failed"
@@ -1371,11 +1334,11 @@
   "device.protection.title": {
     "defaultMessage": "Exploit protection"
   },
-  "device.protection.unmanaged": {
-    "defaultMessage": "Not managed"
-  },
   "device.protection.unknown": {
     "defaultMessage": "No report"
+  },
+  "device.protection.unmanaged": {
+    "defaultMessage": "Not managed"
   },
   "device.protection.usb": {
     "defaultMessage": "USB-C port"
@@ -1406,6 +1369,160 @@
   },
   "device.protection.wifiHint": {
     "defaultMessage": "After disconnecting. Turning Wi-Fi off may interrupt management. Check the Wi-Fi radio policy first."
+  },
+  "device.rail.lastFix": {
+    "defaultMessage": "Last fix"
+  },
+  "device.refresh.failed": {
+    "defaultMessage": "Could not load this section. Retrying automatically."
+  },
+  "device.refresh.retry": {
+    "defaultMessage": "Retry"
+  },
+  "device.refresh.stale": {
+    "defaultMessage": "Data may be out of date. Last loaded {time} ({age})."
+  },
+  "device.reporting.preview": {
+    "defaultMessage": "Full telemetry after applying · {interval}"
+  },
+  "device.reporting.saved": {
+    "defaultMessage": "Reporting settings saved"
+  },
+  "device.reporting.telemetrySummary": {
+    "defaultMessage": "Full telemetry · Configuration: {profile} · Effective: {effective}"
+  },
+  "device.reporting.title": {
+    "defaultMessage": "Location and telemetry"
+  },
+  "device.reporting.unsupported": {
+    "defaultMessage": "Update the agent to apply the full telemetry interval."
+  },
+  "device.retryApply.appAccessUnsupported": {
+    "defaultMessage": "The device agent cannot suspend apps outside the allowlist. Sending the configuration again changes nothing; update the agent."
+  },
+  "device.retryApply.appPermissionsUnsupported": {
+    "defaultMessage": "The device applied all but the app permission rules, which its agent can’t apply. Sending it again changes nothing."
+  },
+  "device.retryApply.appUninstallUnsupported": {
+    "defaultMessage": "The device agent cannot enforce app uninstall rules. Update the agent before applying this configuration."
+  },
+  "device.retryApply.buildFailed": {
+    "defaultMessage": "The configuration can’t be built. See the server log.",
+    "description": "Retry apply: the server could not build the configuration, a server plugin failing on it for example"
+  },
+  "device.retryApply.notSent": {
+    "defaultMessage": "Not sent"
+  },
+  "device.socket.connected": {
+    "defaultMessage": "Connected"
+  },
+  "device.socket.disconnected": {
+    "defaultMessage": "Disconnected"
+  },
+  "device.socket.label": {
+    "defaultMessage": "WebSocket"
+  },
+  "device.support.chat": {
+    "defaultMessage": "Session chat"
+  },
+  "device.support.close": {
+    "defaultMessage": "Close support"
+  },
+  "device.support.connecting": {
+    "defaultMessage": "Connecting"
+  },
+  "device.support.control": {
+    "defaultMessage": "Control granted. Click or drag in third-party apps only. System apps and MDMesh cannot be controlled."
+  },
+  "device.support.controlButton": {
+    "defaultMessage": "Request control"
+  },
+  "device.support.declined": {
+    "defaultMessage": "Control is unavailable, expired or declined. View only."
+  },
+  "device.support.dialog": {
+    "defaultMessage": "Remote support · {number}"
+  },
+  "device.support.dimensions": {
+    "defaultMessage": "{width} × {height} px"
+  },
+  "device.support.download": {
+    "defaultMessage": "Save {name}"
+  },
+  "device.support.end": {
+    "defaultMessage": "End session"
+  },
+  "device.support.ended": {
+    "defaultMessage": "Session ended."
+  },
+  "device.support.failed": {
+    "defaultMessage": "Connection failed. Check device availability, browser support and network connectivity."
+  },
+  "device.support.file": {
+    "defaultMessage": "Send a file (up to {limit} MiB)"
+  },
+  "device.support.fileError": {
+    "defaultMessage": "Unable to send this file. Check its size and the connection."
+  },
+  "device.support.fps": {
+    "defaultMessage": "{fps} fps"
+  },
+  "device.support.invite": {
+    "defaultMessage": "Request screen sharing"
+  },
+  "device.support.message": {
+    "defaultMessage": "Message to the phone"
+  },
+  "device.support.oneFile": {
+    "defaultMessage": "Wait for the user to save each file on the phone before sending another. The phone can only hold one unsaved file."
+  },
+  "device.support.open": {
+    "defaultMessage": "Open support"
+  },
+  "device.support.pilot": {
+    "defaultMessage": "Control requires the debug agent and user approval. Device testing is pending."
+  },
+  "device.support.ready": {
+    "defaultMessage": "The person using the phone must approve screen sharing and can stop it at any time."
+  },
+  "device.support.requested": {
+    "defaultMessage": "Waiting for control approval on the phone"
+  },
+  "device.support.route": {
+    "defaultMessage": "{route, select, direct {Direct connection} operatorRelay {TURN on console} phoneRelay {TURN on phone} bothRelay {TURN on both ends} other {Route unknown}}"
+  },
+  "device.support.rtt": {
+    "defaultMessage": "RTT {ms} ms"
+  },
+  "device.support.screen": {
+    "defaultMessage": "Shared phone screen"
+  },
+  "device.support.send": {
+    "defaultMessage": "Send"
+  },
+  "device.support.stalled": {
+    "defaultMessage": "Waiting for video. Input paused."
+  },
+  "device.support.summary": {
+    "defaultMessage": "Share the phone screen, chat and exchange files with the user."
+  },
+  "device.support.title": {
+    "defaultMessage": "Remote support"
+  },
+  "device.support.transient": {
+    "defaultMessage": "Chat and files are available during screen sharing. Save incoming files promptly. Only the last five are kept until the session ends."
+  },
+  "device.support.view": {
+    "defaultMessage": "View only. The user can approve gestures in third-party apps. System apps and MDMesh cannot be controlled."
+  },
+  "device.support.visible": {
+    "defaultMessage": "Keep this tab visible. The phone ends the session after five seconds without video updates."
+  },
+  "device.support.waiting": {
+    "defaultMessage": "Ask the user to open MDMesh → Diagnostics → Remote support on the phone and approve screen sharing within two minutes."
+  },
+  "device.support.you": {
+    "defaultMessage": "You"
   },
   "device.sync.failed": {
     "defaultMessage": "Sync failed"

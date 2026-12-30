@@ -6,7 +6,8 @@ Modern Kotlin: coroutines/Flow, Hilt, DataStore, WorkManager,
 kotlinx.serialization + Retrofit.
 
 - `applicationId` / base namespace: `com.mdmesh.agent`
-- `minSdk 28`, `targetSdk 37`, `compileSdk 37`
+- Agent APK: Android 15 or later (`minSdk 35`, `targetSdk 37`, `compileSdk 37`).
+  The app's Robolectric tests run at API 35. Libraries retain their own API floors.
 - Identity is a **server-issued device id** (DataStore). The agent never uses
   IMEI/IMSI/serial as identity (restricted post-Android 10).
 
@@ -35,7 +36,7 @@ feature code, each policy directory defines an interface (`WifiPolicy`) with one
 `CapabilityRegistry` reports only the keys that have a working strategy, and that
 set becomes the `capabilities` advertised in the `CapabilityMatrix`. The server is
 contractually forbidden from sending a command whose `requiresCapability` isn't
-advertised, so a 3-year-old agent on Android 9 and a fresh agent on Android 16 talk
+advertised, so a previously installed agent on Android 9 and a fresh agent on Android 16 talk
 to the same server without special-casing. Unknown command types degrade to
 `status=unsupported` instead of crashing.
 

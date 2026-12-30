@@ -5,6 +5,9 @@
 A server update doesn't update the agents on your devices. You roll a new agent version out from
 **Settings → Agent rollout**, which is shown once an agent APK is available. It goes to a few canary devices first.
 
+The current APK requires **Android 15 (API 35) or later**. Check the Android version on the canaries and
+the rest of the fleet before promoting the rollout. Devices on older Android versions cannot install this APK.
+
 1. In **Settings → Agent rollout**, select **Roll out agent**.
 2. Choose the canary devices.
 3. Once the canaries have updated, select **Promote to everyone else**. Devices that are offline update when they next

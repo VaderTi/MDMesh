@@ -1,6 +1,7 @@
 package com.mdmesh.agent
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -22,5 +23,6 @@ class RobolectricSdksTest {
         val listed = File(tests, "robolectric-sdks.txt").readLines()
             .map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.map { it.toInt() }.toSortedSet()
         assertEquals(used, listed)
+        assertTrue("The test matrix must start at the APK's minimum API level", used.first() == 35)
     }
 }

@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
  * the storage corrupted is recovered and one it can't read at all holds back nothing else; neither crashes it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class StatusStoreCorruptionTest {
     private val app: Application get() = ApplicationProvider.getApplicationContext()
     private val storage by lazy { StoreCorruption(app) }

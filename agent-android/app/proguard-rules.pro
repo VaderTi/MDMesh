@@ -2,6 +2,12 @@
 -keep class com.mdmesh.agent.admin.AdminReceiver { *; }
 -keep class com.mdmesh.agent.KioskLauncherActivity { *; }
 
+# The prebuilt WebRTC native library resolves Java callbacks by their original names.
+-keep class org.webrtc.** { *; }
+# WebRTC loads this bridge from JNI_OnLoad before creating a peer.
+-keep class org.jni_zero.JniZero { private static <methods>; }
+-keep class org.jni_zero.CommonApis { *; }
+
 # --- kotlinx.serialization (annotation-based, package-agnostic) ---
 # Covers @Serializable DTOs in :proto AND the private Payload classes in :core handlers, which a
 # proto-only rule would miss → release-only serialization crashes.

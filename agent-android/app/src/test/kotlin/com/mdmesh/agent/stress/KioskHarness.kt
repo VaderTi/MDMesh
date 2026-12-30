@@ -45,7 +45,7 @@ import org.robolectric.shadows.ShadowDialog
  * start/stopLockTask); it does not enforce lock task, so escapes through the system UI are analysed separately.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w800dp-h1280dp-port-notnight-mdpi", shadows = [AdminRestrictionsShadow::class])
+@Config(sdk = [35], qualifiers = "w800dp-h1280dp-port-notnight-mdpi", shadows = [AdminRestrictionsShadow::class])
 abstract class KioskHarness {
 
     protected val app: Application get() = ApplicationProvider.getApplicationContext()

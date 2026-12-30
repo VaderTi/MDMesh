@@ -9,7 +9,6 @@ import android.text.InputType
 import android.text.Spanned
 import android.text.TextWatcher
 import android.text.method.PasswordTransformationMethod
-import android.os.Build
 import android.view.ActionMode
 import android.view.KeyEvent
 import android.view.Menu
@@ -245,7 +244,7 @@ class ExitPinDialog private constructor(
         /** [IDLE_TIMEOUT_MS], or longer if the user set a longer "Time to take action" (accessibility, API 29+). */
         fun idleTimeoutMs(context: Context): Long {
             val a11y = context.getSystemService(AccessibilityManager::class.java)
-            val recommended = if (a11y != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val recommended = if (a11y != null) {
                 val flags = AccessibilityManager.FLAG_CONTENT_CONTROLS or AccessibilityManager.FLAG_CONTENT_TEXT
                 a11y.getRecommendedTimeoutMillis(IDLE_TIMEOUT_MS.toInt(), flags).toLong()
             } else {

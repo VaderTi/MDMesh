@@ -107,7 +107,7 @@ abstract class KioskLabelLayoutTest(private val fontScale: Float) {
 
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-port-notnight-420dpi")
 class KioskLabelLayoutPortraitTest : KioskLabelLayoutTest(1f) {
-    /** The shared label-line vectors with Android 15's ICU (Unicode 15); 24 and 26 run in LabelLineVectors*Test. */
+    /** The shared label-line vectors with Android 15's ICU (Unicode 15). */
     @Test fun everyLabelLineVectorOnAndroid15() = com.mdmesh.agent.ui.checkLabelLineVectors()
 
     @Test fun everyDirectionVectorOnAndroid15() = com.mdmesh.agent.ui.checkDirectionVectors()
@@ -124,8 +124,8 @@ class KioskLabelLayoutLargeFontTest : KioskLabelLayoutTest(2f)
 @Config(sdk = [35], qualifiers = "w891dp-h411dp-land-notnight-420dpi")
 class KioskLabelLayoutLandscapeLargeFontTest : KioskLabelLayoutTest(2f)
 
-@Config(sdk = [28], qualifiers = "w360dp-h640dp-port-notnight-xhdpi")
-class KioskLabelLayout28Test : KioskLabelLayoutTest(1f)
+@Config(sdk = [35], qualifiers = "w360dp-h640dp-port-notnight-xhdpi")
+class KioskLabelLayoutCompactTest : KioskLabelLayoutTest(1f)
 
 /** A narrow window at font scale 2: the Exit button wraps at the width the root gives it (less its side margins). */
 @Config(sdk = [35], qualifiers = "w180dp-h640dp-port-notnight-mdpi")

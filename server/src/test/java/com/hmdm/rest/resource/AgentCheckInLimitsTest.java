@@ -234,6 +234,18 @@ public class AgentCheckInLimitsTest {
     }
 
     @Test
+    public void supportRequiresTheEnrolledDeviceBearer() {
+        com.hmdm.rest.resource.support.SupportSessions.Request req =
+                new com.hmdm.rest.resource.support.SupportSessions.Request();
+        req.deviceId = DEVICE;
+        req.action = "poll";
+        assertEquals("error.agent.unauthorized", resource.support(null, req, null).getMessage());
+        assertEquals("error.agent.unauthorized", resource.support("Bearer wrong", req, null).getMessage());
+        req.deviceId = "unknown";
+        assertEquals("error.agent.unauthorized", resource.support("Bearer " + SECRET, req, null).getMessage());
+    }
+
+    @Test
     public void socketOnlyClaimsACompleteGatedBatchAndAcceptsItsResult() {
         AgentCheckInRequest request = new AgentCheckInRequest();
         request.setDeviceId(DEVICE);

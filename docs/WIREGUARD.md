@@ -76,7 +76,7 @@ MDMesh advertises `vpn.wireguard` for the unlocked Android system user when the 
 Owner and the configured server uses HTTPS. Agents without that capability keep checking in
 normally. Unknown Agent v1 commands still return `unsupported`.
 
-The agent uses WireGuard's `GoBackend` with Android `VpnService` on API 28 and later. The published
+The agent uses WireGuard's `GoBackend` with Android `VpnService` on API 35 and later. The published
 AAR already strips the native backend, so the Android SDK is sufficient to package it.
 The agent configures its own always-on VPN when a profile is active. Android authorizes that package via
 `DevicePolicyManager.setAlwaysOnVpnPackage`. `VpnService.prepare` must then confirm the

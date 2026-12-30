@@ -19,7 +19,6 @@ package com.mdmesh.agent.service
 import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
 import android.content.Context
-import android.os.Build
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
@@ -37,9 +36,8 @@ internal class UserAppAccess(val context: Context) {
     fun owner(): Boolean = users.isSystemUser && users.isUserUnlocked &&
         users.getSerialNumberForUser(self) == 0L && dpm.isDeviceOwnerApp(admin.packageName)
 
-    private fun secondary(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        !users.isSystemUser && users.isUserUnlocked && dpm.isProfileOwnerApp(admin.packageName) &&
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) !users.isProfile else !users.isManagedProfile
+    private fun secondary(): Boolean = !users.isSystemUser && users.isUserUnlocked &&
+        dpm.isProfileOwnerApp(admin.packageName) && !users.isProfile
 
     /** Reject a recycled handle, a related profile, or an owner that no longer has the right to bind. */
     fun target(serial: Long): UserHandle? = runCatching {
@@ -61,7 +59,6 @@ internal class UserAppAccess(val context: Context) {
     fun prepare(): Boolean = prepare(secondaryOnly = false)
 
     private fun prepare(secondaryOnly: Boolean): Boolean = synchronized(LOCK) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@synchronized false
         runCatching {
             check((!secondaryOnly && owner()) || secondary())
             // Android rejects a conflicting organization. Validate once per process even for an existing ESID.

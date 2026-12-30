@@ -30,6 +30,10 @@ class AppIdentityTest {
         assertTrue(gradle.contains("namespace = \"com.mdmesh.agent\""))
     }
 
+    @Test fun `the agent APK requires Android 15`() {
+        assertTrue(read("app/build.gradle.kts").lineSequence().any { it.trim() == "minSdk = 35" })
+    }
+
     @Test fun `the Device Owner component keeps its class name`() {
         assertTrue(read("app/src/main/AndroidManifest.xml").contains("android:name=\".admin.AdminReceiver\""))
         val receiver = read("app/src/main/kotlin/com/mdmesh/agent/admin/AdminReceiver.kt")
