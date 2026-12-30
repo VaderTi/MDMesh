@@ -577,6 +577,9 @@ object AgentModule {
 
     @Provides
     @IntoSet
+    fun provideProtectionHandler(policy: com.mdmesh.agent.ExploitProtection): CommandHandler = policy
+
+    @Provides @IntoSet
     fun provideDeviceRebootHandler(handle: DpmHandle, pending: PendingResults): CommandHandler =
         DeviceRebootHandler(DeviceReboot(handle), pending::addNow)
 

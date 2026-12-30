@@ -4,7 +4,7 @@ import { bulkQueueCommand, commandErrorText, isBulkForbidden, mayHaveBeenQueued,
 
 describe('isBulkForbidden', () => {
   it('refuses what the server refuses in bulk, in any case', () => {
-    for (const type of ['device.wipe', 'device.passcodeReset', 'app.uninstall', ' App.Uninstall ', 'app.setHidden']) {
+    for (const type of ['device.wipe', 'device.passcodeReset', 'app.uninstall', ' App.Uninstall ', 'device.exploitProtection', 'app.setHidden']) {
       expect(isBulkForbidden(type)).toBe(true);
     }
   });

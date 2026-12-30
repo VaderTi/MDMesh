@@ -1296,6 +1296,117 @@
   "device.socket.label": {
     "defaultMessage": "WebSocket"
   },
+  "device.protection.allowed": {
+    "defaultMessage": "Data allowed by Android policy"
+  },
+  "device.protection.apply": {
+    "defaultMessage": "Apply"
+  },
+  "device.protection.blocked": {
+    "defaultMessage": "Data blocked by Android policy"
+  },
+  "device.protection.bluetooth": {
+    "defaultMessage": "Bluetooth"
+  },
+  "device.protection.bluetoothHint": {
+    "defaultMessage": "After the adapter turns on or the last device disconnects. Requires Nearby devices permission. The agent resumes a saved timer after checking connections. Without a saved timer it waits for a Bluetooth event."
+  },
+  "device.protection.change": {
+    "defaultMessage": "Choose a change"
+  },
+  "device.protection.connected": {
+    "defaultMessage": "Wi-Fi on, waiting for confirmed disconnection"
+  },
+  "device.protection.confirm": {
+    "defaultMessage": "I understand the limitations and the risk of losing connectivity or interrupting work."
+  },
+  "device.protection.error": {
+    "defaultMessage": "Check failed"
+  },
+  "device.protection.idle": {
+    "defaultMessage": "Timer inactive"
+  },
+  "device.protection.intro": {
+    "defaultMessage": "Agent policies only. GrapheneOS timers and port restrictions remain in force. Timers include sleep and time while the agent is stopped. Actions can run late. A phone reboot starts a new countdown after first unlock."
+  },
+  "device.protection.last": {
+    "defaultMessage": "Last agent report"
+  },
+  "device.protection.never": {
+    "defaultMessage": "Never"
+  },
+  "device.protection.nfc": {
+    "defaultMessage": "NFC"
+  },
+  "device.protection.nfcHint": {
+    "defaultMessage": "Android 16+. Counts from observed activation. Active tags and readers cannot be detected. A transaction could be interrupted."
+  },
+  "device.protection.off": {
+    "defaultMessage": "Off"
+  },
+  "device.protection.pending": {
+    "defaultMessage": "Waiting for agent"
+  },
+  "device.protection.read": {
+    "defaultMessage": "Read agent settings"
+  },
+  "device.protection.reboot": {
+    "defaultMessage": "Auto reboot"
+  },
+  "device.protection.rebootHint": {
+    "defaultMessage": "After continuous observed lock following the first unlock. A reboot interrupts work and may require a PIN."
+  },
+  "device.protection.release": {
+    "defaultMessage": "Stop managing"
+  },
+  "device.protection.requested": {
+    "defaultMessage": "Action requested"
+  },
+  "device.protection.status": {
+    "defaultMessage": "Latest command"
+  },
+  "device.protection.timing": {
+    "defaultMessage": "Counting down"
+  },
+  "device.protection.title": {
+    "defaultMessage": "Exploit protection"
+  },
+  "device.protection.unmanaged": {
+    "defaultMessage": "Not managed"
+  },
+  "device.protection.unknown": {
+    "defaultMessage": "No report"
+  },
+  "device.protection.usb": {
+    "defaultMessage": "USB-C port"
+  },
+  "device.protection.usb0": {
+    "defaultMessage": "Off · unavailable"
+  },
+  "device.protection.usb1": {
+    "defaultMessage": "Charging-only · block USB data"
+  },
+  "device.protection.usb2": {
+    "defaultMessage": "Charging-only when locked · unavailable"
+  },
+  "device.protection.usb3": {
+    "defaultMessage": "Charging-only when locked except before first unlock · unavailable"
+  },
+  "device.protection.usb4": {
+    "defaultMessage": "On · allow USB data"
+  },
+  "device.protection.usbHint": {
+    "defaultMessage": "Only the Android USB data restriction can be changed. Charging and lock-dependent modes are controlled by GrapheneOS. Blocking data disconnects USB accessories."
+  },
+  "device.protection.waiting": {
+    "defaultMessage": "Waiting for disconnect"
+  },
+  "device.protection.wifi": {
+    "defaultMessage": "Wi-Fi"
+  },
+  "device.protection.wifiHint": {
+    "defaultMessage": "After disconnecting. Turning Wi-Fi off may interrupt management. Check the Wi-Fi radio policy first."
+  },
   "device.sync.failed": {
     "defaultMessage": "Sync failed"
   },

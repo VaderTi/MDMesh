@@ -113,6 +113,7 @@ android {
         unitTests.all { it.maxHeapSize = "2g" }
         // The shared legibility vectors live outside the module: a change to them must rerun the tests.
         unitTests.all { it.inputs.file(rootProject.file("../proto/vectors/kiosk-scrim.json")) }
+        unitTests.all { it.inputs.file(rootProject.file("../proto/vectors/exploit-protection.json")) }
         unitTests.all { it.inputs.file(rootProject.file("../proto/vectors/wireguard.json")) }
         // RobolectricSdksTest reads this file directly, outside the test classpath.
         val sdkList = layout.projectDirectory.file("src/test/robolectric-sdks.txt").asFile

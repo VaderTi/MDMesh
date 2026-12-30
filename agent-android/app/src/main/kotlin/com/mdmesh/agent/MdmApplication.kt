@@ -45,11 +45,14 @@ class MdmApplication : Application(), Configuration.Provider {
             .setWorkerFactory(workerFactory)
             .build()
 
+    @Inject lateinit var protection: ExploitProtection
+
     override fun onCreate() {
         super.onCreate()
         // Also runs when an older secondary installation first starts after upgrading.
         scope.launch(Dispatchers.IO) { UserAppAccess(this@MdmApplication).prepare() }
         if (!(getSystemService(USER_SERVICE) as android.os.UserManager).isSystemUser) return
+        protection.watch(scope)
         wireGuard.watch()
         CheckInWorker.schedule(this)   // periodic reconcile (WorkManager floor)
         CheckInWorker.scheduleOnProcessStart(this) // prompt check-in on every cold start (install, reboot, kill)

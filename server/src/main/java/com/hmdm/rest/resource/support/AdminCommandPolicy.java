@@ -31,6 +31,7 @@ public final class AdminCommandPolicy {
      * The console mirrors the keys (web/src/api/commands.ts).
      */
     static final Map<String, String> BULK_FORBIDDEN_TYPES = Map.of(
+            "device.exploitprotection", "changes local device protection",
             "device.wipe", "erases the device",
             "device.passcodereset", "replaces the device's passcode",
             "app.uninstall", "removes an app and its data",

@@ -130,7 +130,7 @@ export function bulkToast(
  * What the bulk endpoint refuses (AdminCommandPolicy.BULK_FORBIDDEN_TYPES), lowercase: wipe, passcode reset, and an
  * app's uninstall or hide (app.setHidden is reserved: no agent handles it yet).
  */
-const BULK_FORBIDDEN_TYPES: readonly string[] = ['device.wipe', 'device.passcodereset', 'app.uninstall', 'app.sethidden'];
+const BULK_FORBIDDEN_TYPES: readonly string[] = ['device.exploitprotection', 'device.wipe', 'device.passcodereset', 'app.uninstall', 'app.sethidden'];
 
 /** Whether the bulk endpoint refuses this command type, compared as the server compares it (trimmed, any case). */
 export const isBulkForbidden = (type: string): boolean =>

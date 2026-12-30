@@ -17,7 +17,7 @@
       "examples": [
         "policy.apply", "app.install", "app.uninstall", "app.launch",
         "remote.startSession", "remote.stopSession",
-        "device.reboot", "device.lock", "config.sync"
+        "device.exploitProtection", "device.reboot", "device.lock", "config.sync"
       ]
     },
     "requiresCapability": {

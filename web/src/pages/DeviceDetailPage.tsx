@@ -80,6 +80,7 @@ import { activeUserCommand, DeviceUsers, userPollDelay } from './DeviceUsers';
 import { DevicePermissions } from './DevicePermissions';
 import { DeviceLocationPolicyCard, useDeviceLocationPolicy } from './DeviceLocationPolicyCard';
 import { DeviceWifiRadioCard } from './DeviceWifiRadioCard';
+import { ExploitProtection } from './ExploitProtection';
 import { AppsTab, useAppScan } from './DeviceDetailApps';
 import { ConfiguredKioskDialog, DeviceKioskDialog } from './DeviceKioskDialog';
 import { CORE_ACTION_ACCESS, CORE_PAGE_ACCESS } from '../ext/core/access';
@@ -1230,6 +1231,7 @@ export function DeviceDetailPage() {
                 settling={firstRound}
               />
             ) : null}
+            {canEdit && !wiped && <ExploitProtection key={device.number} history={history} queue={queue} />}
             <DeviceLocationPolicyCard key={device.number} editor={locationEditor} canEdit={canEdit && !busy && !wiped}
               focusReporting={focusLocation} />
             {device.configurationId != null ? (

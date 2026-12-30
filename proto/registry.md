@@ -76,6 +76,7 @@ string, except `configApply`, `androidUsers`, `androidUserApps`, `androidUserApp
 | key | token | command |
 |-----|-------|---------|
 | `lock` | `device.lock` | `device.lock` |
+| `exploitProtection` | `device.exploitProtection` | Per-device agent timers and USB data policy (1.37). |
 | `reboot` | `device.reboot` | `device.reboot` |
 | `lockscreenMessage` | `device.lockscreenMessage` | `device.lockscreenMessage` |
 | `alert` | `device.alert` | `device.alert` |
@@ -128,6 +129,7 @@ can arrive first or alone. Agents must not rely on the order: each command stand
 | `kiosk.exit` | — | none |
 | `kiosk.clearPinLockout` | `device.kioskClearPinLockout` | none (1.11): clears the exit PIN's wrong-PIN count and any lockout; the device stays in kiosk. Result `done` with a detail saying what it cleared (also when there was nothing), `failed` when the cleared count couldn't be saved |
 | `device.lock` | `device.lock` | none |
+| `device.exploitProtection` | `device.exploitProtection` | DO only. Empty object reads settings. Send `key` and integer `value` to update one setting. `wifi`, `bluetooth`, `nfc` use radio seconds, `reboot` uses reboot seconds, `usb` uses 1 (block data) or 4 (allow data). See [choices and result detail](vectors/exploit-protection.json). Zero disables an agent timer, -1 releases management. `done` confirms storage, not a future action. |
 | `device.reboot` | `device.reboot` | none (DO). The agent saves `done: rebooting` before the reboot and sends it on the first check-in after boot; a refusal (such as during a phone call) is `failed` with a plain detail |
 | `device.lockscreenMessage` | `device.lockscreenMessage` | `{ message }` (empty clears it) |
 | `device.alert` | `device.alert` | `{ title?, body }` |

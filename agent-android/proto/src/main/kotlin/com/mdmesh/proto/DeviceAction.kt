@@ -69,7 +69,7 @@ object DeviceAction {
 
     /** Keys (after the `device.` prefix) advertised in `capabilities.device`. */
     val ADVERTISED_KEYS: List<String> = listOf(
-        "lock", "reboot", "lockscreenMessage", "alert", "ring", "ringStop",
+        "lock", "reboot", "exploitProtection", "lockscreenMessage", "alert", "ring", "ringStop",
         "passcodeReset", "wipe", "powerMode", "locationMode", "configApply", LOCATION_OFF_KEY,
         KIOSK_CLEAR_PIN_LOCKOUT_KEY, LOCATION_INTERVAL_KEY, TELEMETRY_INTERVAL_KEY,
     )

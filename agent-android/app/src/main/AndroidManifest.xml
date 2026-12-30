@@ -30,6 +30,12 @@
     <!-- Telemetry census (maximized; the agent grants itself the dangerous ones at provisioning). -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- Normal permission (granted on install/update): the wifiRadio policy's setWifiEnabled. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
@@ -251,6 +257,8 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <receiver android:name=".ProtectionAlarmReceiver" android:exported="false" />
 
         <!-- Doze-proof reconcile heartbeat target (triggered by an explicit AlarmManager PendingIntent). -->
         <receiver
